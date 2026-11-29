@@ -1,8 +1,11 @@
 from datetime import datetime, timezone
+from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 from sqlmodel import select
 
+from core.config import settings
 from models import (
     BelzakupkiImportCheckpoint,
     LeadSource,
@@ -23,6 +26,51 @@ TENANT_SCOPE = TenantScope(
     is_canonical_storefront=True,
 )
 NOW = datetime(2026, 9, 19, 12, 0, tzinfo=timezone.utc)
+
+
+@pytest.mark.parametrize(
+    ("outcomes", "expected_error"),
+    [
+        (["timeout", 200], None),
+        (["timeout", "timeout"], httpx.ReadTimeout),
+        ([403], httpx.HTTPStatusError),
+    ],
+)
+async def test_belzakupki_retries_only_a_read_timeout_for_the_same_page(
+    monkeypatch, outcomes, expected_error
+):
+    monkeypatch.setattr(settings, "BELZAKUPKI_API_BASE_URL", "https://belzakupki.example/")
+    monkeypatch.setattr(settings, "BELZAKUPKI_INTEGRATION_KEY", "test-integration-key")
+    page = {"items": [], "next_cursor": "next-page"}
+    requests = []
+    statuses = iter(outcomes)
+
+    def handle(request):
+        requests.append(request)
+        status = next(statuses)
+        if status == "timeout":
+            raise httpx.ReadTimeout("response timed out", request=request)
+        return httpx.Response(status, json=page)
+
+    async_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        "services.belzakupki_import_service.httpx.AsyncClient",
+        lambda **kwargs: async_client(transport=httpx.MockTransport(handle), **kwargs),
+    )
+    monkeypatch.setattr("asyncio.sleep", AsyncMock())
+
+    if expected_error is None:
+        assert await BelzakupkiImportService._fetch_page(cursor="last-page") == page
+    else:
+        with pytest.raises(expected_error):
+            await BelzakupkiImportService._fetch_page(cursor="last-page")
+
+    assert len(requests) == len(outcomes)
+    for request in requests:
+        assert request.method == "GET"
+        assert request.url.path == "/api/v1/opportunities"
+        assert request.url.params["cursor"] == "last-page"
+        assert request.headers["Authorization"] == "Bearer test-integration-key"
 
 
 @pytest.mark.asyncio
