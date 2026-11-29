@@ -393,7 +393,12 @@ async def start_internal_bot_quick_order_draft(
     boundary](https://github.com/mvnby/air-api/blob/main/docs/bot-service-boundary.md#ownership).
     """
     try:
-        result = await BotQuickOrderDraftService.start(session, **payload.model_dump())
+        result = await BotQuickOrderDraftService.start(
+            session,
+            telegram_id=payload.telegram_id,
+            text=payload.text,
+            customer_id=payload.customer_id,
+        )
     except (BotQuickOrderAccessDeniedError, BotQuickOrderDraftNotFoundError,
             BotQuickOrderDraftConflictError, ValueError) as exc:
         raise _draft_error(exc) from exc
@@ -415,7 +420,11 @@ async def search_internal_bot_quick_order_customers(
     boundary](https://github.com/mvnby/air-api/blob/main/docs/bot-service-boundary.md#ownership).
     """
     try:
-        result = await BotQuickOrderDraftService.search_customers(session, **payload.model_dump())
+        result = await BotQuickOrderDraftService.search_customers(
+            session,
+            telegram_id=payload.telegram_id,
+            query=payload.query,
+        )
     except (BotQuickOrderAccessDeniedError, ValueError) as exc:
         raise _draft_error(exc) from exc
     return BotQuickOrderCustomerSearchResponse.model_validate(result)
@@ -458,7 +467,14 @@ async def patch_internal_bot_quick_order_draft(
     boundary](https://github.com/mvnby/air-api/blob/main/docs/bot-service-boundary.md#ownership).
     """
     try:
-        result = await BotQuickOrderDraftService.patch(session, draft_id=draft_id, **payload.model_dump())
+        result = await BotQuickOrderDraftService.patch(
+            session,
+            telegram_id=payload.telegram_id,
+            draft_id=draft_id,
+            expected_version=payload.expected_version,
+            text=payload.text,
+            changes=payload.changes,
+        )
     except (BotQuickOrderAccessDeniedError, BotQuickOrderDraftNotFoundError,
             BotQuickOrderDraftConflictError, ValueError) as exc:
         raise _draft_error(exc) from exc
@@ -481,7 +497,12 @@ async def cancel_internal_bot_quick_order_draft(
     boundary](https://github.com/mvnby/air-api/blob/main/docs/bot-service-boundary.md#ownership).
     """
     try:
-        result = await BotQuickOrderDraftService.cancel(session, draft_id=draft_id, **payload.model_dump())
+        result = await BotQuickOrderDraftService.cancel(
+            session,
+            telegram_id=payload.telegram_id,
+            draft_id=draft_id,
+            expected_version=payload.expected_version,
+        )
     except (BotQuickOrderAccessDeniedError, BotQuickOrderDraftNotFoundError,
             BotQuickOrderDraftConflictError, ValueError) as exc:
         raise _draft_error(exc) from exc
@@ -505,7 +526,12 @@ async def create_internal_bot_quick_order_from_draft(
     boundary](https://github.com/mvnby/air-api/blob/main/docs/bot-service-boundary.md#ownership).
     """
     try:
-        result = await BotQuickOrderDraftService.create(session, draft_id=draft_id, **payload.model_dump())
+        result = await BotQuickOrderDraftService.create(
+            session,
+            telegram_id=payload.telegram_id,
+            draft_id=draft_id,
+            expected_version=payload.expected_version,
+        )
     except (BotQuickOrderAccessDeniedError, BotQuickOrderDraftNotFoundError,
             BotQuickOrderDraftConflictError, ValueError) as exc:
         raise _draft_error(exc) from exc
