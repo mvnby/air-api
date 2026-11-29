@@ -261,6 +261,45 @@ async def test_http_choices_selection_and_missing_version_after_switch(selected_
         assert denied.status_code == 403, denied.text
 
 
+async def test_http_quick_order_draft_uses_selected_storefront(selected_db, monkeypatch):
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+
+    from core.database import get_session
+    from routers.internal_bot import router
+
+    session, engine = selected_db
+    issued = (await BotAccessService.get_context(session, 101)).selection
+    await Selection.select(
+        session, issued, tenant_id=11, storefront_slug="second", expected_version=0
+    )
+    monkeypatch.setattr(settings, "BOT_API_TOKEN", "test-bot-token")
+
+    async def db():
+        async with AsyncSession(engine, expire_on_commit=False) as request_session:
+            yield request_session
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_session] = db
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+        headers={"Authorization": "Bearer test-bot-token"},
+    ) as client:
+        path = "/api/internal/bot/v1/quick-orders/drafts"
+        stale = await client.post(path, json={"telegram_id": 101, "expected_context_version": 0})
+        assert stale.status_code == 409, stale.text
+
+        current = await client.post(path, json={"telegram_id": 101, "expected_context_version": 1})
+        assert current.status_code == 200, current.text
+
+    draft_id = current.json()["draft_id"]
+    draft = await session.get(BotFsmState, f"quick-order:{draft_id}")
+    assert draft is not None
+    assert draft.data["context"] == [11, 22, 1]
+
+
 async def test_partner_empty_catalog_never_reads_global_catalog(
     selected_db, monkeypatch
 ):
