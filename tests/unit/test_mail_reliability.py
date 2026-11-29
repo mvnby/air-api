@@ -1,6 +1,8 @@
 """Behavioral mail regressions; external protocols are always stubbed."""
 import email
+import imaplib
 from email.message import EmailMessage
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from pydantic import ValidationError
@@ -18,6 +20,41 @@ from services.mail_smtp_service import MailSmtpService
 
 
 from mail_reliability_test_support import FakeImap
+
+
+@pytest.mark.parametrize("disconnect", [imaplib.IMAP4.abort, ConnectionResetError])
+async def test_imap_reconnects_after_login_transport_error(monkeypatch, disconnect):
+    monkeypatch.setattr(settings, "MAIL_IMAP_USERNAME", "import@example.test")
+    monkeypatch.setattr(settings, "MAIL_IMAP_PASSWORD", "test-password")
+    monkeypatch.setattr(settings, "MAIL_IMAP_USE_SSL", True)
+    failed_client = Mock(spec=imaplib.IMAP4)
+    failed_client.login.side_effect = disconnect("connection closed")
+    healthy_client = Mock(spec=imaplib.IMAP4)
+    connect = Mock(side_effect=[failed_client, healthy_client])
+    monkeypatch.setattr("services.mail_imap_service.imaplib.IMAP4_SSL", connect)
+    monkeypatch.setattr("services.mail_imap_service.asyncio.sleep", AsyncMock())
+
+    assert await MailImapService._connect_async() is healthy_client
+    assert connect.call_count == 2
+    failed_client.shutdown.assert_called_once()
+    healthy_client.login.assert_called_once_with("import@example.test", "test-password")
+
+
+async def test_imap_auth_error_closes_the_connection_without_retry(monkeypatch):
+    monkeypatch.setattr(settings, "MAIL_IMAP_USERNAME", "import@example.test")
+    monkeypatch.setattr(settings, "MAIL_IMAP_PASSWORD", "test-password")
+    monkeypatch.setattr(settings, "MAIL_IMAP_USE_SSL", True)
+    client = Mock(spec=imaplib.IMAP4)
+    client.login.side_effect = imaplib.IMAP4.error("authentication failed")
+    connect = Mock(return_value=client)
+    monkeypatch.setattr("services.mail_imap_service.imaplib.IMAP4_SSL", connect)
+
+    with pytest.raises(imaplib.IMAP4.error, match="authentication failed"):
+        await MailImapService._connect_async()
+
+    connect.assert_called_once()
+    client.shutdown.assert_called_once()
+
 
 @pytest.fixture
 def imap(monkeypatch):

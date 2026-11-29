@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -671,12 +672,15 @@ class BelzakupkiImportService:
         params: dict[str, Any] = {"limit": settings.BELZAKUPKI_IMPORT_PAGE_SIZE}
         if cursor:
             params["cursor"] = cursor
+        url = f"{base_url}/api/v1/opportunities"
+        headers = {"Authorization": f"Bearer {settings.BELZAKUPKI_INTEGRATION_KEY}"}
         async with httpx.AsyncClient(timeout=settings.BELZAKUPKI_IMPORT_TIMEOUT_SECONDS) as client:
-            response = await client.get(
-                f"{base_url}/api/v1/opportunities",
-                params=params,
-                headers={"Authorization": f"Bearer {settings.BELZAKUPKI_INTEGRATION_KEY}"},
-            )
+            try:
+                response = await client.get(url, params=params, headers=headers)
+            except httpx.ReadTimeout:
+                logger.warning("BELZAKUPKI_IMPORT_READ_RETRY error=ReadTimeout")
+                await asyncio.sleep(1)
+                response = await client.get(url, params=params, headers=headers)
             response.raise_for_status()
             payload = response.json()
         if not isinstance(payload, dict):

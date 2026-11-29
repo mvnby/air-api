@@ -145,7 +145,8 @@ change destination slugs to implicitly merge their data.
   and checkpoint advancement commit together. The checkpoint is locked before
   writes; a stale concurrent page cannot advance it. The terminal page resets
   to null so the next interval begins a fresh scan and sees older record updates.
-- Failed requests/pages leave the cursor unchanged and retry at the next interval.
+- A page fetch retries a read timeout once before any page writes.
+- A failed page leaves the cursor unchanged and is retried at the next interval.
   Logs use `BELZAKUPKI_IMPORT` / `BELZAKUPKI_IMPORT_FAILED` without the API key.
   These are current-state reconciliations, not a deletion/event archive.
 
