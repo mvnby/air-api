@@ -330,7 +330,7 @@ async def test_catalog_default_sort_uses_recommendation_score(async_client: Asyn
         title="Mid area in stock",
         slug="mid-area-in-stock",
         price=1700,
-        specs={"area_m2": 35},
+        specs={"area_m2": "35"},
         is_published=True,
         created_at=now - timedelta(days=2),
     )

@@ -480,7 +480,11 @@ class ProductDAO:
             (favorite_tag_exists, CATALOG_RANKING_WEIGHTS["manager_favorite"]),
             else_=0,
         )
-        area = ProductDAO.area_expr(session)
+        # PostgreSQL ranking reads the scalar directly. Filters use the indexed expression.
+        if session.bind is not None and session.bind.dialect.name == "postgresql":
+            area = Product.specs["area_m2"].as_float()
+        else:
+            area = ProductDAO.area_expr(session)
         area_threshold = int(area_max) if area_max else None
         if area_threshold and area_threshold > 35:
             if area_threshold <= 50:
