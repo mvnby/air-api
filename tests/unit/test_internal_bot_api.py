@@ -1,5 +1,5 @@
 from datetime import datetime
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, create_autospec
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -19,6 +19,7 @@ from services.bot_quick_order_api_service import (
     BotQuickOrderApiService,
     BotQuickOrderCreateResult,
 )
+from services.bot_quick_order_draft_service import BotQuickOrderDraftService
 from services.bot_task_read_service import BotTaskAccessDeniedError, BotTaskReadService
 from services.bot_task_mutation_service import (
     BotTaskAttachmentMutationResult,
@@ -813,6 +814,62 @@ async def test_internal_bot_quick_order_parse_and_create_use_stable_contract(mon
     assert parsed.json()["draft"]["service_label"] == "Обслуживание"
     assert created.status_code == 200
     assert created.json() == {"order_id": 42, "customer_id": 7, "created": True}
+
+
+@pytest.mark.parametrize("context", [{}, {"expected_context_version": 3}])
+@pytest.mark.parametrize(
+    ("method", "path", "service_method", "fields"),
+    [
+        ("POST", "/drafts", "start", {"text": "ТО Иван", "customer_id": 7}),
+        ("POST", "/customers/search", "search_customers", {"query": "Иван"}),
+        (
+            "PATCH", "/drafts/{draft_id}", "patch",
+            {"expected_version": 1, "text": "Уточни адрес", "changes": {"address": "Победы 15"}},
+        ),
+        ("POST", "/drafts/{draft_id}/cancel", "cancel", {"expected_version": 1}),
+        ("POST", "/drafts/{draft_id}/create", "create", {"expected_version": 1}),
+    ],
+)
+async def test_internal_bot_draft_routes_forward_only_service_arguments(
+    monkeypatch, context, method, path, service_method, fields
+):
+    monkeypatch.setattr(settings, "BOT_API_TOKEN", "expected-token")
+    session = object()
+    draft_id = "a" * 32
+    draft = {
+        "draft_id": draft_id,
+        "version": 1,
+        "status": "active",
+        "draft": {"service_label": "Обслуживание", "request_text": "ТО Иван"},
+        "expires_at": "2026-07-20T14:00:00",
+    }
+    responses = {
+        "start": draft,
+        "patch": draft,
+        "cancel": {**draft, "status": "cancelled"},
+        "search_customers": {"items": []},
+        "create": {"order_id": 42, "customer_id": 7, "created": True},
+    }
+    service = create_autospec(
+        getattr(BotQuickOrderDraftService, service_method),
+        return_value=responses[service_method],
+    )
+    monkeypatch.setattr(BotQuickOrderDraftService, service_method, service)
+
+    async def fake_session():
+        yield session
+
+    monkeypatch.setitem(app.dependency_overrides, get_session, fake_session)
+    response = await _request(
+        f"/api/internal/bot/v1/quick-orders{path.format(draft_id=draft_id)}",
+        token="expected-token",
+        method=method,
+        json={"telegram_id": 123456, **fields, **context},
+    )
+
+    assert response.status_code == 200
+    path_arguments = {"draft_id": draft_id} if "{draft_id}" in path else {}
+    service.assert_awaited_once_with(session, telegram_id=123456, **path_arguments, **fields)
 
 
 async def test_internal_bot_requisites_returns_original_text_without_storage_path(monkeypatch):
