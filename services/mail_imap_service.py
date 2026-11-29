@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import tempfile
 import zipfile
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from email.header import decode_header
@@ -312,12 +313,22 @@ class MailImapService:
             )
         else:
             client = imaplib.IMAP4(settings.MAIL_IMAP_HOST, settings.MAIL_IMAP_PORT, timeout=timeout)
-        client.login(settings.MAIL_IMAP_USERNAME, settings.MAIL_IMAP_PASSWORD)
+        try:
+            client.login(settings.MAIL_IMAP_USERNAME, settings.MAIL_IMAP_PASSWORD)
+        except Exception:
+            with suppress(OSError):
+                client.shutdown()
+            raise
         return client
 
     @staticmethod
     async def _connect_async() -> imaplib.IMAP4:
-        return await asyncio.to_thread(MailImapService._connect)
+        try:
+            return await asyncio.to_thread(MailImapService._connect)
+        except (imaplib.IMAP4.abort, ConnectionError, TimeoutError) as exc:
+            logger.warning("IMAP_CONNECT_RETRY error=%s", type(exc).__name__)
+            await asyncio.sleep(1)
+            return await asyncio.to_thread(MailImapService._connect)
 
     @staticmethod
     async def _imap_call(method, *args, **kwargs):
