@@ -19,7 +19,7 @@ const statusLabel = computed(() => {
   if (props.session.status === 'changed') return 'Есть изменения в Google';
   if (props.session.status === 'syncing') return 'Синхронизируем…';
   if (props.session.status === 'error') return props.session.detail || 'Ошибка синхронизации';
-  return 'Синхронизировано';
+  return props.session.confirmed_sync ? 'Синхронизировано' : 'Рабочая копия готова';
 });
 </script>
 

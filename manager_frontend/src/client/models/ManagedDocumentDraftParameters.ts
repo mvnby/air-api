@@ -8,6 +8,9 @@ import type { ConsumerDocumentTermsPayload } from './ConsumerDocumentTermsPayloa
 import type { ContractAmendmentTerms_Output } from './ContractAmendmentTerms_Output';
 import type { ParticipantStatementPayload } from './ParticipantStatementPayload';
 import type { RepairDefect } from './RepairDefect';
+import type { SavedOfferDetails } from './SavedOfferDetails';
+import type { SavedOfferTerms } from './SavedOfferTerms';
+import type { ServiceOfferRefreshPreview } from './ServiceOfferRefreshPreview';
 import type { TransportTermsPayload } from './TransportTermsPayload';
 import type { WaybillCargoLine } from './WaybillCargoLine';
 export type ManagedDocumentDraftParameters = {
@@ -15,6 +18,9 @@ export type ManagedDocumentDraftParameters = {
     issue_date: string;
     issue_city?: (string | null);
     business_terms?: (BusinessDocumentTermsPayload_Output | null);
+    offer_terms?: (SavedOfferTerms | null);
+    offer_details?: (SavedOfferDetails | null);
+    offer_refresh?: (ServiceOfferRefreshPreview | null);
     consumer_terms?: (ConsumerDocumentTermsPayload | null);
     act_terms?: (ActTermsPayload | null);
     transport_terms?: (TransportTermsPayload | null);

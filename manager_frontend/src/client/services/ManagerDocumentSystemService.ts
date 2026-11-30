@@ -95,18 +95,27 @@ export class ManagerDocumentSystemService {
      *
      * Missing documents return 404; issued/reserved documents return 409. Reading does not
      * refresh facts from live CRM data or change files. Requires authenticated Manager access.
+     * include_offer_refresh previews current order facts against the saved quote snapshot.
      * @param documentId
+     * @param includeOfferRefresh
+     * @param refreshDefaultTerms
      * @returns ManagedDocumentDraftParameters Successful Response
      * @throws ApiError
      */
     public static getManagerManagedDocumentDraftParameters(
         documentId: number,
+        includeOfferRefresh: boolean = false,
+        refreshDefaultTerms: boolean = false,
     ): CancelablePromise<ManagedDocumentDraftParameters> {
         return __request(OpenAPI, {
             method: 'GET',
             url: '/api/manager/document-system/documents/{document_id}/draft/parameters',
             path: {
                 'document_id': documentId,
+            },
+            query: {
+                'include_offer_refresh': includeOfferRefresh,
+                'refresh_default_terms': refreshDefaultTerms,
             },
             errors: {
                 422: `Validation Error`,
@@ -126,6 +135,8 @@ export class ManagerDocumentSystemService {
      * Consumer terms merge explicitly provided fields with saved facts. Other term groups
      * replace their saved group. Issued/reserved/closed drafts and stale revisions
      * return 409, missing documents 404, incompatible terms 400. Requires Manager access.
+     * A quote's offer_terms merge by block. offer_refresh applies the reviewed live facts
+     * after verifying the proposal, draft and refresh versions.
      * @param documentId
      * @param requestBody
      * @returns ManagedDocumentItem Successful Response
@@ -1360,6 +1371,7 @@ export class ManagerDocumentSystemService {
      * Preview Managed Document Draft
      * Render a private/no-store PDF preview for a scoped managed draft using its saved
      * context/template or edited source. Does not issue the document or reserve a number.
+     * Pass format=docx to download the rendered draft directly.
      * include_first_page requests multipart/form-data containing the PDF (pdf) and an
      * image/png rendering (first_page) from the same bytes. If the optional page renderer
      * is unavailable, the response is still the complete application/pdf.
@@ -1371,12 +1383,14 @@ export class ManagerDocumentSystemService {
      * access](https://github.com/mvnby/air-api/blob/main/docs/api/authentication.md#manager).
      * @param documentId
      * @param includeFirstPage
+     * @param format
      * @returns any Successful Response
      * @throws ApiError
      */
     public static previewManagerManagedDocumentDraft(
         documentId: number,
         includeFirstPage: boolean = false,
+        format: 'pdf' | 'docx' = 'pdf',
     ): CancelablePromise<any> {
         return __request(OpenAPI, {
             method: 'GET',
@@ -1386,6 +1400,7 @@ export class ManagerDocumentSystemService {
             },
             query: {
                 'include_first_page': includeFirstPage,
+                'format': format,
             },
             errors: {
                 422: `Validation Error`,

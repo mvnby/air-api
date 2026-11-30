@@ -71,6 +71,7 @@ def _summary(document, file_version, artifacts):
         document_date=document.official_date or document.date.date(),
         proposal_id=document.proposal_id,
         base_document_id=document.base_document_id,
+        replaces_document_id=document.replaces_document_id,
         base_customer_contract_id=document.base_customer_contract_id,
         site_ids=_scope_ids(meta, "site_ids", "site_id"),
         equipment_ids=_scope_ids(meta, "equipment_ids"),

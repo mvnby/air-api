@@ -18,7 +18,7 @@ def file(**changes):
 
 
 def test_file_params_discovery_and_bounded_tools():
-    assert len(TOOLS) == 84
+    assert len(TOOLS) == 94
     assert {
         "list_tender_inbox", "get_tender_source_preview",
         "read_tender_document_text", "analyze_tender_documents",
@@ -28,6 +28,13 @@ def test_file_params_discovery_and_bounded_tools():
             "prepare_service_order_contract", "get_service_order_contract",
             "get_order_equipment", "save_order_equipment", "list_order_consumer_documents"} <= TOOLS.keys()
     assert {"list_contract_amendment_bases", "prepare_contract_amendment", "get_contract_amendment"} <= TOOLS.keys()
+    assert {"prepare_service_order_offer", "get_service_order_offer", "get_service_order_offer_file",
+            "preview_service_order_offer_refresh", "refresh_service_order_offer", "update_service_order_offer",
+            "attach_service_order_offer_to_mail", "change_incoming_customer", "change_order_customer"} <= TOOLS.keys()
+    for name in ("upload_mail_draft_attachment", "replace_mail_draft_attachment"):
+        attachment = TOOLS[name].definition().model_dump(by_alias=True)
+        assert attachment["_meta"]["openai/fileParams"] == ["file"]
+        assert set(attachment["inputSchema"]["$defs"]["OpenAIFile"]["required"]) == {"download_url", "file_id"}
     for name in ("list_contract_amendment_bases", "prepare_contract_amendment", "get_contract_amendment"):
         tool = TOOLS[name].definition().model_dump(by_alias=True)
         assert tool['_meta']['securitySchemes'][0]['scopes'] == ['kitlane:read', 'kitlane:contracts:drafts:write']

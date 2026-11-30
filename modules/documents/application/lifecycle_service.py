@@ -60,6 +60,7 @@ from .issuance_identity import reserve_official_identity
 from modules.documents.domain.placeholder_catalog import ORDER_TECHNICAL_ACT_TYPES
 from .open_contract_basis import validate_saved_basis_for_issue
 from .order_completion_coverage import COVERAGE_KEY, require_scope_in_template, validate_act_before_number_reservation
+from .offer_snapshot import replacement_offer_snapshot, supports_offer_blocks
 from .waybill_paper import check_waybill_tax_profile, prepare_stock_files
 from .replacement_guard import lock_replacement_target
 from .template_selection import (
@@ -189,9 +190,17 @@ class ManagedDocumentService:
         selection: DocumentContextSelection,
         template_id: int | None = None,
         replaces_document_id: int | None = None,
+        expected_document_revision: str | None = None,
+        expected_proposal_version: str | None = None,
         template_storage: TemplateSourceStorage | None = None,
         commit: bool = True,
     ) -> OrderDocument:
+        if selection.document_type == "offer":
+            # Use the same serialization boundary as proposal and customer edits.
+            await session.execute(select(Order.id).where(
+                Order.id == selection.order_id, Order.tenant_id == tenant_scope.tenant_id,
+                Order.storefront_id == tenant_scope.storefront_id,
+            ).with_for_update())
         order = await cls._get_mutable_scoped_order(
             session,
             tenant_scope=tenant_scope,
@@ -245,11 +254,23 @@ class ManagedDocumentService:
                 document_type=selection.document_type,
                 target_document_id=replaces_document_id,
             )
+            if expected_document_revision is not None:
+                from .draft_parameters import draft_revision
+                artifacts = await cls._artifacts(session, tenant_scope.tenant_id, replacement_source.id)
+                if draft_revision(replacement_source, artifacts) != expected_document_revision:
+                    raise ManagedDocumentConflictError("Исходное КП изменилось. Откройте текущую редакцию")
 
         if replacement_source is not None and selection.document_type in B2C_NATIVE_DOCUMENT_TYPES:
             from .consumer_replacement import consumer_replacement_snapshot
             snapshot = await consumer_replacement_snapshot(session, tenant_scope=tenant_scope,
                 source=replacement_source, selection=selection, version=version)
+        elif replacement_source is not None and selection.document_type == "offer" and (
+            selection.offer_terms is not None or supports_offer_blocks(version)
+            or (replacement_source.render_snapshot or {}).get("meta", {}).get("offer_terms") is not None
+        ):
+            if expected_document_revision is None:
+                raise ManagedDocumentConflictError("Укажите версию исходного КП")
+            snapshot = replacement_offer_snapshot(replacement_source, selection, version)
         elif selection.document_type == "contract_amendment" and replaces_document_id is not None:
             from .contract_amendments import build_snapshot
             snapshot = await build_snapshot(session, scope=tenant_scope, selection=selection, replacing=replacement_source)
@@ -262,6 +283,11 @@ class ManagedDocumentService:
                 template_version=version,
                 template_storage=template_storage,
             )
+        if expected_proposal_version is not None:
+            from services.order_proposal_version import proposal_version
+            proposal_id = snapshot["meta"].get("proposal_id")
+            if proposal_id is None or await proposal_version(session, selection.order_id, proposal_id) != expected_proposal_version:
+                raise ManagedDocumentConflictError("Предложение изменилось. Откройте текущий состав и цены")
         readiness = await source_customer_readiness(
             snapshot,
             template=template,
@@ -308,6 +334,11 @@ class ManagedDocumentService:
         )
         session.add(document)
         if replacement_source is not None and selection.document_type in B2C_NATIVE_DOCUMENT_TYPES:
+            document.scope_customer_branch_id = replacement_source.scope_customer_branch_id
+            document.scope_title = replacement_source.scope_title
+            document.scope_address = replacement_source.scope_address
+            document.scope_meta = dict(replacement_source.scope_meta or {})
+        elif replacement_source is not None and selection.document_type == "offer":
             document.scope_customer_branch_id = replacement_source.scope_customer_branch_id
             document.scope_title = replacement_source.scope_title
             document.scope_address = replacement_source.scope_address

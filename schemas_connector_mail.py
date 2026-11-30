@@ -51,3 +51,13 @@ class MailDraftVersionInput(WriteInput):
 
 class MailDraftAttachmentInput(MailDraftVersionInput):
     file: OpenAIFile
+
+
+class MailDraftAttachmentReplaceInput(MailDraftAttachmentInput):
+    attachment_id: int = Field(gt=0, description="ID of the attachment to replace on this draft")
+
+
+class MailDraftOfferAttachmentInput(MailDraftVersionInput):
+    document_id: int = Field(gt=0)
+    document_revision: str = Field(pattern="^[a-f0-9]{64}$")
+    replace_attachment_id: int | None = Field(default=None, gt=0)

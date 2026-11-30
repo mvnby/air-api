@@ -3,6 +3,7 @@
 /* tslint:disable */
 /* eslint-disable */
 import type { MailAttachmentResponse } from './MailAttachmentResponse';
+import type { MailOfferBodyReview } from './MailOfferBodyReview';
 export type MailMessageResponse = {
     id: number;
     version: number;
@@ -17,6 +18,7 @@ export type MailMessageResponse = {
     subject?: string;
     body_text?: string;
     attachments?: Array<MailAttachmentResponse>;
+    offer_body_review?: (MailOfferBodyReview | null);
     order_id?: (number | null);
     customer_id?: (number | null);
     manager_url: string;

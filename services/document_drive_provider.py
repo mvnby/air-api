@@ -60,6 +60,14 @@ class GoogleDocumentDriveAdapter:
 
     @staticmethod
     def _provider_error(response: httpx.Response) -> DocumentDriveConnectionError:
+        if response.status_code == 403:
+            try:
+                reasons = response.json().get("error", {}).get("errors", [])
+                if any(item.get("reason") == "appNotAuthorizedToFile" for item in reasons):
+                    return DocumentDriveConnectionError("google_drive_file_not_authorized",
+                        "Google Диск ограничил доступ приложения к этому файлу. Откройте рабочую копию из Manager под подключённым аккаунтом.")
+            except (ValueError, AttributeError, TypeError, httpx.ResponseNotRead):
+                pass
         if response.status_code in {401, 403}:
             return DocumentDriveConnectionError(
                 "google_drive_access_denied",
@@ -238,6 +246,9 @@ class GoogleDocumentDriveAdapter:
             f"{self.BASE_URL}/files/{file_id}",
             params={"alt": "media"},
         )
+        if await self.get_metadata(file_id) != metadata:
+            raise DocumentDriveConnectionError("google_drive_file_changed_during_download",
+                "Версия файла изменилась во время загрузки. Проверьте версию и повторите синхронизацию.")
         return DownloadedExternalEditFile(metadata=metadata, content=content)
 
     async def _download_bounded(self, url: str, **kwargs: Any) -> bytes:

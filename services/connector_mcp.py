@@ -158,7 +158,10 @@ class ConnectorMCPApplication:
             return _tool_error("invalid_token", "Connect your Kitlane account", status=401,
                                meta={"mcp/www_authenticate": [_challenge(tool.scope)]})
         resume = None
-        if name in {"prepare_service_order_contract", "prepare_sales_order_offer"}:
+        if name == "attach_service_order_offer_to_mail":
+            resume = {"document_id": arguments.get("document_id"), "draft_id": arguments.get("draft_id"),
+                      "next_step": "attach_service_order_offer_to_mail"}
+        if name in {"prepare_service_order_contract", "prepare_service_order_offer", "prepare_sales_order_offer"}:
             # These IDs came from the caller. Provide a way back to the proposal
             # without claiming it is accessible or exposing foreign data.
             order_id, proposal_id = arguments.get("order_id"), arguments.get("proposal_id")
@@ -224,11 +227,11 @@ class ConnectorMCPApplication:
             from services.mail_workspace_service import MailWorkspaceService
             draft_id = arguments.get("draft_id")
             details = {"id": draft_id, "version": getattr(exc, "current_version", arguments.get("expected_version")),
-                       "status": "conflict", "manager_url": MailWorkspaceService.manager_url(draft_id)}
+                       "status": "conflict", "manager_url": MailWorkspaceService.manager_url(draft_id), **(resume or {})}
             return _tool_error("version_conflict" if isinstance(exc, MailVersionConflictError) else "mail_state_conflict",
                                str(exc), status=409, details=details)
         except (PersonalTaskNotFoundError, ObservationNotFound, ManagedDocumentNotFoundError):
-            return _tool_error("not_found", "Record not found", status=404)
+            return _tool_error("not_found", "Record not found", status=404, details=resume)
         except OrderDocumentUploadFallback as exc:
             return _tool_error(exc.code, str(exc), status=exc.status, details={"manager_url": exc.manager_url})
         except ExternalDocumentVersionConflictError as exc:
@@ -252,14 +255,20 @@ class ConnectorMCPApplication:
             return _tool_error("retryable", str(exc), status=503)
         except ConnectorFileError as exc:
             return _tool_error("invalid_file", str(exc))
-        except (ValidationError, ValueError):
+        except OSError:
+            return _tool_error("retryable", "Private file storage is unavailable", status=503, details=resume)
+        except ValidationError as exc:
+            errors = exc.errors(include_url=False, include_input=False, include_context=False)
+            fields = [".".join(map(str, item["loc"])) or "request" for item in errors[:10]]
+            return _tool_error("invalid_input", "Check: " + ", ".join(fields), details={"fields": fields})
+        except ValueError:
             return _tool_error("invalid_input", "Check required fields and timezone-aware dates")
         except LookupError:
-            return _tool_error("not_found", "Record not found", status=404)
+            return _tool_error("not_found", "Record not found", status=404, details=resume)
         except Exception as exc:
             # No exception text, token, request body or source text enters logs.
             logger.warning("CONNECTOR_TOOL operation=%s result=%s", name, type(exc).__name__)
-            return _tool_error("internal_error", "Kitlane could not complete the request; retry with the same key and payload", status=500)
+            return _tool_error("internal_error", "Kitlane could not complete the request; retry with the same key and payload", status=500, details=resume)
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":

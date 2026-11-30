@@ -54,6 +54,23 @@ Electronic invoices and electronic waybills are outside this bundle. The
 current TN-2/TTN-1 path produces printable files only; ESF/EDI integration stays
 deferred until a tenant actually needs it.
 
+## Шаблон коммерческого предложения B2B
+
+`scripts/prepare_service_offer_template.py` преобразует проверенную редакцию
+формы MVN в шаблон с условными абзацами КП. Скачайте исходный DOCX через
+Manager или `read_document_template` в приватный каталог. Передайте точный
+SHA-256 исходной версии в `--expected-sha256`; исходный файл сохранится.
+Проверьте вёрстку на коротком ремонте и длинном КП, затем зафиксируйте SHA-256
+проверенной новой версии. Шаблоны и подписи хранятся приватно.
+
+В выпущенном образе `python -m scripts.publish_service_offer_template` принимает
+проверенный DOCX через stdin. Укажите `--tenant-id`, `--storefront-id`,
+`--legal-entity-id`, `--template-id`, `--expected-active-version-id` и
+`--reviewed-sha256`. Без `--apply` команда сообщает текущую версию и план. После
+сверки на primary запустите тот же план с `--apply`. Повтор вернёт `keep` для
+того же хеша. Для возврата переключите активную версию в Manager. Сохранённые
+КП продолжают использовать привязанные к ним версии.
+
 ## Печать ТН-2 и ТТН-1 на бланках MVN BY
 
 Пакет `mvn-paper-waybills-v1` содержит две редактируемые формы для основного

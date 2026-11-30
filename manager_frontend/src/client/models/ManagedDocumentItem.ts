@@ -8,9 +8,14 @@ import type { DocumentCustomerReadiness } from './DocumentCustomerReadiness';
 import type { ManagedDocumentArtifactItem } from './ManagedDocumentArtifactItem';
 import type { ParticipantStatementPayload } from './ParticipantStatementPayload';
 import type { RepairDefect } from './RepairDefect';
+import type { SavedOfferDetails } from './SavedOfferDetails';
+import type { SavedOfferTerms } from './SavedOfferTerms';
 import type { WaybillComposition_Output } from './WaybillComposition_Output';
 export type ManagedDocumentItem = {
     consumer_terms?: (ConsumerDocumentTermsPayload | null);
+    offer_terms?: (SavedOfferTerms | null);
+    offer_details?: (SavedOfferDetails | null);
+    offer_customer_id?: (number | null);
     snapshot_total_amount?: (string | null);
     amendment_terms?: (ContractAmendmentTerms_Output | null);
     amendment_original_amount?: (string | null);

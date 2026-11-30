@@ -68,6 +68,18 @@ class MailAttachmentResponse(BaseModel):
     sha256: str | None = None
     available: bool = False
     download_url: str | None = None
+    document_id: int | None = None
+    document_revision: str | None = None
+    is_document_preview: bool | None = None
+
+
+class MailOfferBodyReview(BaseModel):
+    attachment_id: int
+    document_id: int
+    document_revision: str
+    suggested_body_text: str
+    changed_conditions: list[str]
+    requires_review: bool
 
 
 class MailMessageResponse(BaseModel):
@@ -84,6 +96,7 @@ class MailMessageResponse(BaseModel):
     subject: str = ""
     body_text: str = ""
     attachments: list[MailAttachmentResponse] = Field(default_factory=list)
+    offer_body_review: MailOfferBodyReview | None = None
     order_id: int | None = None
     customer_id: int | None = None
     manager_url: str

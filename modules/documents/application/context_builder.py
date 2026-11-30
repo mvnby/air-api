@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 from typing import Any, Iterable, Mapping, Sequence
@@ -67,6 +67,8 @@ from .draft_parameters import json_terms
 from .order_technical_act_snapshot import OrderTechnicalActScope, extend_technical_act_snapshot
 from .order_completion_coverage import COVERAGE_KEY, CompletionActScope, require_scope_in_template, selected_coverage
 from modules.documents.domain.contract_amendment import ContractAmendmentTerms
+from modules.documents.domain.offer_terms import OfferDetails, OfferTermsPatch
+from .offer_snapshot import freeze_offer_details, require_offer_blocks, save_offer_terms, supports_offer_blocks
 
 
 class DocumentContextError(ValueError):
@@ -97,6 +99,8 @@ class DocumentContextSelection:
     # Transport records omitted fields so a replacement can merge a partial correction.
     consumer_terms_fields: frozenset[str] | None = None
     business_terms: BusinessDocumentTerms | None = None
+    offer_terms: OfferTermsPatch | None = None
+    offer_details: OfferDetails | None = None
     act_terms: ActTerms | None = None
     transport_terms: TransportTerms | None = None
     waybill_composition: WaybillComposition | None = None
@@ -328,8 +332,17 @@ class DocumentContextBuilder:
             )
         except ConsumerDocumentContextError as exc:
             raise DocumentContextError(str(exc)) from exc
+        business_terms = selection.business_terms
+        if document_type == "offer" and supports_offer_blocks(template_version) and business_terms is None:
+            from services.order_commercial_terms_service import commercial_terms_response
+            from .draft_mutations import domain_terms
+
+            reviewed = commercial_terms_response(order)
+            if reviewed.confirmed and reviewed.proposed is not None:
+                business_terms = replace(domain_terms("business_terms", reviewed.proposed.model_dump(mode="json")),
+                    contract_scenario=None)
         resolved_business_terms = with_default_goods_warranty(
-            selection.business_terms,
+            business_terms,
             configured_months=seller_requisites.get(
                 "default_goods_warranty_months"
             ),
@@ -557,6 +570,19 @@ class DocumentContextBuilder:
 
         if completion_coverage is not None:
             snapshot["meta"][COVERAGE_KEY] = completion_coverage
+        if document_type == "offer":
+            if selection.offer_terms is not None or selection.offer_details is not None:
+                require_offer_blocks(template_version)
+            if supports_offer_blocks(template_version):
+                if selection.offer_details is not None:
+                    snapshot["meta"]["offer_details"] = await freeze_offer_details(
+                        session, tenant_scope=tenant_scope, order=order, details=selection.offer_details,
+                    )
+                if proposal_id is not None:
+                    from services.order_proposal_version import proposal_version
+                    snapshot["meta"]["offer_proposal_version"] = await proposal_version(session, order.id, proposal_id)
+                save_offer_terms(snapshot, patch=selection.offer_terms,
+                    scenario_defaults=resolved_business_terms is None)
 
         if document_type in WAYBILL_DOCUMENT_TYPES:
             # A product count is not a package count. Unmeasured cargo has no weight total.

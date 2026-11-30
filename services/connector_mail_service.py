@@ -36,9 +36,8 @@ class ConnectorMailService:
             return await MailWorkspaceService.update_draft(
                 session, payload=inputs.payload, **common
             )
-        if name == "upload_mail_draft_attachment":
-            # No arbitrary URL or local sandbox path is accepted. The temporary
-            # link stays outside command fingerprints, receipts and audit.
+        if name in {"upload_mail_draft_attachment", "replace_mail_draft_attachment"}:
+            # The host token's delivery URL can be refreshed on an identical retry.
             ConnectorFileService.validate_source(inputs.file)
             filename = inputs.file.file_name or f"{inputs.file.file_id}.bin"
             mime_type = inputs.file.mime_type or "application/octet-stream"
@@ -46,11 +45,17 @@ class ConnectorMailService:
             async def loader():
                 return await ConnectorFileService.download_attachment(inputs.file)
 
+            if name == "replace_mail_draft_attachment":
+                common["replace_attachment_id"] = inputs.attachment_id
             return await MailWorkspaceService.upload_attachment(
                 session, expected_version=inputs.expected_version,
                 filename=filename, mime_type=mime_type,
                 source_file_id=inputs.file.file_id, loader=loader, **common,
             )
+        if name == "attach_service_order_offer_to_mail":
+            return await MailWorkspaceService.attach_offer(session,
+                expected_version=inputs.expected_version, document_id=inputs.document_id,
+                document_revision=inputs.document_revision, replace_attachment_id=inputs.replace_attachment_id, **common)
         if name in {"delete_mail_draft", "send_mail_draft"}:
             action = "delete_draft" if name == "delete_mail_draft" else "send"
             if name == "send_mail_draft":

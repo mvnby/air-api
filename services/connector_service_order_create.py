@@ -140,6 +140,9 @@ async def create_service_order(
                     409,
                     f"Incoming request already linked to order {lead.converted_order_id}",
                 )
+            selected_customer = (lead.intake_meta or {}).get("customer_id")
+            if selected_customer is not None and selected_customer != data.customer_id:
+                raise LeadVersionConflict("Incoming request belongs to another customer; change its customer first")
             # Preserve the source verbatim on Lead and in the order comment. An
             # explicit additional instruction may supplement that source.
             comment = lead.request_text or ""

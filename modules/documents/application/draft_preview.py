@@ -17,6 +17,7 @@ from modules.documents.infrastructure.template_source_storage import (
 from .waybill_cargo import draft_snapshot_copy
 from .artifact_helpers import build_render_inputs, stored_artifact
 from .customer_readiness import source_customer_readiness
+from .draft_parameters import draft_revision
 from .editable_draft import (
     DEFERRED_OFFICIAL_FIELDS,
     finalize_editable_draft,
@@ -38,6 +39,24 @@ class ManagedDocumentDraftPreviewService:
         template_storage: TemplateSourceStorage,
         artifact_storage: DocumentArtifactStorage,
         pdf_converter: PdfConverter,
+    ) -> tuple[bytes, str]:
+        docx, filename = await cls.render_docx(
+            session, tenant_scope=tenant_scope, document_id=document_id,
+            template_storage=template_storage, artifact_storage=artifact_storage,
+        )
+        pdf = await asyncio.to_thread(pdf_converter.convert_docx, docx, filename=filename)
+        return pdf, filename.removesuffix(".docx") + ".pdf"
+
+    @classmethod
+    async def render_docx(
+        cls,
+        session: AsyncSession,
+        *,
+        tenant_scope: TenantScope,
+        document_id: int,
+        template_storage: TemplateSourceStorage,
+        artifact_storage: DocumentArtifactStorage,
+        expected_revision: str | None = None,
     ) -> tuple[bytes, str]:
         document = await ManagedDocumentService.get_document(
             session,
@@ -75,6 +94,8 @@ class ManagedDocumentDraftPreviewService:
             tenant_scope=tenant_scope,
             document_id=document_id,
         )
+        if expected_revision is not None and draft_revision(document, artifacts) != expected_revision:
+            raise ManagedDocumentConflictError("Черновик изменён. Проверьте текущую редакцию КП")
         source_artifact = next(
             (item for item in artifacts if item.kind == "source_docx"),
             None,
@@ -104,13 +125,7 @@ class ManagedDocumentDraftPreviewService:
                 source=source,
                 snapshot=snapshot,
             )
-            rendered_docx = (
-                NativeDocxRenderer().render(render_template, render_context).content
-            )
+            rendered = await asyncio.to_thread(NativeDocxRenderer().render, render_template, render_context)
+            rendered_docx = rendered.content
         filename = f"draft-{document.internal_reference or document.id}.docx"
-        pdf = await asyncio.to_thread(
-            pdf_converter.convert_docx,
-            rendered_docx,
-            filename=filename,
-        )
-        return pdf, filename.removesuffix(".docx") + ".pdf"
+        return rendered_docx, filename

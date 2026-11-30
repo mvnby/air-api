@@ -413,7 +413,7 @@ class LeadService:
         bank_name = LeadService._clean_optional(payload.bank_name)
 
         customer = None
-        selected_customer_id = getattr(payload, "customer_id", None)
+        selected_customer_id = getattr(payload, "customer_id", None) or (lead.intake_meta or {}).get("customer_id")
         selected_customer_branch_id = getattr(payload, "customer_branch_id", None)
         if selected_customer_id:
             customer = (

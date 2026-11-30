@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue';
-import { ManagerDocumentSystemService, type ManagedDocumentItem, type ManagedDocumentDraftParameters, type ManagedDocumentDraftParameterUpdate } from '../../../client';
+import { ManagerDocumentSystemService, type ManagedDocumentItem, type ManagedDocumentDraftParameters, type ManagedDocumentDraftParameterUpdate, type OfferTermsPatch } from '../../../client';
 import { getApiErrorMessage } from '../../../utils/api-errors';
 import { confirmDialog } from '../../../services/ui-feedback';
 import { createDefaultBusinessDocumentTerms, type BusinessDocumentTerms } from '../model/business-document-terms';
@@ -8,6 +8,8 @@ import { createDefaultConsumerDocumentTerms, type ConsumerDocumentTerms } from '
 import { createDefaultActTerms, type ActTerms } from '../model/act-terms';
 import { createDefaultTransportTerms, transportTermsError, type TransportTerms } from '../model/transport-terms';
 import B2BContractTermsPanel from './B2BContractTermsPanel.vue';
+import OfferTermsPanel from './OfferTermsPanel.vue';
+import { offerBlocks, offerTermsError } from '../model/offer-terms';
 import ConsumerDocumentTermsPanel from './ConsumerDocumentTermsPanel.vue';
 import ContractAmendmentFields from './ContractAmendmentFields.vue';
 import ActTermsPanel from './ActTermsPanel.vue';
@@ -30,7 +32,11 @@ const form = ref<Form | null>(null);
 const baseline = ref<Form | null>(null);
 const loading = ref(true);
 const saving = ref(false);
+const refreshing = ref(false);
+const refreshDefaultTerms = ref(false);
 const error = ref('');
+const offerEdits = ref<OfferTermsPatch>({});
+const offerError = computed(() => offerTermsError(offerEdits.value));
 let active = true;
 onBeforeUnmount(() => { active = false; });
 const fields = ['issue_date', 'issue_city', 'business_terms', 'consumer_terms', 'act_terms', 'transport_terms', 'participant_statement', 'repair_defect', 'waybill_cargo', 'amendment_terms'] as const;
@@ -41,6 +47,7 @@ const changes = computed(() => {
     const value = name === 'issue_city' ? form.value.issue_city?.trim() || null : form.value[name];
     if (JSON.stringify(value) !== JSON.stringify(baseline.value[name])) result[name] = value;
   }
+  if (form.value.offer_terms && Object.keys(offerEdits.value).length) result.offer_terms = offerEdits.value;
   return result;
 });
 const rebuilds = computed(() => Object.keys(changes.value).some((name) => name !== 'issue_date'));
@@ -79,8 +86,64 @@ const load = async () => {
 };
 void load();
 
+const previewRefresh = async () => {
+  if (!form.value || refreshing.value) return;
+  refreshing.value = true;
+  error.value = '';
+  try {
+    const saved = await ManagerDocumentSystemService.getManagerManagedDocumentDraftParameters(props.document.id, true, refreshDefaultTerms.value);
+    if (!active || !form.value) return;
+    if (saved.revision !== form.value.revision) throw new Error('Черновик изменился. Откройте параметры заново.');
+    form.value.offer_refresh = saved.offer_refresh;
+  } catch (failure) {
+    if (active) error.value = getApiErrorMessage(failure);
+  } finally {
+    refreshing.value = false;
+  }
+};
+
+const applyRefresh = async () => {
+  const preview = form.value?.offer_refresh;
+  if (!form.value || !preview || refreshing.value || Object.keys(changes.value).length) return;
+  const reset = form.value.has_editable_copy;
+  refreshing.value = true;
+  error.value = '';
+  try {
+    if (reset && !await confirmDialog({ title: 'Пересобрать рабочую копию?',
+      description: 'Документ будет собран из обновлённых данных заказа и сохранённых условий КП.', confirmText: 'Обновить' })) return;
+    if (!active) return;
+    await ManagerDocumentSystemService.updateManagerManagedDocumentDraftParameters(props.document.id, {
+      expected_revision: preview.document_revision,
+      offer_refresh: { proposal_version: preview.proposal_version, refresh_version: preview.refresh_version,
+        refresh_default_terms: refreshDefaultTerms.value },
+      reset_editable_copy: reset,
+    });
+    if (!active) return;
+    emit('toast', 'Данные КП обновлены.', 'success');
+    emit('saved', true);
+  } catch (failure) {
+    if (active) error.value = getApiErrorMessage(failure);
+  } finally {
+    refreshing.value = false;
+  }
+};
+
+const describeFact = (value: NonNullable<ManagedDocumentDraftParameters['offer_refresh']>['changes'][number]['before']) => {
+  if (Array.isArray(value)) return value.map(line => `${line.title} · ${line.quantity} ${line.unit} · ${line.amount} BYN`).join('\n');
+  if (value && typeof value === 'object') return [value.equipment_description, value.requirements_source,
+    ...(value.equipment || []).map(unit => [unit.brand, unit.model, unit.serial].filter(Boolean).join(' '))].filter(Boolean).join('\n');
+  return value || '—';
+};
+const changeLabel = (field: string) => {
+  if (field === 'lines') return 'Состав предложения';
+  if (field === 'offer_details') return 'Оборудование и источник';
+  if (!field.startsWith('offer.')) return field;
+  const key = field.split('.').pop() as keyof typeof offerBlocks;
+  return [offerBlocks[key], field.startsWith('offer.default.') ? '(типовой текст)' : ''].filter(Boolean).join(' ');
+};
+
 const save = async () => {
-  if (!form.value || saving.value || props.disabled || stageError.value || defectError.value || transportError.value || !Object.keys(changes.value).length) return;
+  if (!form.value || saving.value || props.disabled || stageError.value || defectError.value || transportError.value || offerError.value || !Object.keys(changes.value).length) return;
   const rebuilt = rebuilds.value;
   const reset = rebuilt && form.value.has_editable_copy;
   const payload = { ...changes.value, expected_revision: form.value.revision, reset_editable_copy: reset } as ManagedDocumentDraftParameterUpdate;
@@ -122,7 +185,8 @@ const save = async () => {
         <label class="native-field"><span>Город документа</span><input v-model="form.issue_city" class="native-input" data-testid="draft-issue-city" maxlength="160" /></label>
       </div>
       <ContractAmendmentFields v-if="form.amendment_terms" v-model="form.amendment_terms" />
-      <B2BContractTermsPanel v-if="form.business_terms" :document-type="document.doc_type" :terms="form.business_terms" :order-conditions="form.order_conditions" @update-terms="form.business_terms = $event" />
+      <OfferTermsPanel v-if="form.offer_terms" v-model="offerEdits" :saved="form.offer_terms" />
+      <B2BContractTermsPanel v-else-if="form.business_terms" :document-type="document.doc_type" :terms="form.business_terms" :order-conditions="form.order_conditions" @update-terms="form.business_terms = $event" />
       <ConsumerDocumentTermsPanel v-if="form.consumer_terms" :order-id="document.order_id" :source-document-id="document.id" :document-type="document.doc_type" :terms="form.consumer_terms" :proposal-total-cents="Math.round(Number(form.total_amount) * 100)" @update-terms="form.consumer_terms = $event" />
       <RepairDefectFields v-if="form.repair_defect" :terms="form.repair_defect" @update-terms="form.repair_defect = $event" />
       <ActTermsPanel v-if="form.act_terms" :terms="form.act_terms" @update-terms="form.act_terms = $event" />
@@ -134,11 +198,27 @@ const save = async () => {
         <label class="native-field"><span>Текст заявления</span><textarea v-model="form.participant_statement.declaration_text" class="native-input" rows="6" maxlength="20000" /></label>
       </div>
     </fieldset>
+    <section v-if="form?.offer_terms" class="mt-3 space-y-2" aria-label="Обновление данных КП">
+      <label class="flex items-center gap-2 text-sm"><input v-model="refreshDefaultTerms" type="checkbox" :disabled="refreshing || saving"
+        @change="form.offer_refresh = null" /> Сравнить также типовые условия</label>
+      <button class="native-action" type="button" :disabled="disabled || refreshing || saving" @click="previewRefresh">Проверить данные заказа</button>
+      <template v-if="form.offer_refresh">
+        <p v-if="!form.offer_refresh.changes.length" class="text-sm text-slate-500">Состав и реквизиты совпадают с заказом.</p>
+        <dl v-else class="grid gap-2 text-sm">
+          <div v-for="change in form.offer_refresh.changes" :key="change.field" class="rounded-lg border border-slate-200 p-2 dark:border-slate-700">
+            <dt class="font-medium">{{ changeLabel(change.field) }}</dt>
+            <dd class="grid gap-2 whitespace-pre-wrap sm:grid-cols-2"><span>{{ describeFact(change.before) }}</span><span>{{ describeFact(change.after) }}</span></dd>
+          </div>
+        </dl>
+        <button class="native-action" type="button" :disabled="disabled || refreshing || saving || Boolean(Object.keys(changes).length)" @click="applyRefresh">Обновить данные КП</button>
+      </template>
+    </section>
     <p v-if="transportError" class="mt-3 text-sm text-amber-700">{{ transportError }}</p>
     <p v-if="defectError" class="mt-3 text-sm text-amber-700">{{ defectError }}</p>
+    <p v-if="offerError" class="mt-3 text-sm text-amber-700">{{ offerError }}</p>
     <p v-if="error" class="mt-3 text-sm text-rose-700" role="alert">{{ error }}</p>
     <div class="mt-4 flex flex-wrap gap-2">
-      <button v-if="form" class="native-action-primary" type="submit" data-testid="save-draft-parameters" :disabled="saving || disabled || Boolean(stageError || defectError || transportError) || !Object.keys(changes).length">{{ saving ? 'Сохраняем…' : 'Сохранить параметры' }}</button>
+      <button v-if="form" class="native-action-primary" type="submit" data-testid="save-draft-parameters" :disabled="saving || disabled || Boolean(stageError || defectError || transportError || offerError) || !Object.keys(changes).length">{{ saving ? 'Сохраняем…' : 'Сохранить параметры' }}</button>
       <button class="native-action" type="button" :disabled="saving" @click="emit('close')">Отмена</button>
     </div>
   </form>

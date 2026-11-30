@@ -18,6 +18,7 @@ from schemas_mail import (
     MailMessageListResponse, MailMessageResponse, MailVersionPayload,
 )
 from services.authenticated_command_service import AuthenticatedCommandService
+from services.mail_offer_attachment import apply_offer_body, load_mail_offer, offer_body_review
 from services.mail_smtp_service import MailAttachment, MAX_ORDER_EMAIL_ATTACHMENT_BYTES, MAX_ORDER_EMAIL_TOTAL_ATTACHMENT_BYTES
 from services.mail_workspace_access import (
     MailNotFoundError, MailStateConflictError, MailVersionConflictError, MailWorkspaceAccess,
@@ -54,6 +55,7 @@ class MailWorkspaceService:
             "id": item.id, "filename": item.filename, "mime_type": item.mime_type,
             "size": item.size, "sha256": item.sha256, "available": True,
             "download_url": f"/api/manager/mail/drafts/{row.id}/attachments/{item.id}",
+            **{key: (item.source_metadata or {}).get(key) for key in ("document_id", "document_revision", "is_document_preview")},
         } for item in snapshots]
         # Existing metadata-only journal records remain readable; never claim their bytes exist.
         if not snapshots:
@@ -69,6 +71,7 @@ class MailWorkspaceService:
             to=[item.strip() for item in row.recipient_email.split(",") if item.strip()],
             cc=row.cc_emails or [], bcc=row.bcc_emails or [], subject=row.subject,
             body_text=(body_preview or "") if summary else row.body_text or cls._html_to_text(row.body_html), attachments=attachments,
+            offer_body_review=None if summary else offer_body_review(row, snapshots),
             in_reply_to=row.in_reply_to, references=row.references, delivery_projection_pending=row.delivery_projection_pending,
             order_id=row.order_id, customer_id=row.customer_id,
             manager_url=cls.manager_url(int(row.id)), error=row.error,
@@ -241,7 +244,8 @@ class MailWorkspaceService:
     @classmethod
     async def upload_attachment(cls, session, *, actor, draft_id, expected_version, idempotency_key,
                                 filename, mime_type="application/octet-stream", content=None,
-                                source_file_id=None, loader: Callable[[], Awaitable[bytes]] | None = None):
+                                source_file_id=None, loader: Callable[[], Awaitable[bytes]] | None = None,
+                                replace_attachment_id=None):
         command = {"draft_id": draft_id, "expected_version": expected_version, "filename": filename, "mime_type": mime_type}
         if source_file_id:
             command["source_file_id"] = source_file_id
@@ -249,22 +253,61 @@ class MailWorkspaceService:
             command["sha256"] = hashlib.sha256(content).hexdigest()
         else:
             raise ValueError("Содержимое файла не передано")
+        async def prepare(row):
+            value = content if content is not None else await loader() if loader else None
+            return value, filename, mime_type, {}
+
+        return await cls._save_attachment(session, actor, idempotency_key, command, prepare,
+            replace_attachment_id=replace_attachment_id)
+
+    @classmethod
+    async def attach_offer(cls, session, *, actor, draft_id, expected_version, idempotency_key,
+                           document_id, document_revision, replace_attachment_id=None):
+        command = {"draft_id": draft_id, "expected_version": expected_version,
+            "document_id": document_id, "document_revision": document_revision}
+
+        async def prepare(row):
+            return await load_mail_offer(session, actor, row, document_id, document_revision)
+
+        return await cls._save_attachment(session, actor, idempotency_key, command, prepare,
+            replace_attachment_id=replace_attachment_id, name="attachment.offer")
+
+    @classmethod
+    async def _save_attachment(cls, session, actor, key, command, prepare, *, replace_attachment_id=None, name=None):
+        draft_id, expected_version = command["draft_id"], command["expected_version"]
+        if replace_attachment_id is not None:
+            command["replace_attachment_id"] = replace_attachment_id
+        name = name or ("attachment.replace" if replace_attachment_id is not None else "attachment.upload")
+
         async def operation():
             row = await cls._get(session, actor, draft_id, lock=True)
             cls._require_draft(row, expected_version)
             await MailWorkspaceAccess.require_account(session, actor, row.account_id)
-            files = await MailWorkspaceDAO.attachments(session, draft_id, actor.tenant_scope.tenant_id)
-            value = content if content is not None else await loader() if loader else None
+            files = await MailWorkspaceDAO.attachments(session, draft_id, actor.tenant_scope.tenant_id, include_content=False)
+            replaced = next((item for item in files if item.id == replace_attachment_id), None)
+            if replace_attachment_id is not None and replaced is None:
+                raise MailNotFoundError("Вложение не найдено в черновике")
+            value, filename, mime_type, metadata = await prepare(row)
             if not isinstance(value, bytes):
                 raise ValueError("Содержимое файла не передано")
-            if len(files) >= 10 or sum(item.size for item in files) + len(value) > MAX_ORDER_EMAIL_TOTAL_ATTACHMENT_BYTES:
+            retained = [item for item in files if item is not replaced]
+            if len(retained) >= 10 or sum(item.size for item in retained) + len(value) > MAX_ORDER_EMAIL_TOTAL_ATTACHMENT_BYTES:
                 raise ValueError("Допустимо до 10 файлов общим размером до 20 МБ")
-            session.add(cls._attachment(actor=actor, row=row, filename=filename, mime_type=mime_type, content=value))
+            if metadata.get("document_type") == "offer":
+                if any(item.source_metadata.get("document_type") == "offer"
+                       and item.source_metadata.get("proposal_id") == metadata["proposal_id"] for item in retained):
+                    raise MailStateConflictError("В письме уже есть редакция этого КП. Выберите её для замены")
+                apply_offer_body(row, metadata, replaced)
+            attachment = cls._attachment(actor=actor, row=row, filename=filename,
+                mime_type=mime_type, content=value, metadata=metadata)
+            if replaced is not None:
+                await session.delete(replaced)
+            session.add(attachment)
             await session.flush()
             await cls._sync_metadata(session, actor, row)
             cls._changed(row)
             return await cls._result(session, actor, row)
-        return await cls._command(session, actor, "attachment.upload", idempotency_key, command, operation)
+        return await cls._command(session, actor, name, key, command, operation)
 
     @classmethod
     async def get_attachment(cls, session, *, actor, draft_id, attachment_id):

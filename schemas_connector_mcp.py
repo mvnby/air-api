@@ -100,6 +100,7 @@ class ReviewedTenderContext(BaseModel):
 class OrderDetail(OrderSummary):
     proposals: list[OrderProposalSummary]
     tender_review: ReviewedTenderContext | None = None
+    workflow_revision: int
 
 
 class IncomingOrderContext(BaseModel):

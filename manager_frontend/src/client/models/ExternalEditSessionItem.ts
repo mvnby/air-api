@@ -11,6 +11,7 @@ export type ExternalEditSessionItem = {
     remote_revision?: (string | null);
     modified_at?: (string | null);
     last_synced_at?: (string | null);
+    confirmed_sync?: boolean;
     detail?: (string | null);
 };
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .consumer_terms import B2C_NATIVE_DOCUMENT_TYPES
+from .offer_terms import OFFER_BLOCKS
 
 
 @dataclass(frozen=True, slots=True)
@@ -192,6 +193,9 @@ SCALAR_PLACEHOLDERS: tuple[PlaceholderDescriptor, ...] = (
     PlaceholderDescriptor("payment.balance_amount", "Остаток оплаты", "Оплата"),
     PlaceholderDescriptor("payment.currency", "Валюта оплаты", "Оплата"),
     PlaceholderDescriptor("offer.url", "Ссылка на публичную оферту", "Оферта"),
+    *(PlaceholderDescriptor(f"offer.{name}", label, "Коммерческое предложение") for name, label in OFFER_BLOCKS.items()),
+    PlaceholderDescriptor("offer.line_title", "Заголовок колонки наименований", "Коммерческое предложение"),
+    PlaceholderDescriptor("offer.equipment", "Оборудование заказчика", "Коммерческое предложение"),
     PlaceholderDescriptor("offer.version", "Версия оферты", "Оферта"),
     PlaceholderDescriptor("offer.published_on", "Дата публикации оферты", "Оферта"),
     PlaceholderDescriptor("equipment.brand", "Бренд оборудования", "Оборудование"),
@@ -345,6 +349,8 @@ CONDITIONAL_FLAGS += (
         )
     ),
     ConditionDescriptor("contract.framework", "Рамочный договор", "Договор"),
+    *(ConditionDescriptor(f"offer.has_{name}", label, "Коммерческое предложение") for name, label in OFFER_BLOCKS.items()),
+    ConditionDescriptor("offer.has_equipment", "Указано оборудование заказчика", "Коммерческое предложение"),
     ConditionDescriptor("contract.has_subject", "Указан предмет договора", "Договор"),
     ConditionDescriptor(
         "contract.has_additional_conditions", "Есть дополнительные условия", "Договор"

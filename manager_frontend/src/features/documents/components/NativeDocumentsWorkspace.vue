@@ -14,6 +14,9 @@ import { useManagedDocumentWorkspace } from '../composables/use-managed-document
 import ConsumerDocumentTermsPanel from './ConsumerDocumentTermsPanel.vue';
 import ContractAmendmentFields from './ContractAmendmentFields.vue';
 import DraftParametersEditor from './DraftParametersEditor.vue';
+import OfferTermsPanel from './OfferTermsPanel.vue';
+import { downloadNativeDraftDocx } from '../integrations/native-document-preview';
+import { getApiErrorMessage } from '../../../utils/api-errors';
 import DocumentVersionHistory from './DocumentVersionHistory.vue';
 import { groupDocumentVersions } from '../model/document-version-history';
 import B2BContractTermsPanel from './B2BContractTermsPanel.vue';
@@ -314,6 +317,10 @@ const draftBlockedReason = computed(() => waybillTemplateState.value?.text || se
 const partyRolesSupported = computed(() => ['contract', 'invoice', 'act', 'offer'].includes(workspace.documentType.value));
 const isConsumerDocument = computed(() => isConsumerDocumentType(workspace.documentType.value));
 const isBusinessTermsDocument = computed(() => isBusinessTermsDocumentType(workspace.documentType.value));
+const downloadOffer = async (id: number) => {
+  try { await downloadNativeDraftDocx(id); }
+  catch (error) { emit('toast', { message: getApiErrorMessage(error), type: 'error' }); }
+};
 const customerIsConsumer = computed(() => props.order.customer?.type === 'individual');
 const customerTypeLabel = computed(() => {
   if (props.order.customer?.type === 'company') return 'юрлицо';
@@ -637,6 +644,9 @@ defineExpose({
               </p>
               <p v-if="document.replaces_document_id" class="mt-1 text-xs font-semibold text-blue-600">Заменяет CRM-документ #{{ document.replaces_document_id }}</p>
               <p v-if="document.void_reason" class="mt-1 text-xs text-rose-600">Причина: {{ document.void_reason }}</p>
+              <p v-if="document.status === 'draft' && document.offer_terms && document.offer_customer_id !== (order.customer?.id ?? null)" class="mt-1 text-xs text-amber-700 dark:text-amber-300">
+                Клиент заказа изменился. Проверьте обновление данных в параметрах КП.
+              </p>
             </div>
 
             <div class="document-card-actions flex flex-wrap gap-2 sm:justify-end">
@@ -648,6 +658,9 @@ defineExpose({
               <button v-if="document.status === 'draft'" class="native-action" type="button" :disabled="workspace.busy.value || googleDraftBusy(document.id) || Boolean(workspace.issueBlockedReason.value)" @click="workspace.previewDraft(document)">
                 <Eye :size="17" class="shrink-0" aria-hidden="true" />Предпросмотр
               </button>
+              <button v-if="document.status === 'draft' && document.offer_terms" class="native-action" type="button" @click="downloadOffer(document.id)">
+                <Download :size="17" aria-hidden="true" />DOCX черновика
+              </button>
               <button v-for="artifact in document.artifacts" :key="artifact.id" class="native-action" type="button" @click="workspace.downloadArtifact(artifact.id, artifact.filename)">
                 <Download :size="17" class="shrink-0" aria-hidden="true" />{{ documentArtifactName(artifact.kind) }}
               </button>
@@ -655,7 +668,7 @@ defineExpose({
                 <PenLine :size="17" class="shrink-0" aria-hidden="true" />{{ document.artifacts?.some((item) => item.kind === 'signed_pdf') ? 'Изменить размещение' : 'Подготовить PDF с подписью и печатью' }}
               </button>
               <GoogleDocumentEditorActions
-                v-if="document.status === 'draft' && access.canCreate && googleEditor.connected.value"
+                v-if="document.status === 'draft' && !document.offer_terms && access.canCreate && googleEditor.connected.value"
                 :session="googleEditor.getSession(googleTarget(document.id))"
                 :busy="googleEditor.isBusy(googleTarget(document.id))"
                 @open="googleEditor.open(googleTarget(document.id))"
@@ -879,8 +892,15 @@ defineExpose({
             :proposal-total-cents="workspace.consumerProposalTotalCents.value"
             @update-terms="workspace.updateConsumerTerms"
           />
+          <template v-if="workspace.usesOfferBlocks.value">
+            <OfferTermsPanel v-model="workspace.offerEdits.value" :saved="workspace.offerDefaults.value" :loading="workspace.offerDefaultsLoading.value" />
+            <div v-if="!workspace.replacesDocumentId.value" class="grid gap-3 sm:grid-cols-2">
+              <label class="native-field"><span>Оборудование</span><input v-model="workspace.offerEquipment.value" class="native-input" maxlength="2000" /></label>
+              <label class="native-field"><span>Источник требований</span><input v-model="workspace.offerRequirementsSource.value" class="native-input" maxlength="2000" /></label>
+            </div>
+          </template>
           <B2BContractTermsPanel
-            v-if="isBusinessTermsDocument"
+            v-else-if="isBusinessTermsDocument"
             :document-type="workspace.documentType.value"
             :terms="workspace.businessTerms.value"
             :order-conditions="order.additional_conditions"

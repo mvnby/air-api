@@ -155,6 +155,15 @@ def test_historical_literal_basis_is_a_present_fact_without_provenance_guessing(
     assert result["can_issue"]
 
 
+def test_saved_offer_blocks_check_fields_of_the_selected_template():
+    frozen = snapshot()
+    frozen["meta"]["offer_terms"] = {"payment": {"mode": "hidden", "text": None}}
+    source = source_bytes(source_document("КП {{ customer.full_name }}"))
+    result = snapshot_customer_readiness(frozen, source=source, document_type="offer")
+    assert result["checked"] and result["can_issue"]
+    assert fields(result) == {"customer.full_name"}
+
+
 @pytest.mark.parametrize("document_type", ["contract", "act"])
 def test_actual_render_ignores_old_veto_and_keeps_facts_and_header_variants(
     document_type,

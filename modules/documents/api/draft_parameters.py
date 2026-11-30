@@ -23,6 +23,13 @@ from .draft_parameter_schemas import (
 )
 from .managed_documents_artifacts import _document_error, _document_item
 from .schemas import ManagedDocumentItem
+from modules.documents.application.offer_refresh import offer_refresh_candidate, offer_refresh_diff, refresh_offer_draft, snapshot_fingerprint
+from modules.documents.infrastructure.template_source_storage import PrivateTemplateSourceStorage
+
+
+def _storage():
+    from .router import get_private_attachment_storage
+    return PrivateTemplateSourceStorage(get_private_attachment_storage())
 
 router = APIRouter(
     prefix="/api/manager/document-system",
@@ -39,6 +46,8 @@ router = APIRouter(
 )
 async def get_draft_parameters(
     document_id: int,
+    include_offer_refresh: bool = False,
+    refresh_default_terms: bool = False,
     session: AsyncSession = Depends(get_session),
     auth: AuthenticatedUser = Depends(require_manager_access),
 ) -> ManagedDocumentDraftParameters:
@@ -46,13 +55,19 @@ async def get_draft_parameters(
 
     Missing documents return 404; issued/reserved documents return 409. Reading does not
     refresh facts from live CRM data or change files. Requires authenticated Manager access.
+    include_offer_refresh previews current order facts against the saved quote snapshot.
     """
     try:
-        return ManagedDocumentDraftParameters.model_validate(
-            await ManagedDocumentDraftMutationService.get(
-                session, tenant_scope=auth.tenant_scope(), document_id=document_id
-            )
-        )
+        scope = auth.tenant_scope()
+        data = await ManagedDocumentDraftMutationService.get(session, tenant_scope=scope, document_id=document_id)
+        if include_offer_refresh:
+            document, _ = await ManagedDocumentDraftMutationService._load(session, tenant_scope=scope, document_id=document_id)
+            candidate = await offer_refresh_candidate(session, scope, document, None, _storage(),
+                refresh_default_terms=refresh_default_terms)
+            data["offer_refresh"] = {"document_id": document_id, "document_revision": data["revision"],
+                "proposal_version": candidate["meta"]["offer_proposal_version"], "refresh_version": snapshot_fingerprint(candidate),
+                "changes": offer_refresh_diff(document.render_snapshot, candidate)}
+        return ManagedDocumentDraftParameters.model_validate(data)
     except ManagedDocumentNotFoundError as exc:
         raise _document_error(
             404,
@@ -67,6 +82,9 @@ async def get_draft_parameters(
             "managed_document_draft_conflict",
             exc,
         )
+    except OSError as exc:
+        raise _document_error(503, GET_MANAGER_MANAGED_DOCUMENT_DRAFT_PARAMETERS,
+            "managed_document_template_unavailable", exc)
 
 
 @router.patch(
@@ -91,8 +109,16 @@ async def update_draft_parameters(
     Consumer terms merge explicitly provided fields with saved facts. Other term groups
     replace their saved group. Issued/reserved/closed drafts and stale revisions
     return 409, missing documents 404, incompatible terms 400. Requires Manager access.
+    A quote's offer_terms merge by block. offer_refresh applies the reviewed live facts
+    after verifying the proposal, draft and refresh versions.
     """
     try:
+        if payload.offer_refresh is not None:
+            row = await refresh_offer_draft(session, auth.tenant_scope(), _storage(), document_id=document_id,
+                expected_revision=payload.expected_revision, proposal_version=payload.offer_refresh.proposal_version,
+                refresh_version=payload.offer_refresh.refresh_version, refresh_default_terms=payload.offer_refresh.refresh_default_terms,
+                reset_editable_copy=payload.reset_editable_copy, commit=True)
+            return await _document_item(session, auth, row)
         if payload.template_version_id is not None:
             from .router import get_private_attachment_storage
             from modules.documents.infrastructure.template_source_storage import (

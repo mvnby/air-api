@@ -26,6 +26,7 @@ from modules.documents.domain import (
 )
 from modules.documents.domain.repair_defect import RepairDefect
 from modules.documents.domain.participant_statement import ParticipantStatement
+from modules.documents.domain.offer_terms import OfferTermsPatch
 from .business_context import build_business_document_context
 from .consumer_context import build_consumer_document_context
 from .waybill_cargo import apply_cargo_measures, cargo_lines
@@ -39,6 +40,7 @@ from .draft_parameters import (
 from .errors import ManagedDocumentConflictError, ManagedDocumentNotFoundError
 from .external_edit_support import external_edit_lease_is_live
 from .installation_context import staged_template_is_supported
+from .offer_snapshot import require_offer_blocks, save_offer_terms, supports_offer_blocks
 from .transport_context import build_transport_document_context
 
 
@@ -185,6 +187,7 @@ class ManagedDocumentDraftMutationService:
         changes,
         expected_revision,
         reset_editable_copy=False,
+        commit=True,
     ):
         from .lifecycle_service import ManagedDocumentService
 
@@ -197,6 +200,7 @@ class ManagedDocumentDraftMutationService:
             )
         scopes = {
             "business_terms": document.doc_type in BUSINESS_TERMS_DOCUMENT_TYPES,
+            "offer_terms": document.doc_type == "offer",
             "consumer_terms": document.doc_type in B2C_NATIVE_DOCUMENT_TYPES,
             "act_terms": document.doc_type == "act",
             "transport_terms": document.doc_type in {"tn2", "ttn1"},
@@ -208,6 +212,13 @@ class ManagedDocumentDraftMutationService:
         if any(name in changes and not allowed for name, allowed in scopes.items()):
             raise ValueError("Эти параметры не соответствуют типу документа")
         current = read_draft_parameters(document)
+        offer_edit = None
+        if "offer_terms" in changes:
+            if current.get("offer_terms") is None:
+                raise ManagedDocumentConflictError("Сначала примените к черновику версию шаблона с блоками КП")
+            offer_edit = OfferTermsPatch.model_validate(changes["offer_terms"])
+        if current.get("offer_terms") is not None and "business_terms" in changes:
+            raise ManagedDocumentConflictError("Измените условия КП через блоки offer_terms")
         consumer_fields = set(changes.get("consumer_terms") or {})
         if isinstance(changes.get("consumer_terms"), dict):
             changes = {**changes, "consumer_terms": {
@@ -226,6 +237,10 @@ class ManagedDocumentDraftMutationService:
             key: value for key, value in changes.items() if value != current.get(key)
         }
         snapshot = deepcopy(document.render_snapshot)
+        if offer_edit is not None:
+            save_offer_terms(snapshot, patch=offer_edit)
+            if snapshot == document.render_snapshot:
+                changed.pop("offer_terms", None)
         if "waybill_cargo" in changed:
             apply_cargo_measures(snapshot, changed["waybill_cargo"])
             if snapshot == document.render_snapshot:
@@ -322,10 +337,11 @@ class ManagedDocumentDraftMutationService:
         document.date = datetime.combine(new_date, time.min)
         document.render_snapshot = snapshot
         session.add(document)
-        await ManagedDocumentService._commit(
-            session, "Не удалось сохранить параметры черновика"
-        )
-        await session.refresh(document)
+        if commit:
+            await ManagedDocumentService._commit(session, "Не удалось сохранить параметры черновика")
+            await session.refresh(document)
+        else:
+            await session.flush()
         return document
 
     @classmethod
@@ -383,6 +399,11 @@ class ManagedDocumentDraftMutationService:
                 "Подтвердите замену рабочей копии с ручными правками"
             )
         snapshot = deepcopy(document.render_snapshot)
+        if document.doc_type == "offer":
+            if snapshot.get("meta", {}).get("offer_terms") is not None:
+                require_offer_blocks(version)
+            elif supports_offer_blocks(version):
+                save_offer_terms(snapshot, legacy=True)
         if snapshot.get("conditions", {}).get(
             "installation.two_stages"
         ) and not staged_template_is_supported(version.placeholder_schema or {}):

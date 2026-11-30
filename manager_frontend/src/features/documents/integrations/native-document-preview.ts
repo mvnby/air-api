@@ -48,3 +48,13 @@ export const openNativeDocumentPreview = async (documentId: number) => {
     throw error;
   }
 };
+
+export const downloadNativeDraftDocx = async (documentId: number) => {
+  const response = await fetchPreview(documentId, '?format=docx');
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `КП-${documentId}.docx`;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+};

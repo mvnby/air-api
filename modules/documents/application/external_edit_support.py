@@ -193,6 +193,7 @@ async def lock_remote_initialization_result(
 async def record_external_edit_error(
     session: AsyncSession,
     edit_session: DocumentExternalEditSession,
+    *, detail: str = "Онлайн-редактор не смог завершить операцию",
 ) -> None:
     expected_sync_key = edit_session.active_sync_key
     had_remote_file = bool(edit_session.remote_file_id)
@@ -212,7 +213,7 @@ async def record_external_edit_error(
     ):
         return
     current.status = "error"
-    current.detail = "Онлайн-редактор не смог завершить операцию"
+    current.detail = detail
     current.active_sync_key = None
     current.active_sync_fingerprint = None
     current.updated_at = utc_now()

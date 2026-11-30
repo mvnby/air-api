@@ -307,6 +307,7 @@ def _session_item(row) -> ExternalEditSessionItem:
         remote_revision=row.remote_revision,
         modified_at=row.remote_modified_at,
         last_synced_at=row.last_synced_at,
+        confirmed_sync=bool(row.last_sync_key and row.remote_revision == row.last_sync_remote_revision),
         detail=row.detail,
     )
 

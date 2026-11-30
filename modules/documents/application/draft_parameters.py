@@ -157,6 +157,10 @@ def read_draft_parameters(document) -> dict:
         "issue_city": values.get("document.issue_city") or None,
         **dict.fromkeys(TERM_GROUPS),
     }
+    if document.doc_type == "offer":
+        meta = snapshot.get("meta") or {}
+        result.update(offer_terms=deepcopy(meta.get("offer_terms")),
+                      offer_details=deepcopy(meta.get("offer_details")))
     if document.doc_type in BUSINESS_TERMS_DOCUMENT_TYPES:
         terms = _fields(values, BUSINESS_FIELDS)
         terms.update(
