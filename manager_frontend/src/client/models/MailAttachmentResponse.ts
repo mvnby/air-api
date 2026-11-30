@@ -10,5 +10,8 @@ export type MailAttachmentResponse = {
     sha256?: (string | null);
     available?: boolean;
     download_url?: (string | null);
+    document_id?: (number | null);
+    document_revision?: (string | null);
+    is_document_preview?: (boolean | null);
 };
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from urllib.parse import quote
+from typing import Literal
 from uuid import uuid4
 
 from pydantic import ValidationError
@@ -30,6 +31,7 @@ from modules.documents.application.facsimile_preview import render_pdf_page_png
 from modules.documents.application.draft_preview import (
     ManagedDocumentDraftPreviewService,
 )
+from modules.documents.application.issuance_artifacts import DOCX_CONTENT_TYPE
 from modules.documents.application.editable_draft import EditableDraftError
 from modules.documents.application.artifact_helpers import (
     requires_guarded_draft_download,
@@ -82,18 +84,20 @@ router = APIRouter(
 @router.get(
     "/documents/{document_id}/preview",
     response_class=Response,
-    responses={200: {"content": {"application/pdf": {}, "multipart/form-data": {}}}},
+    responses={200: {"content": {"application/pdf": {}, "multipart/form-data": {}, DOCX_CONTENT_TYPE: {}}}},
     operation_id=PREVIEW_MANAGER_MANAGED_DOCUMENT_DRAFT,
 )
 async def preview_managed_document_draft(
     document_id: int,
     include_first_page: bool = False,
+    format: Literal["pdf", "docx"] = "pdf",
     session: AsyncSession = Depends(get_session),
     auth: AuthenticatedUser = Depends(require_manager_access),
 ) -> Response:
     """
     Render a private/no-store PDF preview for a scoped managed draft using its saved
     context/template or edited source. Does not issue the document or reserve a number.
+    Pass format=docx to download the rendered draft directly.
     include_first_page requests multipart/form-data containing the PDF (pdf) and an
     image/png rendering (first_page) from the same bytes. If the optional page renderer
     is unavailable, the response is still the complete application/pdf.
@@ -106,14 +110,13 @@ async def preview_managed_document_draft(
     """
     private = _legacy_private_storage()
     try:
-        content, filename = await ManagedDocumentDraftPreviewService.render_pdf(
-            session,
-            tenant_scope=auth.tenant_scope(),
-            document_id=document_id,
-            template_storage=PrivateTemplateSourceStorage(private),
-            artifact_storage=PrivateDocumentArtifactStorage(private),
-            pdf_converter=_legacy_pdf_converter(),
-        )
+        options = {"tenant_scope": auth.tenant_scope(), "document_id": document_id,
+            "template_storage": PrivateTemplateSourceStorage(private), "artifact_storage": PrivateDocumentArtifactStorage(private)}
+        if format == "docx":
+            content, filename = await ManagedDocumentDraftPreviewService.render_docx(session, **options)
+        else:
+            content, filename = await ManagedDocumentDraftPreviewService.render_pdf(session, **options,
+                pdf_converter=_legacy_pdf_converter())
     except ManagedDocumentNotFoundError as exc:
         raise _document_error(
             404,
@@ -135,7 +138,7 @@ async def preview_managed_document_draft(
             "managed_document_preview_failed",
             exc,
         )
-    if include_first_page and len(content) < MAX_PDF_BYTES:
+    if format == "pdf" and include_first_page and len(content) < MAX_PDF_BYTES:
         try:
             page = await render_pdf_page_png(content, 1, max_side_px=1400)
         except (FacsimilePdfError, OSError):
@@ -147,11 +150,11 @@ async def preview_managed_document_draft(
                 return bundle
     return Response(
         content=content,
-        media_type="application/pdf",
+        media_type=DOCX_CONTENT_TYPE if format == "docx" else "application/pdf",
         headers={
             "Cache-Control": "private, no-store",
             "X-Content-Type-Options": "nosniff",
-            "Content-Disposition": f"inline; filename*=UTF-8''{quote(filename)}",
+            "Content-Disposition": f"{'attachment' if format == 'docx' else 'inline'}; filename*=UTF-8''{quote(filename)}",
         },
     )
 
@@ -243,6 +246,8 @@ async def create_managed_document_draft(
             selection=selection_from_payload(order_id, payload),
             template_id=payload.template_id,
             replaces_document_id=payload.replaces_document_id,
+            expected_document_revision=payload.expected_document_revision,
+            expected_proposal_version=payload.expected_proposal_version,
             template_storage=PrivateTemplateSourceStorage(_legacy_private_storage()),
         )
     except ManagedDocumentNotFoundError as exc:
@@ -692,6 +697,9 @@ def _document_item_from_parts(document, artifacts) -> ManagedDocumentItem:
             scoped_products = saved_ids
     return ManagedDocumentItem(
         snapshot_total_amount=statement_values.get("totals.amount"),
+        offer_terms=(document.render_snapshot or {}).get("meta", {}).get("offer_terms"),
+        offer_details=(document.render_snapshot or {}).get("meta", {}).get("offer_details"),
+        offer_customer_id=(document.render_snapshot or {}).get("meta", {}).get("customer_id") if document.doc_type == "offer" else None,
         consumer_terms=(read_draft_parameters(document)["consumer_terms"]
             if document.doc_type in B2C_NATIVE_DOCUMENT_TYPES else None),
         amendment_terms=((document.render_snapshot or {}).get("meta", {}).get("draft_parameters", {}).get("amendment_terms")),
@@ -702,7 +710,7 @@ def _document_item_from_parts(document, artifacts) -> ManagedDocumentItem:
         scope_product_line_ids=scoped_products,
         scope_site_ids=(document.scope_meta or {}).get("site_ids") or [],
         scope_equipment_ids=(document.scope_meta or {}).get("equipment_ids") or [],
-        revision=draft_revision(document, artifacts) if document.doc_type == "act" else None,
+        revision=draft_revision(document, artifacts) if document.doc_type in {"act", "offer"} else None,
         waybill_composition=((document.render_snapshot or {}).get("meta") or {}).get("waybill_composition"),
         repair_defect=(
             (document.render_snapshot or {}).get("meta", {}).get("draft_parameters", {}).get("repair_defect")

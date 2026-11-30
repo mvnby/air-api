@@ -20,6 +20,7 @@ from .participant_statement_schemas import ParticipantStatementPayload
 from services.envelope_branding_service import EnvelopeBranding
 from modules.documents.domain.contract_amendment import ContractAmendmentTerms
 from modules.documents.domain.tax_profile import IssuerTaxProfile
+from modules.documents.domain.offer_terms import OfferDetails, OfferTermsPatch, SavedOfferDetails, SavedOfferTerms
 
 
 DocumentPartyRoleType = Literal[
@@ -335,6 +336,8 @@ class ManagedDocumentDraftPayload(BaseModel):
     ))
     business_role: str | None = Field(default=None, pattern="^(payment_request|offer)$")
     replaces_document_id: int | None = Field(default=None, gt=0)
+    expected_document_revision: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
+    expected_proposal_version: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
     consumer_term_overrides: list[str] = Field(default_factory=list, max_length=40, description=(
         "For a consumer replacement, explicitly name corrected consumer_terms fields. "
         "All other facts come from the source snapshot; a default/empty form never replaces them."
@@ -343,6 +346,8 @@ class ManagedDocumentDraftPayload(BaseModel):
     amendment_basis_revision: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
     consumer_terms: "ConsumerDocumentTermsPayload | None" = None
     business_terms: BusinessDocumentTermsPayload | None = None
+    offer_terms: OfferTermsPatch | None = None
+    offer_details: OfferDetails | None = None
     act_terms: ActTermsPayload | None = None
     transport_terms: "TransportTermsPayload | None" = None
     repair_defect: RepairDefect | None = None
@@ -353,6 +358,10 @@ class ManagedDocumentDraftPayload(BaseModel):
 
     @model_validator(mode="after")
     def validate_terms_scope(self) -> "ManagedDocumentDraftPayload":
+        if self.document_type != "offer" and (self.offer_terms is not None or self.offer_details is not None):
+            raise ValueError("Блоки условий и сведения об оборудовании доступны только для КП")
+        if self.replaces_document_id is not None and self.offer_details is not None:
+            raise ValueError("Исправленная редакция наследует оборудование исходного КП")
         if self.consumer_term_overrides:
             if self.replaces_document_id is None or self.consumer_terms is None:
                 raise ValueError("Consumer overrides require a replacement and consumer terms")
@@ -522,10 +531,15 @@ class ManagedDocumentReadinessResponse(DocumentCustomerReadiness):
     # Null only for a first-use built-in form that has not been installed yet.
     template_id: int | None
     template_version_id: int | None
+    offer_terms: SavedOfferTerms | None = None
+    proposal_version: str | None = None
 
 
 class ManagedDocumentItem(BaseModel):
     consumer_terms: ConsumerDocumentTermsPayload | None = None
+    offer_terms: SavedOfferTerms | None = None
+    offer_details: SavedOfferDetails | None = None
+    offer_customer_id: int | None = None
     snapshot_total_amount: str | None = None
     amendment_terms: ContractAmendmentTerms | None = None
     amendment_original_amount: str | None = None

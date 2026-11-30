@@ -48,7 +48,8 @@ from schemas_connector_catalog import (
 )
 from services.connector_catalog_document_service import ConnectorCatalogDocumentService
 from schemas_connector_mail import (
-    MailDraftAttachmentInput, MailDraftCreateInput, MailDraftInput,
+    MailDraftAttachmentInput, MailDraftAttachmentReplaceInput, MailDraftCreateInput,
+    MailDraftInput, MailDraftOfferAttachmentInput,
     MailDraftUpdateInput, MailDraftVersionInput, MailMessageInput, MailSearchInput,
 )
 from schemas_mail import MailAccountListResponse, MailMessageListResponse, MailMessageResponse
@@ -62,6 +63,14 @@ from schemas_connector_service_order_document import (
 )
 from services.connector_service_order_document import list_order_consumer_documents
 from services.connector_service_order_commands import execute_service_order_tool
+from schemas_connector_service_order_offer import (
+    ServiceOfferFileInput, ServiceOfferFileResult, ServiceOfferPrepareInput, ServiceOfferReadInput,
+    ServiceOfferRefreshInput, ServiceOfferRefreshPreview, ServiceOfferRefreshPreviewInput,
+    ServiceOfferResult, ServiceOfferUpdateInput,
+)
+from services.connector_service_order_offer import execute_service_offer_tool
+from schemas_connector_customer_change import CustomerChangeResult, IncomingCustomerChangeInput, OrderCustomerChangeInput
+from services.connector_customer_change import execute_customer_change
 from schemas_connector_sales_pricing import SalesSelectionInput, SalesSelectionResult, SalesPreviewInput, SalesSelectionOption
 from schemas_connector_sales_order import (
     SalesCustomerCreateInput, SalesCustomerResult, SalesOrderSaveInput, SalesOrderReadInput,
@@ -288,8 +297,36 @@ _ORDER_DOCUMENT_WORKFLOW_TOOLS = (
 )
 _ORDER_DOCUMENT_READ_TOOL = ConnectorTool(
     "list_order_documents",
-    "Read documents of one accessible order, optionally filtered by document type, site and equipment. Returns stable IDs, native and external statuses, versions and Manager links. The upload screen link is available even when the list is empty.",
+    "Read documents of one accessible order, optionally filtered by document type, site and equipment. Use document_type=offer for commercial offers; follow replaces_document_id to recover revisions. Returns stable IDs, native/external statuses, versions and Manager links.",
     OrderDocumentsListInput, OrderDocumentsListResult,
+)
+_SERVICE_OFFER_TOOLS = (
+    ConnectorTool("prepare_service_order_offer",
+        "Prepare a native B2B commercial offer draft from one saved repair, service or maintenance proposal. Get its current version first. Pass complete wording in offer_terms with mode default, custom or hidden, plus the known requirements source and equipment in offer_details. For a correction pass the issued source document ID and its revision; unchanged facts and conditions are inherited. Retry the exact key and payload after timeout. Issuing and sending are separate Manager actions.",
+        ServiceOfferPrepareInput, ConnectorWriteResult[ServiceOfferResult], CONTRACT_SCOPE),
+    ConnectorTool("get_service_order_offer",
+        "Read the saved commercial offer's lines, total, equipment, conditions, template version, status, readiness and document revision. Find IDs via list_order_documents with document_type=offer. Use the returned version for preview/download or edits.",
+        ServiceOfferReadInput, ServiceOfferResult, CONTRACT_SCOPE, read_only=True),
+    ConnectorTool("get_service_order_offer_file",
+        "Get a private DOCX or PDF embedded MCP resource for one exact commercial offer revision. The result says whether the file is a draft preview or a saved issued artifact. Check the specified revision with get_service_order_offer.",
+        ServiceOfferFileInput, ServiceOfferFileResult, CONTRACT_SCOPE, read_only=True),
+    ConnectorTool("update_service_order_offer",
+        "Update only the supplied blocks of an unnumbered offer draft. Omitted blocks are preserved; use default to reset or hidden to omit, and custom with nonblank complete wording. Pass expected_document_revision and retry the same idempotency key. An editable copy requires explicit reset.",
+        ServiceOfferUpdateInput, ConnectorWriteResult[ServiceOfferResult], CONTRACT_SCOPE),
+    ConnectorTool("preview_service_order_offer_refresh",
+        "Preview saved versus current proposal lines, customer and equipment facts for an unnumbered offer draft. Show the changes and reuse the returned versions for an explicit refresh. Saved wording will be retained.",
+        ServiceOfferRefreshPreviewInput, ServiceOfferRefreshPreview, CONTRACT_SCOPE, read_only=True),
+    ConnectorTool("refresh_service_order_offer",
+        "Explicitly refresh the reviewed CRM facts of an unnumbered offer draft. Pass the exact document, proposal and refresh versions from preview_service_order_offer_refresh, and the same offer_details if supplied there. Retains all saved condition blocks and the template version. Reuse the key after a timeout.",
+        ServiceOfferRefreshInput, ConnectorWriteResult[ServiceOfferResult], CONTRACT_SCOPE),
+)
+_CUSTOMER_CHANGE_TOOLS = (
+    ConnectorTool("change_order_customer",
+        "Explicitly change the customer of a saved order or order-type incoming. Read get_order for workflow_revision and customer_id first, then supply both expected values. Preserves the original request and contact, returns affected draft IDs and leaves issued documents in history. Conflicting customer-owned sites or equipment require review in Manager.",
+        OrderCustomerChangeInput, ConnectorWriteResult[CustomerChangeResult], ORDER_SCOPE),
+    ConnectorTool("change_incoming_customer",
+        "Select a verified customer for an unqualified lead-type incoming. Use get_incoming's version and customer_id (null if unassigned). Preserves the original request and contact. For a converted lead use the order command.",
+        IncomingCustomerChangeInput, ConnectorWriteResult[CustomerChangeResult], INCOMING_SCOPE),
 )
 _ORDER_DOCUMENT_UPLOAD_TOOLS = (
     ConnectorTool(
@@ -319,7 +356,9 @@ _MAIL_TOOLS = (
     ConnectorTool("create_mail_draft", "Save an incomplete mail draft on the server, visible in Manager Mail. Recipient, subject, body, order and customer may be absent. This never sends mail or creates an order/customer. Use separate drafts for separate suppliers.", MailDraftCreateInput, ConnectorWriteResult[MailMessageResponse], MAIL_DRAFT_SCOPE),
     ConnectorTool("update_mail_draft", "Edit one saved draft using its current expected_version. Omitted fields remain unchanged. Changing sender, recipients, text or attachments clears prior sending approval. Sent history is immutable; prepare a new draft for a correction.", MailDraftUpdateInput, ConnectorWriteResult[MailMessageResponse], MAIL_DRAFT_SCOPE, True),
     ConnectorTool("delete_mail_draft", "Delete an accessible unsent draft after an explicit user request, using its current version. Sent mail and sending attempts cannot be deleted through this tool.", MailDraftVersionInput, ConnectorWriteResult[MailMessageResponse], MAIL_DRAFT_SCOPE, True),
-    ConnectorTool("upload_mail_draft_attachment", "Save one user-supplied ChatGPT file privately on the current draft version. Supported fileParams and verified configured delivery hosts only; local sandbox paths and arbitrary URLs are unavailable. Reuse file_id, metadata and key on retries; a refreshed download_url is allowed. If unavailable, use Manager upload.", MailDraftAttachmentInput, ConnectorWriteResult[MailMessageResponse], MAIL_DRAFT_SCOPE, file_params=("file",)),
+    ConnectorTool("upload_mail_draft_attachment", "Save a file selected in the client on the current mail draft version. The client supplies file as a fileParams object with file_id and temporary download_url from a supported delivery host. Limit 10 MB per file, 10 files and 20 MB per draft. Reuse file_id, metadata and key on retries; the client can refresh download_url. Manager upload is also available.", MailDraftAttachmentInput, ConnectorWriteResult[MailMessageResponse], MAIL_DRAFT_SCOPE, file_params=("file",)),
+    ConnectorTool("replace_mail_draft_attachment", "Replace one attachment by attachment_id, using the current draft expected_version and a client-selected file supplied through fileParams. Restore after a timeout with the same key, file ID and metadata. The previous attachment survives any validation or transfer failure. A successful replacement clears approval and returns the saved version and attachments.", MailDraftAttachmentReplaceInput, ConnectorWriteResult[MailMessageResponse], MAIL_DRAFT_SCOPE, file_params=("file",)),
+    ConnectorTool("attach_service_order_offer_to_mail", "Attach a private PDF from an exact saved quote document_id and document_revision to a mail draft for that order. Use expected_version and replace_attachment_id to replace a prior attachment. Generated wording follows the attached conditions; manually edited messages return a review suggestion. Reuse the same key after timeout. A successful change clears approval; use the ordinary preview and Manager confirmation flow.", MailDraftOfferAttachmentInput, ConnectorWriteResult[MailMessageResponse], MAIL_DRAFT_SCOPE, additional_scopes=(CONTRACT_SCOPE,)),
     ConnectorTool("preview_mail_draft", "Read the full current saved draft: sender, all To/Cc/Bcc recipients, subject, complete text and attachment list. Show the complete preview to the user and its Manager link. Sending requires a separate explicit approval of this exact version in Manager; conversational approval alone cannot be verified server-side.", MailDraftInput, MailMessageResponse, MAIL_READ_SCOPE, read_only=True),
     ConnectorTool("send_mail_draft", "Send only the saved exact draft version already explicitly approved by the user in Manager after full preview. Requires separate mail-send scope. Never set or synthesize consent; no confirmed flag is accepted. Edits require fresh Manager approval. On timeout read get_mail_send_result; an uncertain SMTP outcome must never be blindly retried or copied into another draft.", MailDraftVersionInput, ConnectorWriteResult[MailMessageResponse], MAIL_SEND_SCOPE, True, open_world=True),
     ConnectorTool("get_mail_send_result", "Read the current saved send status and Manager link. sent means accepted by the configured SMTP server, not delivery to the recipient. pending/sending may still run; unknown means verify in Manager before any further sending.", MailMessageInput, MailMessageResponse, MAIL_READ_SCOPE, read_only=True),
@@ -362,7 +401,9 @@ _TEMPLATE_AUDIT_TOOLS = (
     ConnectorTool("prepare_template_revision", "Only on explicit user instruction prepare point edits as a new INACTIVE immutable version linked to saved findings. Supply report revision, source/context/legal evidence hashes, exact full block expected_text and reason. Preserve variable/condition/table tokens and untouched formatting/anchors; incomplete coverage refuses changes. No global phrase replacement. Return saved diff and preview link in Manager; only a separate explicit user action there activates. Existing drafts and issued files stay unchanged. Retry identical key/payload after timeout.", TemplateAuditProposalInput, ConnectorWriteResult[TemplateAuditReportResult], TEMPLATE_PROPOSAL_SCOPE, additional_scopes=(TEMPLATE_READ_SCOPE,)),
 )
 TEMPLATE_AUDIT_TOOLS = frozenset(tool.name for tool in _TEMPLATE_AUDIT_TOOLS)
-TOOLS = {tool.name: tool for tool in (*_TEMPLATE_AUDIT_TOOLS, *_TOOLS, *_MAINTENANCE_TOOLS, *_CATALOG_TOOLS, *_SERVICE_ORDER_TOOLS, *_ORDER_SITE_TOOLS, *_ORDER_DOCUMENT_WORKFLOW_TOOLS, _ORDER_DOCUMENT_READ_TOOL, *_ORDER_DOCUMENT_UPLOAD_TOOLS, *_MAIL_TOOLS, *_SALES_TOOLS, *_AMENDMENT_TOOLS)}
+TOOLS = {tool.name: tool for tool in (*_TEMPLATE_AUDIT_TOOLS, *_TOOLS, *_MAINTENANCE_TOOLS, *_CATALOG_TOOLS, *_SERVICE_ORDER_TOOLS, *_SERVICE_OFFER_TOOLS, *_CUSTOMER_CHANGE_TOOLS, *_ORDER_SITE_TOOLS, *_ORDER_DOCUMENT_WORKFLOW_TOOLS, _ORDER_DOCUMENT_READ_TOOL, *_ORDER_DOCUMENT_UPLOAD_TOOLS, *_MAIL_TOOLS, *_SALES_TOOLS, *_AMENDMENT_TOOLS)}
+SERVICE_OFFER_TOOLS = frozenset(tool.name for tool in _SERVICE_OFFER_TOOLS)
+CUSTOMER_CHANGE_TOOLS = frozenset(tool.name for tool in _CUSTOMER_CHANGE_TOOLS)
 SALES_TOOLS = frozenset(tool.name for tool in _SALES_TOOLS)
 MAINTENANCE_TOOLS = frozenset(tool.name for tool in _MAINTENANCE_TOOLS)
 CATALOG_TOOLS = frozenset(tool.name for tool in _CATALOG_TOOLS)
@@ -396,6 +437,14 @@ async def execute_tool(
     if name == "list_order_documents":
         result = await list_order_documents(session, actor, inputs)
         return result.model_dump(mode="json")
+    if name in SERVICE_OFFER_TOOLS:
+        result = await execute_service_offer_tool(session, actor, name, inputs)
+        if isinstance(result, CallToolResult):
+            return result
+        return tool.output_model.model_validate(result).model_dump(mode="json")
+    if name in CUSTOMER_CHANGE_TOOLS:
+        result = await execute_customer_change(session, actor, name, inputs)
+        return tool.output_model.model_validate(result).model_dump(mode="json")
     if name in ORDER_DOCUMENT_WORKFLOW_TOOLS:
         result = await execute_order_document_workflow_tool(session, actor, name, inputs)
         return tool.output_model.model_validate(result).model_dump(mode="json")

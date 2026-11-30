@@ -6,6 +6,8 @@ import type { ActTermsPayload } from './ActTermsPayload';
 import type { BusinessDocumentTermsPayload_Input } from './BusinessDocumentTermsPayload_Input';
 import type { ConsumerDocumentTermsPayload } from './ConsumerDocumentTermsPayload';
 import type { ContractAmendmentTerms_Input } from './ContractAmendmentTerms_Input';
+import type { OfferDetails } from './OfferDetails';
+import type { OfferTermsPatch } from './OfferTermsPatch';
 import type { ParticipantStatementPayload } from './ParticipantStatementPayload';
 import type { RepairDefect } from './RepairDefect';
 import type { TransportTermsPayload } from './TransportTermsPayload';
@@ -35,6 +37,8 @@ export type ManagedDocumentDraftPayload = {
     scope_product_line_ids?: Array<number>;
     business_role?: (string | null);
     replaces_document_id?: (number | null);
+    expected_document_revision?: (string | null);
+    expected_proposal_version?: (string | null);
     /**
      * For a consumer replacement, explicitly name corrected consumer_terms fields. All other facts come from the source snapshot; a default/empty form never replaces them.
      */
@@ -43,6 +47,8 @@ export type ManagedDocumentDraftPayload = {
     amendment_basis_revision?: (string | null);
     consumer_terms?: (ConsumerDocumentTermsPayload | null);
     business_terms?: (BusinessDocumentTermsPayload_Input | null);
+    offer_terms?: (OfferTermsPatch | null);
+    offer_details?: (OfferDetails | null);
     act_terms?: (ActTermsPayload | null);
     transport_terms?: (TransportTermsPayload | null);
     repair_defect?: (RepairDefect | null);

@@ -16,6 +16,7 @@ class ExternalEditSessionItem(BaseModel):
     remote_revision: str | None = None
     modified_at: datetime | None = None
     last_synced_at: datetime | None = None
+    confirmed_sync: bool = False
     detail: str | None = None
 
 

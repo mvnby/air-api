@@ -20,7 +20,7 @@ from .template_selection import (
 )
 
 
-READINESS_DOCUMENT_TYPES = frozenset({"contract_amendment", "contract", "invoice", "act", "repair_defect_act", "retail_receipt", "warranty_certificate"}) | B2C_NATIVE_DOCUMENT_TYPES
+READINESS_DOCUMENT_TYPES = frozenset({"contract_amendment", "contract", "invoice", "offer", "act", "repair_defect_act", "retail_receipt", "warranty_certificate"}) | B2C_NATIVE_DOCUMENT_TYPES
 CHECKED_CUSTOMER_FIELDS = frozenset(
     {
         "customer.display_name",
@@ -227,6 +227,14 @@ async def check_selection_readiness(
             lambda: snapshot_customer_readiness(snapshot, source=template_bytes(), document_type=selection.document_type)
         )
         return {**readiness, "template_id": None, "template_version_id": None}
+    if selection.document_type == "offer" and replaces_document_id is not None:
+        from .offer_snapshot import replacement_offer_snapshot, supports_offer_blocks
+        if supports_offer_blocks(version):
+            target = await ManagedDocumentService.get_document(session, tenant_scope=tenant_scope,
+                document_id=replaces_document_id)
+            if target.order_id != selection.order_id or target.doc_type != "offer":
+                raise ManagedDocumentNotFoundError("Заменяемое КП не найдено в заказе")
+            replacement_snapshot = replacement_offer_snapshot(target, selection, version)
     snapshot = replacement_snapshot or await DocumentContextBuilder.build(
         session,
         tenant_scope=tenant_scope,
@@ -242,7 +250,9 @@ async def check_selection_readiness(
         template_storage=template_storage,
         document_type=selection.document_type,
     )
-    return {**readiness, "template_id": template.id, "template_version_id": version.id}
+    return {**readiness, "template_id": template.id, "template_version_id": version.id,
+            "offer_terms": snapshot["meta"].get("offer_terms"),
+            "proposal_version": snapshot["meta"].get("offer_proposal_version")}
 
 
 async def check_saved_document_readiness(

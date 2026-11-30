@@ -35,6 +35,7 @@ class OrderDocumentSummary(BaseModel):
     document_date: date
     proposal_id: int | None
     base_document_id: int | None
+    replaces_document_id: int | None = None
     base_customer_contract_id: int | None
     site_ids: list[int]
     equipment_ids: list[int]

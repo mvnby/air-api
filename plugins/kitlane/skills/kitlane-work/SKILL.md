@@ -332,13 +332,48 @@ Read `get_mail` before changing a draft; pass its current `expected_version` to
 `update_mail_draft`. Customer/order links are optional and require verified IDs.
 Do not change sent history; corrections require a new explicitly intended draft.
 
-`upload_mail_draft_attachment` accepts only a user-supplied ChatGPT fileParams
-object: real `file_id` and temporary `download_url`, plus optional filename/MIME.
-A local sandbox path, displayed filename or vision content is not a file upload.
-Never synthesize a URL/file ID. If transport or verified delivery hosts are not
-configured, preserve the saved draft and give its private Manager upload link.
-Reuse the stable file ID, filename/MIME, version and command key across retries;
-ChatGPT may refresh a temporary download URL for the same file.
+Choose the attachment in the client for `upload_mail_draft_attachment`.
+The client supplies `file` through fileParams with `file_id`, temporary
+`download_url` from a configured delivery host, and optional `file_name` and
+`mime_type`. The draft supports up to 10 files, 10 MB per file, 20 MB total.
+Use `replace_mail_draft_attachment` with the same file object, `draft_id`,
+`attachment_id`, current `expected_version` and `idempotency_key` to replace
+one selected file. Reuse the stable ID, filename, MIME, version and key across
+retries. A temporary URL can be refreshed. The Manager link offers private
+upload when the client cannot supply fileParams.
+
+For repair and service proposals in B2B, read the selected proposal and use
+`prepare_service_order_offer` with `order_id`, `proposal_id`, `expected_version`,
+`issue_date` and a stable `idempotency_key`. Pass the requirements source and
+equipment facts in `offer_details`; choose exact saved equipment IDs if known.
+`offer_terms` supports payment, performance, delivery, special, and introduction.
+Each block uses `mode: default`, `mode: hidden`, or `mode: custom` with full,
+nonblank `text` including any heading. For example
+`{"payment":{"mode":"custom","text":"Оплата по факту выполнения работ."}}`.
+Leave unchanged blocks out of `update_service_order_offer`; send the current
+`expected_document_revision`. An explicit default restores saved default wording.
+
+Use `list_order_documents` with `document_type: offer` to recover IDs and
+revision chains, then `get_service_order_offer` for the exact saved facts.
+Call `get_service_order_offer_file` with the document revision and `format:
+docx` or `pdf` to receive the private file. To prepare a correction of an issued
+quote, pass `replaces_document_id` and its `expected_document_revision` to
+`prepare_service_order_offer`. Unchanged terms are inherited. Show the changes
+from `preview_service_order_offer_refresh` before explicitly updating with
+`refresh_service_order_offer`. Keep preparation, issue and customer delivery separate.
+
+In a mail draft linked to the order, use `attach_service_order_offer_to_mail`
+with `document_id`, `document_revision`, `draft_id`, current `expected_version`
+and a stable key. To replace a prior PDF pass its `replace_attachment_id`.
+Show `offer_body_review` when the saved text differs from the attachment.
+Retry an interrupted attachment using the same saved IDs. Sending approval is
+tied to the new version after replacement.
+
+To change the verified customer, read `get_order` and use
+`change_order_customer` with its `workflow_revision` as `expected_version` and
+the previous `expected_customer_id`. For a lead-type incoming use
+`get_incoming` and `change_incoming_customer`. The original request contact is
+preserved. Review the returned stale draft IDs before issuing an updated offer.
 
 Before sending, call `preview_mail_draft` and show the sender, every To/Cc/Bcc
 recipient, subject, complete text and all attachments. Provide its Manager link

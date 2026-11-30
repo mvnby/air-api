@@ -25,6 +25,7 @@ export type IncomingResponse = {
     preview?: (IncomingPreview | null);
     lead_id: number;
     version: number;
+    customer_id?: (number | null);
     intake_state: 'needs_contact' | 'needs_details' | 'ready_for_review';
     missing_fields: Array<string>;
     source_occurred_at: (string | null);

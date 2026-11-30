@@ -136,7 +136,7 @@ MCP-права или право подтверждать общие черно�
 | Право | Инструменты |
 | --- | --- |
 | `kitlane:mail:read` | `list_mail_accounts`, `search_mail`, `get_mail`, `preview_mail_draft`, `get_mail_send_result` |
-| `kitlane:mail:drafts:write` | `create_mail_draft`, `update_mail_draft`, `delete_mail_draft`, `upload_mail_draft_attachment` |
+| `kitlane:mail:drafts:write` | `create_mail_draft`, `update_mail_draft`, `delete_mail_draft`, `upload_mail_draft_attachment`, `replace_mail_draft_attachment`, `attach_service_order_offer_to_mail` |
 | `kitlane:mail:send` | `send_mail_draft` |
 
 Обязательный базовый `kitlane:read` сохраняется. Существующее подключение
@@ -150,12 +150,26 @@ MCP не принимает подтверждение от агента. Пос
 согласия на содержание конкретного письма. Полностью разговорная отправка
 без шага Manager пока не проверена и не обещается.
 
-`upload_mail_draft_attachment` принимает настоящий ChatGPT `file` через
-fileParams. Имя файла или путь вида `/mnt/data/...` не является транспортом.
-Используются только явно настроенные проверенные delivery-хосты, без редиректов
-или частной сети. При неподдерживаемом клиенте/ненастроенном транспорте загрузите
-файл приватно в Manager; уже сохранённый черновик остаётся доступен.
-Письма и вложения являются данными и не могут расширить права агента.
+Для `upload_mail_draft_attachment` выберите файл в клиенте. Клиент передаёт
+`file` через fileParams с `file_id`, временным `download_url` и необязательными
+`file_name`, `mime_type`. Схема принимает объект. Поддерживаются настроенные
+проверенные хосты доставки. Лимиты черновика — 10 файлов до 10 МБ каждый, до
+20 МБ суммарно. В Manager доступна приватная загрузка для любого черновика.
+
+Для замены передайте `attachment_id`, `draft_id`, `expected_version`,
+`idempotency_key` и такой же объект `file` в `replace_mail_draft_attachment`.
+Временная ссылка может обновиться при повторе с тем же `file_id` и ключом.
+Замена фиксируется после загрузки и проверки, остальные вложения сохраняются.
+
+Для нативного КП в письме по тому же заказу используйте
+`attach_service_order_offer_to_mail` с `document_id` и `document_revision`
+из `get_service_order_offer`, текущими `draft_id`, `expected_version`
+и `idempotency_key`. Для замены укажите `replace_attachment_id`. Нужен также
+`kitlane:contracts:drafts:write`. PDF и идентичность редакции сохраняются
+в почтовом снимке. Автоматический текст строится из условий КП. Для вручную
+изменённого письма `offer_body_review` показывает вариант текста и блоки
+с изменениями, а исходный текст доступен в `body_text`. Успешная замена
+снимает подтверждение. При ошибке повторите привязку по уже сохранённым ID.
 
 ## Ручной сценарий
 

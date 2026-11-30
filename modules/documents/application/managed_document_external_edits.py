@@ -48,6 +48,7 @@ from .external_edit_support import (
     utc_now as _utc_now,
     validate_external_docx_metadata,
 )
+from services.document_drive_contracts import DocumentDriveConnectionError
 from .template_selection import load_document_template_version
 from .template_versions import MAX_NATIVE_TEMPLATE_BYTES, preflight_native_docx
 
@@ -267,10 +268,9 @@ class ManagedDocumentExternalEditSessionService:
                 expected_edit_session_id=edit_session.id,
             )
         except Exception as exc:
-            await record_external_edit_error(session, edit_session)
-            raise ExternalEditProviderError(
-                "Не удалось получить изменённый черновик из Google Docs"
-            ) from exc
+            detail = str(exc) if isinstance(exc, DocumentDriveConnectionError) else "Не удалось получить изменённый черновик из Google Docs"
+            await record_external_edit_error(session, edit_session, detail=detail)
+            raise ExternalEditProviderError(detail) from exc
 
         if downloaded.metadata.revision != expected_revision:
             cls._apply_metadata(edit_session, downloaded.metadata)
@@ -518,6 +518,8 @@ class ManagedDocumentExternalEditSessionService:
             raise ManagedDocumentConflictError(
                 "Черновик не относится к нативному документному контуру"
             )
+        if document.doc_type == "offer" and document.render_snapshot.get("meta", {}).get("offer_terms"):
+            raise ManagedDocumentConflictError("Условия КП редактируются в параметрах черновика. Готовые DOCX и PDF доступны в карточке КП")
         return document
 
     @staticmethod
@@ -615,10 +617,9 @@ class ManagedDocumentExternalEditSessionService:
                 expected_edit_session_id=edit_session.id,
             )
         except Exception as exc:
-            await record_external_edit_error(session, edit_session)
-            raise ExternalEditProviderError(
-                "Не удалось проверить черновик в Google Docs"
-            ) from exc
+            detail = str(exc) if isinstance(exc, DocumentDriveConnectionError) else "Не удалось проверить черновик в Google Docs"
+            await record_external_edit_error(session, edit_session, detail=detail)
+            raise ExternalEditProviderError(detail) from exc
         baseline = edit_session.last_sync_remote_revision or edit_session.remote_revision
         ManagedDocumentExternalEditSessionService._apply_metadata(edit_session, metadata)
         edit_session.remote_revision = metadata.revision

@@ -17,6 +17,8 @@ import {
   type DocumentCustomerReadiness,
   type NativeDocumentTemplateItem,
   type NativeTemplateVersionItem,
+  type OfferTermsPatch,
+  type SavedOfferTerms,
 } from '../../../client';
 import { getApiErrorMessage } from '../../../utils/api-errors';
 import { toLocalDateTimeInput } from '../../../utils/datetime';
@@ -55,6 +57,7 @@ import { newRepairDefectForm, repairDefectPayload } from '../model/repair-defect
 import { isCustomerEquipmentWorkAct } from '../model/consumer-document-terms';
 import { hasInitialDocumentForm } from '../model/native-document-options';
 import { openNativeDocumentPreview } from '../integrations/native-document-preview';
+import { offerTermsError, supportsOfferBlocks } from '../model/offer-terms';
 
 type ManagedWorkspaceInput = {
   orderId: () => number;
@@ -110,6 +113,17 @@ export const useManagedDocumentWorkspace = (input: ManagedWorkspaceInput) => {
   const consumerProposalTotalCents = computed(() => replacesDocumentId.value && replacementTotalCents.value !== null
     ? replacementTotalCents.value : input.proposalTotalCents(documentType.value));
   const businessTerms = ref<BusinessDocumentTerms>(createDefaultBusinessDocumentTerms());
+  const offerEdits = ref<OfferTermsPatch>({});
+  const offerDefaults = ref<SavedOfferTerms | null>(null);
+  const offerDefaultsLoading = ref(false);
+  const offerEquipment = ref('');
+  const offerRequirementsSource = ref('');
+  watch([() => input.orderId(), () => input.proposalId(), documentType, replacesDocumentId], () => {
+    offerEdits.value = {};
+    offerDefaults.value = null;
+    offerEquipment.value = '';
+    offerRequirementsSource.value = '';
+  }, { flush: 'sync' });
   const actTerms = ref<ActTerms>(createDefaultActTerms());
   const transportTerms = ref<TransportTerms>(createDefaultTransportTerms());
   const repairDefect = ref(newRepairDefectForm(input.repairOrder?.()));
@@ -359,6 +373,8 @@ export const useManagedDocumentWorkspace = (input: ManagedWorkspaceInput) => {
   const selectedTemplateHasActiveVersion = computed(() => (
     templateVersions.value.some((item) => item.status === 'active')
   ));
+  const usesOfferBlocks = computed(() => documentType.value === 'offer'
+    && supportsOfferBlocks(templateVersions.value.find((item) => item.status === 'active')));
   const issueBlockedReason = computed(() => {
     if (!pdfRuntime.value) return 'Проверяем сервис PDF…';
     if (!pdfRuntime.value.available) return pdfRuntime.value.detail || 'Сервис PDF не настроен';
@@ -380,6 +396,11 @@ export const useManagedDocumentWorkspace = (input: ManagedWorkspaceInput) => {
       return 'Подставляем данные оборудования…';
     }
     if (!selectedLegalEntityId.value) return 'Нет юридического лица';
+    if (usesOfferBlocks.value) {
+      if (offerDefaultsLoading.value) return 'Загружаем типовые условия КП…';
+      const error = offerTermsError(offerEdits.value);
+      if (error) return error;
+    }
     if (documentType.value === 'contract_amendment') {
       if (amendmentBasisError.value) return amendmentBasisError.value;
       if (!replacesDocumentId.value && !selectedAmendmentBasis.value) return 'Выберите исходный договор';
@@ -649,7 +670,7 @@ export const useManagedDocumentWorkspace = (input: ManagedWorkspaceInput) => {
     issue_date: issueDate.value,
     issue_city: issueCity.value.trim() || null,
     template_id: selectedTemplateId.value,
-    proposal_id: replacesDocumentId.value && isConsumerDocumentType(documentType.value)
+    proposal_id: replacesDocumentId.value && (isConsumerDocumentType(documentType.value) || usesOfferBlocks.value)
       ? replacementProposalId.value : input.proposalId() || null,
     business_role: documentType.value === 'invoice' ? businessRole.value : null,
     document_role_type: ['contract', 'invoice', 'act', 'offer'].includes(documentType.value) ? documentRoleType.value : null,
@@ -658,6 +679,8 @@ export const useManagedDocumentWorkspace = (input: ManagedWorkspaceInput) => {
     base_document_id: documentType.value === 'contract_amendment' ? amendmentBasisId.value : baseDocumentId.value,
     base_customer_contract_id: baseCustomerContractId.value,
     replaces_document_id: replacesDocumentId.value,
+    expected_document_revision: usesOfferBlocks.value && replacesDocumentId.value
+      ? documents.value.find((item) => item.id === replacesDocumentId.value)?.revision : undefined,
     consumer_term_overrides: isConsumerDocumentType(documentType.value) && replacesDocumentId.value && replacementConsumerBaseline.value
       ? [...new Set([
         ...(Object.keys(consumerTerms.value) as (keyof ConsumerDocumentTerms)[])
@@ -680,9 +703,14 @@ export const useManagedDocumentWorkspace = (input: ManagedWorkspaceInput) => {
           : consumerTerms.value.goods_warranty_terms,
       }
       : undefined,
-    business_terms: isBusinessTermsDocumentType(documentType.value)
+    business_terms: isBusinessTermsDocumentType(documentType.value) && !usesOfferBlocks.value
       ? serializeBusinessTerms(documentType.value, businessTerms.value)
       : undefined,
+    offer_terms: usesOfferBlocks.value ? offerEdits.value : undefined,
+    offer_details: usesOfferBlocks.value && !replacesDocumentId.value && (offerEquipment.value.trim() || offerRequirementsSource.value.trim()) ? {
+      equipment_description: offerEquipment.value.trim() || undefined,
+      requirements_source: offerRequirementsSource.value.trim() || undefined,
+    } : undefined,
     act_terms: documentType.value === 'act' ? actTerms.value : undefined,
     transport_terms: documentType.value === 'ttn1'
       ? serializeTransportTerms(transportTerms.value)
@@ -691,6 +719,27 @@ export const useManagedDocumentWorkspace = (input: ManagedWorkspaceInput) => {
 
   const customerContextKey = computed(() => JSON.stringify(input.customerContext?.() || null));
   watch([draftPayload, customerContextKey, () => input.orderId()], () => { customerReadiness.value = null; }, { deep: true, flush: 'sync' });
+  const offerDefaultIntent = computed(() => {
+    const payload = draftPayload.value;
+    if (!usesOfferBlocks.value || !payload.legal_entity_id) return '';
+    return JSON.stringify({ ...payload, legal_entity_id: payload.legal_entity_id, offer_terms: {}, offer_details: undefined });
+  });
+  watch([offerDefaultIntent, () => input.orderId()], async ([intent, orderId], _, onCleanup) => {
+    offerDefaults.value = null;
+    offerDefaultsLoading.value = Boolean(intent);
+    if (!intent) return;
+    const request = ManagerDocumentSystemService.checkManagerManagedDocumentReadiness(orderId, JSON.parse(intent));
+    let current = true;
+    onCleanup(() => { current = false; request.cancel?.(); });
+    try {
+      const ready = await request;
+      if (current) offerDefaults.value = ready.offer_terms || null;
+    } catch (error) {
+      if (current) input.notify(`Не удалось загрузить условия КП: ${getApiErrorMessage(error)}`, 'error');
+    } finally {
+      if (current) offerDefaultsLoading.value = false;
+    }
+  }, { immediate: true });
 
   let pendingCompletionAct: { intent: string; command: PrepareOrderCompletionActPayload } | null = null;
   const createDraft = async () => {
@@ -705,6 +754,7 @@ export const useManagedDocumentWorkspace = (input: ManagedWorkspaceInput) => {
       const siteIds = payload.document_type === 'act' ? [...(input.completionSiteIds?.() || [])] : [];
       const contextKey = JSON.stringify({ payload, customer: customerContextKey.value });
       let allowIncompleteCustomer = false;
+      let proposalVersion: string | undefined;
       if (checksCustomerTemplate(payload.document_type)) {
         const readiness = await ManagerDocumentSystemService.checkManagerManagedDocumentReadiness(orderId, payload);
         if (!isCurrent()) return;
@@ -715,6 +765,7 @@ export const useManagedDocumentWorkspace = (input: ManagedWorkspaceInput) => {
         customerReadiness.value = readiness;
         if (payload.document_type !== 'contract_amendment' && !isConsumerDocumentType(payload.document_type) && !customerFieldsAllowIssue(readiness)) throw new Error('Не удалось подтвердить готовность документа');
         allowIncompleteCustomer = !readiness.can_issue;
+        if (payload.offer_terms && !payload.replaces_document_id) proposalVersion = readiness.proposal_version || undefined;
       }
       if (!isCurrent()) return;
       let created: { id: number; doc_type: string };
@@ -764,11 +815,14 @@ export const useManagedDocumentWorkspace = (input: ManagedWorkspaceInput) => {
         }
       } else {
         created = await awaitMutation(ManagerDocumentSystemService.createManagerManagedDocumentDraft(orderId, {
-          ...payload, allow_incomplete_customer: allowIncompleteCustomer,
+          ...payload, allow_incomplete_customer: allowIncompleteCustomer, expected_proposal_version: proposalVersion,
         }), isCurrent);
       }
       if (!isCurrent()) return;
       customerReadiness.value = null;
+      offerEdits.value = {};
+      offerEquipment.value = '';
+      offerRequirementsSource.value = '';
       replacesDocumentId.value = null;
       resetConsumerTerms();
       if (isSupplyInstallationDocumentType(documentType.value)) {
@@ -1022,6 +1076,12 @@ export const useManagedDocumentWorkspace = (input: ManagedWorkspaceInput) => {
     businessRole,
     documentRoleType,
     businessTerms,
+    usesOfferBlocks,
+    offerEdits,
+    offerDefaults,
+    offerDefaultsLoading,
+    offerEquipment,
+    offerRequirementsSource,
     busy,
     consumerTerms,
     consumerProposalTotalCents,

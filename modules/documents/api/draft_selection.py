@@ -58,6 +58,8 @@ def selection_from_payload(order_id: int, payload: ManagedDocumentDraftPayload) 
             if payload.business_terms is not None
             else None
         ),
+        offer_terms=payload.offer_terms,
+        offer_details=payload.offer_details,
         act_terms=(
             ActTerms(**payload.act_terms.model_dump())
             if payload.act_terms is not None

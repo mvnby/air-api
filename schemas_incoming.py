@@ -80,6 +80,7 @@ class IncomingResponse(IncomingFields):
     preview: IncomingPreview | None = None
     lead_id: int
     version: int
+    customer_id: int | None = None
     intake_state: Literal["needs_contact", "needs_details", "ready_for_review"]
     missing_fields: list[str]
     source_occurred_at: datetime | None

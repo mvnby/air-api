@@ -28,10 +28,12 @@ from .docx_conditions import DocxConditionProcessor, iter_section_story_areas
 from .docx_form_fields import flatten_legacy_form_fields
 from .docx_content_controls import iter_story_roots, unwrap_content_controls
 from .line_text import parse_line_text
+from modules.documents.domain.offer_terms import OFFER_BLOCKS
 
 
 _PLACEHOLDER_PATTERN = re.compile(r"{{\s*([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*)\s*}}")
 _RAW_PLACEHOLDER_PATTERN = re.compile(r"{{(.*?)}}", re.DOTALL)
+_OFFER_PARAGRAPH_FIELDS = frozenset({"offer.equipment", *(f"offer.{name}" for name in OFFER_BLOCKS)})
 
 
 class ContextFieldError(ValueError):
@@ -323,13 +325,33 @@ class NativeDocxRenderer:
         for table, _ in self._iter_tables(document):
             self._render_table_blocks(table, template.table_blocks, context)
         for paragraph, _, _ in self._iter_paragraphs(document):
-            self._replace_placeholders(paragraph, context.values)
+            if not self._render_offer_paragraphs(paragraph, context.values):
+                self._replace_placeholders(paragraph, context.values)
 
         self._remove_empty_trailing_paragraph_after_table(document)
 
         output = BytesIO()
         document.save(output)
         return make_rendered_docx(output.getvalue(), template)
+
+    def _render_offer_paragraphs(self, paragraph, values) -> bool:
+        # Only whole-paragraph offer placeholders can expand into separate paragraphs.
+        marker = _PLACEHOLDER_PATTERN.fullmatch(self._paragraph_text(paragraph).strip())
+        if not marker or marker[1] not in _OFFER_PARAGRAPH_FIELDS:
+            return False
+        field = marker[1]
+        lines = [line.strip() for line in values.get(field, "").splitlines() if line.strip()]
+        element = paragraph._p
+        if not lines:
+            element.getparent().remove(element)
+            return True
+        for line in lines[1:]:
+            clone = deepcopy(paragraph._p)
+            element.addnext(clone)
+            self._replace_placeholders(Paragraph(clone, paragraph._parent), {field: line})
+            element = clone
+        self._replace_placeholders(paragraph, {field: lines[0]})
+        return True
 
     @staticmethod
     def _remove_empty_trailing_paragraph_after_table(document) -> None:

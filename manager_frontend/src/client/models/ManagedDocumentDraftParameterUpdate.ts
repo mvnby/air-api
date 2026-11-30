@@ -6,6 +6,8 @@ import type { ActTermsPayload } from './ActTermsPayload';
 import type { BusinessDocumentTermsPayload_Input } from './BusinessDocumentTermsPayload_Input';
 import type { ConsumerDocumentTermsPayload } from './ConsumerDocumentTermsPayload';
 import type { ContractAmendmentTerms_Input } from './ContractAmendmentTerms_Input';
+import type { OfferDraftRefreshPayload } from './OfferDraftRefreshPayload';
+import type { OfferTermsPatch } from './OfferTermsPatch';
 import type { ParticipantStatementPayload } from './ParticipantStatementPayload';
 import type { RepairDefect } from './RepairDefect';
 import type { TransportTermsPayload } from './TransportTermsPayload';
@@ -18,6 +20,8 @@ export type ManagedDocumentDraftParameterUpdate = {
     issue_date?: (string | null);
     issue_city?: (string | null);
     business_terms?: (BusinessDocumentTermsPayload_Input | null);
+    offer_terms?: (OfferTermsPatch | null);
+    offer_refresh?: (OfferDraftRefreshPayload | null);
     consumer_terms?: (ConsumerDocumentTermsPayload | null);
     act_terms?: (ActTermsPayload | null);
     transport_terms?: (TransportTermsPayload | null);

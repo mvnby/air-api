@@ -197,6 +197,7 @@ class IncomingCommandService:
         return IncomingResponse(
             lead_id=lead.id,
             version=lead.version,
+            customer_id=meta.get("customer_id"),
             request_text=lead.request_text,
             name=lead.name,
             phone=lead.phone,

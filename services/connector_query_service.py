@@ -188,6 +188,7 @@ class ConnectorQueryService:
             **cls._order(row[0], row[1]).model_dump(),
             proposals=[OrderProposalSummary(**item) for item in proposals],
             tender_review=_reviewed_tender(row[0]),
+            workflow_revision=row[0].workflow_revision,
         )
 
     @staticmethod
@@ -204,9 +205,10 @@ class ConnectorQueryService:
         except InboxError as exc:
             raise HTTPException(exc.status_code, str(exc)) from exc
         source = entry.original_text or entry.comment or entry.summary or ""
+        contact = (order.technical_meta or {}).get("original_request_contact") or {}
         return IncomingOrderContext(
             order_id=order_id, workflow_revision=order.workflow_revision, title=entry.title,
-            customer_id=entry.customer_id, requester_name=entry.customer_full_legal_name or entry.customer_name,
+            customer_id=entry.customer_id, requester_name=contact.get("name") or entry.customer_full_legal_name or entry.customer_name,
             source_kind=entry.source_kind, source_text=source[:20000],
             source_text_truncated=entry.original_text_truncated or len(source) > 20000,
             estimated_budget=entry.budget_amount, budget_currency=entry.budget_currency,

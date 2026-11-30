@@ -7,7 +7,17 @@ from modules.documents.application.waybill_cargo import WaybillCargoLine, Waybil
 from .schemas import ConsumerDocumentTermsPayload, TransportTermsPayload
 from .business_schemas import ActTermsPayload, BusinessDocumentTermsPayload
 from modules.documents.domain.repair_defect import RepairDefect
+from modules.documents.domain.offer_terms import OfferTermsPatch, SavedOfferDetails, SavedOfferTerms
 from .participant_statement_schemas import ParticipantStatementPayload
+from schemas_connector_service_order_offer import REVISION, ServiceOfferRefreshPreview
+
+
+class OfferDraftRefreshPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    proposal_version: str = Field(pattern=REVISION)
+    refresh_version: str = Field(pattern=REVISION)
+    refresh_default_terms: bool = False
 
 
 class ManagedDocumentDraftParameters(BaseModel):
@@ -15,6 +25,9 @@ class ManagedDocumentDraftParameters(BaseModel):
     issue_date: date
     issue_city: str | None = None
     business_terms: BusinessDocumentTermsPayload | None = None
+    offer_terms: SavedOfferTerms | None = None
+    offer_details: SavedOfferDetails | None = None
+    offer_refresh: ServiceOfferRefreshPreview | None = None
     consumer_terms: ConsumerDocumentTermsPayload | None = None
     act_terms: ActTermsPayload | None = None
     transport_terms: TransportTermsPayload | None = None
@@ -38,6 +51,8 @@ class ManagedDocumentDraftParameterUpdate(BaseModel):
     issue_date: date | None = None
     issue_city: str | None = Field(default=None, max_length=160)
     business_terms: BusinessDocumentTermsPayload | None = None
+    offer_terms: OfferTermsPatch | None = None
+    offer_refresh: OfferDraftRefreshPayload | None = None
     consumer_terms: ConsumerDocumentTermsPayload | None = None
     act_terms: ActTermsPayload | None = None
     transport_terms: TransportTermsPayload | None = None
@@ -48,6 +63,8 @@ class ManagedDocumentDraftParameterUpdate(BaseModel):
 
     @model_validator(mode="after")
     def validate_changes(self):
+        if self.offer_refresh is not None and self.model_fields_set - {"offer_refresh", "expected_revision", "reset_editable_copy"}:
+            raise ValueError("Сохраните изменения условий отдельно от обновления данных заказа")
         if self.template_version_id is not None and self.model_fields_set - {
             "template_version_id",
             "expected_revision",

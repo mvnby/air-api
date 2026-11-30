@@ -17919,7 +17919,7 @@
           "manager-document-system"
         ],
         "summary": "Get Draft Parameters",
-        "description": "Read saved parameters and revision of a tenant/storefront-scoped unnumbered draft.\n\nMissing documents return 404; issued/reserved documents return 409. Reading does not\nrefresh facts from live CRM data or change files. Requires authenticated Manager access.",
+        "description": "Read saved parameters and revision of a tenant/storefront-scoped unnumbered draft.\n\nMissing documents return 404; issued/reserved documents return 409. Reading does not\nrefresh facts from live CRM data or change files. Requires authenticated Manager access.\ninclude_offer_refresh previews current order facts against the saved quote snapshot.",
         "operationId": "get_manager_managed_document_draft_parameters",
         "security": [
           {
@@ -17934,6 +17934,26 @@
             "schema": {
               "type": "integer",
               "title": "Document Id"
+            }
+          },
+          {
+            "name": "include_offer_refresh",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Offer Refresh"
+            }
+          },
+          {
+            "name": "refresh_default_terms",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Refresh Default Terms"
             }
           }
         ],
@@ -17965,7 +17985,7 @@
           "manager-document-system"
         ],
         "summary": "Update Draft Parameters",
-        "description": "Save parameters on the same tenant/storefront-scoped draft without reserving a number.\n\nexpected_revision prevents overwriting a concurrent edit. A date-only update preserves\nmanual DOCX edits; other changes require reset_editable_copy when a working copy exists.\nConfirmed reset detaches old editor sessions; the next editor open creates a new copy.\nPass template_version_id alone with the revision to apply an active DOCX version of\nthe same template. This keeps frozen facts, rechecks requirements and uses the same\nexplicit working-copy reset. Unavailable template storage returns 503.\nConsumer terms merge explicitly provided fields with saved facts. Other term groups\nreplace their saved group. Issued/reserved/closed drafts and stale revisions\nreturn 409, missing documents 404, incompatible terms 400. Requires Manager access.",
+        "description": "Save parameters on the same tenant/storefront-scoped draft without reserving a number.\n\nexpected_revision prevents overwriting a concurrent edit. A date-only update preserves\nmanual DOCX edits; other changes require reset_editable_copy when a working copy exists.\nConfirmed reset detaches old editor sessions; the next editor open creates a new copy.\nPass template_version_id alone with the revision to apply an active DOCX version of\nthe same template. This keeps frozen facts, rechecks requirements and uses the same\nexplicit working-copy reset. Unavailable template storage returns 503.\nConsumer terms merge explicitly provided fields with saved facts. Other term groups\nreplace their saved group. Issued/reserved/closed drafts and stale revisions\nreturn 409, missing documents 404, incompatible terms 400. Requires Manager access.\nA quote's offer_terms merge by block. offer_refresh applies the reviewed live facts\nafter verifying the proposal, draft and refresh versions.",
         "operationId": "update_manager_managed_document_draft_parameters",
         "security": [
           {
@@ -20367,7 +20387,7 @@
           "manager-document-system"
         ],
         "summary": "Preview Managed Document Draft",
-        "description": "Render a private/no-store PDF preview for a scoped managed draft using its saved\ncontext/template or edited source. Does not issue the document or reserve a number.\ninclude_first_page requests multipart/form-data containing the PDF (pdf) and an\nimage/png rendering (first_page) from the same bytes. If the optional page renderer\nis unavailable, the response is still the complete application/pdf.\nMissing/inaccessible document returns 404, incompatible draft state 409 and\nrendering/source failure 503. See the [document lifecycle\ncontract](https://github.com/mvnby/air-api/blob/main/docs/document-module-architecture.md).\n\nAccess requires an authenticated Manager session/JWT and live membership; see [Manager\naccess](https://github.com/mvnby/air-api/blob/main/docs/api/authentication.md#manager).",
+        "description": "Render a private/no-store PDF preview for a scoped managed draft using its saved\ncontext/template or edited source. Does not issue the document or reserve a number.\nPass format=docx to download the rendered draft directly.\ninclude_first_page requests multipart/form-data containing the PDF (pdf) and an\nimage/png rendering (first_page) from the same bytes. If the optional page renderer\nis unavailable, the response is still the complete application/pdf.\nMissing/inaccessible document returns 404, incompatible draft state 409 and\nrendering/source failure 503. See the [document lifecycle\ncontract](https://github.com/mvnby/air-api/blob/main/docs/document-module-architecture.md).\n\nAccess requires an authenticated Manager session/JWT and live membership; see [Manager\naccess](https://github.com/mvnby/air-api/blob/main/docs/api/authentication.md#manager).",
         "operationId": "preview_manager_managed_document_draft",
         "security": [
           {
@@ -20393,6 +20413,20 @@
               "default": false,
               "title": "Include First Page"
             }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "pdf",
+                "docx"
+              ],
+              "type": "string",
+              "default": "pdf",
+              "title": "Format"
+            }
           }
         ],
         "responses": {
@@ -20400,7 +20434,8 @@
             "description": "Successful Response",
             "content": {
               "application/pdf": {},
-              "multipart/form-data": {}
+              "multipart/form-data": {},
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {}
             }
           },
           "422": {
@@ -63746,6 +63781,11 @@
             ],
             "title": "Last Synced At"
           },
+          "confirmed_sync": {
+            "type": "boolean",
+            "title": "Confirmed Sync",
+            "default": false
+          },
           "detail": {
             "anyOf": [
               {
@@ -66156,6 +66196,17 @@
           "version": {
             "type": "integer",
             "title": "Version"
+          },
+          "customer_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Id"
           },
           "intake_state": {
             "type": "string",
@@ -71466,6 +71517,39 @@
               }
             ],
             "title": "Download Url"
+          },
+          "document_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Id"
+          },
+          "document_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Revision"
+          },
+          "is_document_preview": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Document Preview"
           }
         },
         "type": "object",
@@ -71848,6 +71932,16 @@
             "type": "array",
             "title": "Attachments"
           },
+          "offer_body_review": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MailOfferBodyReview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "order_id": {
             "anyOf": [
               {
@@ -71999,6 +72093,47 @@
           "created_at"
         ],
         "title": "MailMessageResponse"
+      },
+      "MailOfferBodyReview": {
+        "properties": {
+          "attachment_id": {
+            "type": "integer",
+            "title": "Attachment Id"
+          },
+          "document_id": {
+            "type": "integer",
+            "title": "Document Id"
+          },
+          "document_revision": {
+            "type": "string",
+            "title": "Document Revision"
+          },
+          "suggested_body_text": {
+            "type": "string",
+            "title": "Suggested Body Text"
+          },
+          "changed_conditions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Changed Conditions"
+          },
+          "requires_review": {
+            "type": "boolean",
+            "title": "Requires Review"
+          }
+        },
+        "type": "object",
+        "required": [
+          "attachment_id",
+          "document_id",
+          "document_revision",
+          "suggested_body_text",
+          "changed_conditions",
+          "requires_review"
+        ],
+        "title": "MailOfferBodyReview"
       },
       "MailOrderDraftPayload": {
         "properties": {
@@ -72944,6 +73079,26 @@
               }
             ]
           },
+          "offer_terms": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OfferTermsPatch"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "offer_refresh": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OfferDraftRefreshPayload"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "consumer_terms": {
             "anyOf": [
               {
@@ -73048,6 +73203,36 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/BusinessDocumentTermsPayload-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "offer_terms": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SavedOfferTerms"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "offer_details": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SavedOfferDetails"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "offer_refresh": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ServiceOfferRefreshPreview"
               },
               {
                 "type": "null"
@@ -73341,6 +73526,30 @@
             ],
             "title": "Replaces Document Id"
           },
+          "expected_document_revision": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Document Revision"
+          },
+          "expected_proposal_version": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Proposal Version"
+          },
           "consumer_term_overrides": {
             "items": {
               "type": "string"
@@ -73386,6 +73595,26 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/BusinessDocumentTermsPayload-Input"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "offer_terms": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OfferTermsPatch"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "offer_details": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OfferDetails"
               },
               {
                 "type": "null"
@@ -73487,6 +73716,37 @@
                 "type": "null"
               }
             ]
+          },
+          "offer_terms": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SavedOfferTerms"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "offer_details": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SavedOfferDetails"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "offer_customer_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Offer Customer Id"
           },
           "snapshot_total_amount": {
             "anyOf": [
@@ -74050,6 +74310,27 @@
               }
             ],
             "title": "Template Version Id"
+          },
+          "offer_terms": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SavedOfferTerms"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "proposal_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposal Version"
           }
         },
         "type": "object",
@@ -99839,6 +100120,210 @@
         ],
         "title": "NativeTender"
       },
+      "OfferBlockEdit": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "default",
+              "custom",
+              "hidden"
+            ],
+            "title": "Mode"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 8000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text",
+            "description": "Complete printed wording including any heading. Required and nonblank for custom; omit or pass null for default and hidden. Separate paragraphs with newlines."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "mode"
+        ],
+        "title": "OfferBlockEdit"
+      },
+      "OfferDetails": {
+        "properties": {
+          "requirements_source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requirements Source"
+          },
+          "equipment_ids": {
+            "items": {
+              "type": "integer",
+              "exclusiveMinimum": 0.0
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Equipment Ids"
+          },
+          "equipment_description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Equipment Description"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "OfferDetails"
+      },
+      "OfferDraftRefreshPayload": {
+        "properties": {
+          "proposal_version": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Proposal Version"
+          },
+          "refresh_version": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Refresh Version"
+          },
+          "refresh_default_terms": {
+            "type": "boolean",
+            "title": "Refresh Default Terms",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "proposal_version",
+          "refresh_version"
+        ],
+        "title": "OfferDraftRefreshPayload"
+      },
+      "OfferEquipmentFact": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "brand": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "serial": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Serial"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "title": "OfferEquipmentFact"
+      },
+      "OfferTermsPatch": {
+        "properties": {
+          "payment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OfferBlockEdit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "performance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OfferBlockEdit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "delivery": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OfferBlockEdit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "special": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OfferBlockEdit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "introduction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OfferBlockEdit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "OfferTermsPatch",
+        "description": "Omitted blocks survive PATCH. Use mode=default or mode=hidden explicitly."
+      },
       "OrderCompletionActPrepared": {
         "properties": {
           "order_id": {
@@ -110803,6 +111288,160 @@
         ],
         "title": "ResolveMaintenanceObservation"
       },
+      "SavedOfferBlock": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "default",
+              "custom",
+              "hidden"
+            ],
+            "title": "Mode"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
+          "default_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Text"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "scenario",
+                  "saved_commercial_terms",
+                  "saved_snapshot",
+                  "operator"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "default_source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "scenario",
+                  "saved_commercial_terms",
+                  "saved_snapshot"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Source"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mode",
+          "text",
+          "default_text",
+          "source",
+          "default_source"
+        ],
+        "title": "SavedOfferBlock"
+      },
+      "SavedOfferDetails": {
+        "properties": {
+          "requirements_source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requirements Source"
+          },
+          "equipment_ids": {
+            "items": {
+              "type": "integer",
+              "exclusiveMinimum": 0.0
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Equipment Ids"
+          },
+          "equipment_description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Equipment Description"
+          },
+          "equipment": {
+            "items": {
+              "$ref": "#/components/schemas/OfferEquipmentFact"
+            },
+            "type": "array",
+            "title": "Equipment"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "SavedOfferDetails"
+      },
+      "SavedOfferTerms": {
+        "properties": {
+          "payment": {
+            "$ref": "#/components/schemas/SavedOfferBlock"
+          },
+          "performance": {
+            "$ref": "#/components/schemas/SavedOfferBlock"
+          },
+          "delivery": {
+            "$ref": "#/components/schemas/SavedOfferBlock"
+          },
+          "special": {
+            "$ref": "#/components/schemas/SavedOfferBlock"
+          },
+          "introduction": {
+            "$ref": "#/components/schemas/SavedOfferBlock"
+          }
+        },
+        "type": "object",
+        "required": [
+          "payment",
+          "performance",
+          "delivery",
+          "special",
+          "introduction"
+        ],
+        "title": "SavedOfferTerms"
+      },
       "SeriesAccessoriesUpdate": {
         "properties": {
           "accessory_product_ids": {
@@ -110881,6 +111520,135 @@
           "title"
         ],
         "title": "ServiceDirectionSetting"
+      },
+      "ServiceOfferChange": {
+        "properties": {
+          "field": {
+            "type": "string",
+            "title": "Field"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ServiceOfferLine"
+                },
+                "type": "array"
+              },
+              {
+                "$ref": "#/components/schemas/SavedOfferDetails"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before"
+          },
+          "after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ServiceOfferLine"
+                },
+                "type": "array"
+              },
+              {
+                "$ref": "#/components/schemas/SavedOfferDetails"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          }
+        },
+        "type": "object",
+        "required": [
+          "field",
+          "before",
+          "after"
+        ],
+        "title": "ServiceOfferChange"
+      },
+      "ServiceOfferLine": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "quantity": {
+            "type": "string",
+            "title": "Quantity"
+          },
+          "unit": {
+            "type": "string",
+            "title": "Unit"
+          },
+          "unit_price": {
+            "type": "string",
+            "title": "Unit Price"
+          },
+          "amount": {
+            "type": "string",
+            "title": "Amount"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "title",
+          "quantity",
+          "unit",
+          "unit_price",
+          "amount"
+        ],
+        "title": "ServiceOfferLine"
+      },
+      "ServiceOfferRefreshPreview": {
+        "properties": {
+          "document_id": {
+            "type": "integer",
+            "title": "Document Id"
+          },
+          "document_revision": {
+            "type": "string",
+            "title": "Document Revision"
+          },
+          "proposal_version": {
+            "type": "string",
+            "title": "Proposal Version"
+          },
+          "refresh_version": {
+            "type": "string",
+            "title": "Refresh Version"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/ServiceOfferChange"
+            },
+            "type": "array",
+            "title": "Changes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "document_id",
+          "document_revision",
+          "proposal_version",
+          "refresh_version",
+          "changes"
+        ],
+        "title": "ServiceOfferRefreshPreview"
       },
       "ServiceResponse": {
         "properties": {
