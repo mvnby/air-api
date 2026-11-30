@@ -47,6 +47,13 @@ B2C_IDENTITY_FIELDS = frozenset({
 LABELS = {item.name: item.label for item in SCALAR_PLACEHOLDERS}
 
 
+def _checks_customer_fields(snapshot, document_type):
+    if document_type == "offer":
+        meta = snapshot.get("meta") if isinstance(snapshot, Mapping) else None
+        return isinstance(meta, Mapping) and bool(meta.get("offer_terms"))
+    return document_type in READINESS_DOCUMENT_TYPES
+
+
 def _present(value) -> bool:
     text = str(value or "").strip()
     return bool(text) and not (
@@ -58,7 +65,7 @@ def _present(value) -> bool:
 def snapshot_customer_readiness(
     snapshot: dict, *, source: bytes, document_type: str
 ) -> dict:
-    if document_type not in READINESS_DOCUMENT_TYPES:
+    if not _checks_customer_fields(snapshot, document_type):
         return {"checked": False, "missing_fields": [], "can_issue": True}
     if not isinstance(snapshot, Mapping) or not isinstance(
         snapshot.get("values"), Mapping
@@ -147,7 +154,7 @@ async def source_customer_readiness(
 ):
     if document_type in {"tn2", "ttn1"}:
         check_waybill_tax_profile(snapshot, version.placeholder_schema, document_type)
-    if document_type not in READINESS_DOCUMENT_TYPES:
+    if not _checks_customer_fields(snapshot, document_type):
         return {"checked": False, "missing_fields": [], "can_issue": True}
     if template_storage is None:
         raise ManagedDocumentConflictError(
@@ -258,7 +265,7 @@ async def check_selection_readiness(
 async def check_saved_document_readiness(
     session, *, tenant_scope, document, template_storage
 ):
-    if document.doc_type not in READINESS_DOCUMENT_TYPES or document.status != "draft":
+    if document.status != "draft" or not _checks_customer_fields(document.render_snapshot, document.doc_type):
         return {"checked": False, "missing_fields": [], "can_issue": True}
     template, version = await load_document_template_version(
         session, tenant_scope=tenant_scope, document=document
