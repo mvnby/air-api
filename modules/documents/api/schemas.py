@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -487,10 +487,29 @@ class ConsumerDocumentTermsPayload(BaseModel):
     route_ends_capped: bool = False
 
 
+DocumentRevision = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+DocumentActionKey = Annotated[str, Field(min_length=16, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")]
+
+
+class ManagedDocumentRevisionCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expected_document_revision: DocumentRevision
+    idempotency_key: DocumentActionKey
+
+
 class ManagedDocumentVoidPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     reason: str = Field(min_length=1, max_length=1000)
+    expected_document_revision: DocumentRevision | None = None
+    idempotency_key: DocumentActionKey | None = None
+
+    @model_validator(mode="after")
+    def require_versioned_action_pair(self):
+        if (self.expected_document_revision is None) != (self.idempotency_key is None):
+            raise ValueError("Provide both expected_document_revision and idempotency_key")
+        return self
 
 
 class ManagedDocumentArtifactItem(BaseModel):
@@ -521,10 +540,19 @@ class DocumentCustomerMissingField(BaseModel):
     critical: bool
 
 
+class ManagedDocumentReplacementConflict(BaseModel):
+    source_document_id: int
+    message: str
+    can_detach: bool
+
+
 class DocumentCustomerReadiness(BaseModel):
     checked: bool
     missing_fields: list[DocumentCustomerMissingField] = Field(default_factory=list)
     can_issue: bool
+    replacement_conflict: ManagedDocumentReplacementConflict | None = Field(
+        default=None, exclude_if=lambda conflict: conflict is None,
+    )
 
 
 class ManagedDocumentReadinessResponse(DocumentCustomerReadiness):
@@ -583,6 +611,8 @@ class ManagedDocumentItem(BaseModel):
     base_document_id: int | None = None
     base_customer_contract_id: int | None = None
     replaces_document_id: int | None = None
+    replacement_draft_id: int | None = None
+    replacement_conflict: ManagedDocumentReplacementConflict | None = None
     issued_at: datetime | None = None
     sent_at: datetime | None = None
     signed_at: datetime | None = None

@@ -20697,7 +20697,7 @@
           "manager-document-system"
         ],
         "summary": "Void Managed Document",
-        "description": "Void a scoped managed document with an explicit reason and mark its numbering\nreservation void. Artifacts and official number are retained; voiding does not delete or\nrecycle them. Missing document returns 404, forbidden lifecycle transition or invalid\nreason 409. See the [document lifecycle\ncontract](https://github.com/mvnby/air-api/blob/main/docs/document-module-architecture.md).\n\nAccess requires an authenticated Manager session/JWT and live membership; see [Manager\naccess](https://github.com/mvnby/air-api/blob/main/docs/api/authentication.md#manager).",
+        "description": "Void a scoped managed document with an explicit reason and mark its numbering\nreservation void. Artifacts and the official number are retained. Pass the current\nrevision and a key for an audited, retryable command. A pending replacement returns\n409 with its draft ID before any changes. Missing document returns 404 and incompatible\nlifecycle state or changed revision returns 409. See the [document lifecycle\ncontract](https://github.com/mvnby/air-api/blob/main/docs/document-module-architecture.md).\n\nAccess requires an authenticated Manager session/JWT and live membership; see [Manager\naccess](https://github.com/mvnby/air-api/blob/main/docs/api/authentication.md#manager).",
         "operationId": "void_manager_managed_document",
         "security": [
           {
@@ -20891,6 +20891,122 @@
         }
       }
     },
+    "/api/manager/document-system/documents/{document_id}/detach-replacement": {
+      "post": {
+        "tags": [
+          "manager-document-system"
+        ],
+        "summary": "Detach Managed Document Replacement",
+        "description": "Make a native offer draft standalone when its original offer was voided.\n\nPreserves its exact snapshot, template, artifacts and any existing reservation.\nRecords the source ID in audit. Requires live Manager membership, the current\ndraft revision and an idempotency key. Missing records return 404, changed\nrevisions or incompatible state 409, and a busy command can be retried with\nthe same payload and key. Issuance remains a separate action.",
+        "operationId": "detach_manager_managed_document_replacement",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Document Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManagedDocumentRevisionCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagedDocumentLifecycleReceipt"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/manager/document-system/documents/{document_id}/discard": {
+      "post": {
+        "tags": [
+          "manager-document-system"
+        ],
+        "summary": "Discard Managed Document Draft",
+        "description": "Finish an unused native offer draft while retaining its audit and snapshot.\n\nThe source offer keeps its state. An existing number reservation is kept\npermanently and marked void. Requires live Manager membership, the current\ndraft revision and an idempotency key. Missing records return 404, changed\nrevisions or incompatible state 409. Repeat the same key and payload on retry.",
+        "operationId": "discard_manager_managed_document_draft",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Document Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManagedDocumentRevisionCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagedDocumentLifecycleReceipt"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/manager/document-system/orders/{order_id}/documents/readiness": {
       "post": {
         "tags": [
@@ -20955,7 +21071,7 @@
           "manager-document-system"
         ],
         "summary": "Get Managed Document Readiness",
-        "description": "Check a scoped draft's persisted facts against its frozen native template.\n\nReads source bytes without refreshing the snapshot or calling an edit provider.\nIssued documents are not rechecked. Missing/inaccessible documents return 404,\nincompatible context 409, unavailable source 503 and invalid snapshot 400.\nManager membership is required. The issuance service repeats this check.",
+        "description": "Check a scoped draft's frozen facts and current replacement source.\n\nReads source bytes without refreshing the snapshot or calling an edit provider.\nReturns the source conflict when a replacement is blocked. Issued documents\nare not rechecked. Missing/inaccessible documents return 404,\nincompatible context 409, unavailable source 503 and invalid snapshot 400.\nManager membership is required. The issuance service repeats this check.",
         "operationId": "get_manager_managed_document_readiness",
         "security": [
           {
@@ -61769,6 +61885,16 @@
           "can_issue": {
             "type": "boolean",
             "title": "Can Issue"
+          },
+          "replacement_conflict": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ManagedDocumentReplacementConflict"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -74160,6 +74286,27 @@
             ],
             "title": "Replaces Document Id"
           },
+          "replacement_draft_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replacement Draft Id"
+          },
+          "replacement_conflict": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ManagedDocumentReplacementConflict"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "issued_at": {
             "anyOf": [
               {
@@ -74256,6 +74403,40 @@
         ],
         "title": "ManagedDocumentItem"
       },
+      "ManagedDocumentLifecycleReceipt": {
+        "properties": {
+          "document_id": {
+            "type": "integer",
+            "title": "Document Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "revision": {
+            "type": "string",
+            "title": "Revision"
+          },
+          "previous_source_document_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Source Document Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "document_id",
+          "status",
+          "revision"
+        ],
+        "title": "ManagedDocumentLifecycleReceipt"
+      },
       "ManagedDocumentListResponse": {
         "properties": {
           "items": {
@@ -74288,6 +74469,16 @@
           "can_issue": {
             "type": "boolean",
             "title": "Can Issue"
+          },
+          "replacement_conflict": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ManagedDocumentReplacementConflict"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "template_id": {
             "anyOf": [
@@ -74342,6 +74533,52 @@
         ],
         "title": "ManagedDocumentReadinessResponse"
       },
+      "ManagedDocumentReplacementConflict": {
+        "properties": {
+          "source_document_id": {
+            "type": "integer",
+            "title": "Source Document Id"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "can_detach": {
+            "type": "boolean",
+            "title": "Can Detach"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source_document_id",
+          "message",
+          "can_detach"
+        ],
+        "title": "ManagedDocumentReplacementConflict"
+      },
+      "ManagedDocumentRevisionCommand": {
+        "properties": {
+          "expected_document_revision": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected Document Revision"
+          },
+          "idempotency_key": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 16,
+            "pattern": "^[A-Za-z0-9._:-]+$",
+            "title": "Idempotency Key"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_document_revision",
+          "idempotency_key"
+        ],
+        "title": "ManagedDocumentRevisionCommand"
+      },
       "ManagedDocumentVoidPayload": {
         "properties": {
           "reason": {
@@ -74349,6 +74586,32 @@
             "maxLength": 1000,
             "minLength": 1,
             "title": "Reason"
+          },
+          "expected_document_revision": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Document Revision"
+          },
+          "idempotency_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 16,
+                "pattern": "^[A-Za-z0-9._:-]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idempotency Key"
           }
         },
         "additionalProperties": false,

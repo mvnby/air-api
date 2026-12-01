@@ -84,6 +84,9 @@ def draft_revision(document, artifacts=()) -> str:
                 "snapshot": document.render_snapshot,
                 "date": document.date.isoformat(),
                 "template_version_id": document.template_version_id,
+                "status": getattr(document, "status", None),
+                "replaces_document_id": getattr(document, "replaces_document_id", None),
+                "official_number": getattr(document, "official_number", None),
                 "sources": sorted(
                     (item.id, item.checksum_sha256, item.is_authoritative)
                     for item in artifacts

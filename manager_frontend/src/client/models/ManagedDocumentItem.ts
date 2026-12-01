@@ -6,6 +6,7 @@ import type { ConsumerDocumentTermsPayload } from './ConsumerDocumentTermsPayloa
 import type { ContractAmendmentTerms_Output } from './ContractAmendmentTerms_Output';
 import type { DocumentCustomerReadiness } from './DocumentCustomerReadiness';
 import type { ManagedDocumentArtifactItem } from './ManagedDocumentArtifactItem';
+import type { ManagedDocumentReplacementConflict } from './ManagedDocumentReplacementConflict';
 import type { ParticipantStatementPayload } from './ParticipantStatementPayload';
 import type { RepairDefect } from './RepairDefect';
 import type { SavedOfferDetails } from './SavedOfferDetails';
@@ -58,6 +59,8 @@ export type ManagedDocumentItem = {
     base_document_id?: (number | null);
     base_customer_contract_id?: (number | null);
     replaces_document_id?: (number | null);
+    replacement_draft_id?: (number | null);
+    replacement_conflict?: (ManagedDocumentReplacementConflict | null);
     issued_at?: (string | null);
     sent_at?: (string | null);
     signed_at?: (string | null);

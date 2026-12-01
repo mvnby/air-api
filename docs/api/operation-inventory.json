@@ -247,6 +247,10 @@
       ["GET /api/manager/document-system/documents/{document_id}/readiness", "get_manager_managed_document_readiness", false, 7],
       ["POST /api/manager/document-system/orders/{order_id}/documents/readiness", "check_manager_managed_document_readiness", false, 7]
     ],
+    "modules/documents/api/managed_document_lifecycle.py": [
+      ["POST /api/manager/document-system/documents/{document_id}/detach-replacement", "detach_manager_managed_document_replacement", false, 2],
+      ["POST /api/manager/document-system/documents/{document_id}/discard", "discard_manager_managed_document_draft", false, 2]
+    ],
     "modules/documents/api/amendments.py": [
       ["GET /api/manager/document-system/orders/{order_id}/contract-amendments/bases", "list_manager_contract_amendment_bases", false, 33]
     ],

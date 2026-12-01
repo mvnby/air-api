@@ -80,6 +80,12 @@ const deferred = <T>() => {
   const promise = new Promise<T>((done) => { resolve = done; });
   return { promise, resolve };
 };
+const signInStaff = () => {
+  managerSession.auth.value = {
+    username: 'manager', status: 'authenticated', role: 'manager',
+    staff_user_id: 21, tenant_id: 1, storefront_id: 1,
+  };
+};
 
 beforeEach(() => {
   confirmDialog.mockReset().mockResolvedValue(true);
@@ -607,6 +613,163 @@ describe('NativeDocumentsWorkspace', () => {
     await flushPromises();
     expect(wrapper.findAll('article')).toHaveLength(1);
     expect(wrapper.get('[data-testid="previous-versions-83"] summary').text()).toBe('Предыдущие версии (2)');
+  });
+
+  it('shows the dependent draft before void and keeps the original current when the reserved draft is closed', async () => {
+    signInStaff();
+    const service = ManagerDocumentSystemService;
+    const source = { ...revision(82, 'issued', null, 'offer'), replacement_draft_id: 83 };
+    const draft = { ...revision(83, 'draft', 82, 'offer'), official_number: '84', revision: 'a'.repeat(64) };
+    const list = vi.mocked(service.listManagerManagedOrderDocuments);
+    list.mockResolvedValue({ items: [draft, source] });
+    const discard = vi.spyOn(service, 'discardManagerManagedDocumentDraft').mockImplementation(async () => {
+      list.mockResolvedValue({ items: [
+        { ...draft, status: 'discarded' }, { ...source, replacement_draft_id: null },
+      ] });
+      return { document_id: draft.id, status: 'discarded', revision: 'b'.repeat(64) };
+    });
+    const wrapper = await mountWorkspace();
+    const original = wrapper.get('[data-testid="current-document-82"]');
+    expect(original.text()).toContain('Аннулирование заблокировано');
+    expect(original.findAll('button').some(button => button.text() === 'Аннулировать')).toBe(false);
+    expect(original.find('form').exists()).toBe(false);
+    await original.findAll('button').find(button => button.text() === 'Открыть черновик #83')!.trigger('click');
+    const replacement = wrapper.get('[data-testid="current-document-83"]');
+    expect(replacement.attributes('tabindex')).toBe('-1');
+    expect(replacement.text()).toContain('зарезервирован №');
+
+    await replacement.findAll('button').find(button => button.text() === 'Закрыть черновик')!.trigger('click');
+    await flushPromises();
+    expect(confirmDialog).toHaveBeenCalledWith(expect.objectContaining({ title: 'Закрыть черновик КП?' }));
+    expect(discard).toHaveBeenCalledWith(83, {
+      expected_document_revision: draft.revision, idempotency_key: expect.any(String),
+    });
+    expect(wrapper.find('[data-testid="current-document-83"]').exists()).toBe(false);
+    expect(wrapper.get('[data-testid="historical-document-83"]').text()).toContain('Черновик закрыт');
+    expect(original.text()).toContain('Выпущен');
+    expect(original.findAll('button').some(button => button.text() === 'Аннулировать')).toBe(true);
+  });
+
+  it('keeps preview available for a blocked quote and retries recovery with the same version and key', async () => {
+    signInStaff();
+    const service = ManagerDocumentSystemService;
+    const conflict = { source_document_id: 82, message: 'Исходное КП #82 аннулировано', can_detach: true };
+    const draft = {
+      ...revision(83, 'draft', 82, 'offer'), revision: 'a'.repeat(64), replacement_conflict: conflict,
+    };
+    const original = revision(82, 'void', null, 'offer');
+    const list = vi.mocked(service.listManagerManagedOrderDocuments);
+    list.mockResolvedValue({ items: [draft, original] });
+    const detach = vi.spyOn(service, 'detachManagerManagedDocumentReplacement')
+      .mockRejectedValueOnce(new Error('Сеть недоступна'))
+      .mockImplementation(async () => {
+        list.mockResolvedValue({ items: [
+          { ...draft, replaces_document_id: null, replacement_conflict: null, revision: 'b'.repeat(64) },
+          original,
+        ] });
+        return { document_id: draft.id, status: 'draft', revision: 'b'.repeat(64), previous_source_document_id: original.id };
+      });
+    const wrapper = await mountWorkspace();
+    const replacement = wrapper.get('[data-testid="current-document-83"]');
+    expect(replacement.get('[role="status"]').text()).toBe(conflict.message);
+    const issue = replacement.findAll('button').find(button => button.text() === 'Выпустить')!;
+    expect(issue.attributes('disabled')).toBeDefined();
+    await replacement.findAll('button').find(button => button.text() === 'Предпросмотр')!.trigger('click');
+    expect(openNativeDocumentPreview).toHaveBeenCalledWith(83);
+
+    const detachButton = replacement.findAll('button').find(button => button.text() === 'Сделать самостоятельным КП')!;
+    await detachButton.trigger('click');
+    await flushPromises();
+    expect(issue.attributes('disabled')).toBeDefined();
+    await detachButton.trigger('click');
+    await flushPromises();
+    const argumentsUsed = detach.mock.calls[0];
+    expect(argumentsUsed).toEqual([83, {
+      expected_document_revision: draft.revision, idempotency_key: expect.any(String),
+    }]);
+    expect(detach.mock.calls[1]).toEqual(argumentsUsed);
+    expect(replacement.find('[role="status"]').exists()).toBe(false);
+    expect(issue.attributes('disabled')).toBeUndefined();
+    expect(wrapper.get('[data-testid="historical-document-82"]').text()).toContain('Аннулирован');
+  });
+
+  it('blocks issue when the saved readiness check finds an unreported replacement conflict', async () => {
+    signInStaff();
+    const service = ManagerDocumentSystemService;
+    vi.mocked(service.listManagerManagedOrderDocuments).mockResolvedValue({
+      items: [revision(83, 'draft', 82, 'offer')],
+    });
+    const message = 'Исходное КП №82 аннулировано';
+    vi.mocked(service.getManagerManagedDocumentReadiness).mockResolvedValue({
+      checked: true, can_issue: false,
+      missing_fields: [{ field: 'customer.inn', label: 'УНП', critical: false }],
+      replacement_conflict: { source_document_id: 82, message, can_detach: true },
+    });
+    const wrapper = await mountWorkspace();
+    const draft = wrapper.get('[data-testid="current-document-83"]');
+    const issue = draft.findAll('button').find(button => button.text() === 'Выпустить')!;
+    await issue.trigger('click');
+    await flushPromises();
+    expect(service.issueManagerManagedDocument).not.toHaveBeenCalled();
+    expect(issue.attributes('disabled')).toBeDefined();
+    expect(draft.get('[role="status"]').text()).toBe(message);
+    expect(wrapper.emitted('toast')).toContainEqual([{ message, type: 'error' }]);
+  });
+
+  it('retries a versioned void with its original idempotency key after a connection loss', async () => {
+    signInStaff();
+    const service = ManagerDocumentSystemService;
+    const document = { ...revision(82, 'issued', null, 'offer'), revision: 'd'.repeat(64) };
+    const list = vi.mocked(service.listManagerManagedOrderDocuments);
+    list.mockResolvedValue({ items: [document] });
+    const voidDocument = vi.spyOn(service, 'voidManagerManagedDocument')
+      .mockRejectedValueOnce(new Error('Сеть недоступна'))
+      .mockImplementation(async () => {
+        const saved = { ...document, status: 'void' };
+        list.mockResolvedValue({ items: [saved] });
+        return saved;
+      });
+    const wrapper = await mountWorkspace();
+    const original = wrapper.get('[data-testid="current-document-82"]');
+    await original.findAll('button').find(button => button.text() === 'Аннулировать')!.trigger('click');
+    const form = original.get('form');
+    await form.get('input').setValue('Ошибка в реквизитах');
+    await form.trigger('submit');
+    await flushPromises();
+    await form.trigger('submit');
+    await flushPromises();
+    expect(voidDocument.mock.calls).toHaveLength(2);
+    expect(voidDocument.mock.calls[0]).toEqual([82, {
+      reason: 'Ошибка в реквизитах', expected_document_revision: document.revision, idempotency_key: expect.any(String),
+    }]);
+    expect(voidDocument.mock.calls[1]).toEqual(voidDocument.mock.calls[0]);
+    expect(wrapper.get('[data-testid="historical-document-82"]').text()).toContain('Аннулирован');
+  });
+
+  it('keeps legacy owner void available and directs quote recovery to a staff account', async () => {
+    managerSession.auth.value = {
+      username: 'owner', status: 'authenticated', role: 'owner', auth_source: 'legacy',
+      staff_user_id: null, tenant_id: 1, storefront_id: 1,
+    };
+    const service = ManagerDocumentSystemService;
+    const document = { ...revision(82, 'issued', null, 'offer'), revision: 'd'.repeat(64) };
+    const blocked = {
+      ...revision(83, 'draft', 80, 'offer'), revision: 'a'.repeat(64),
+      replacement_conflict: { source_document_id: 80, message: 'Исходное КП №80 аннулировано', can_detach: true },
+    };
+    vi.mocked(service.listManagerManagedOrderDocuments).mockResolvedValue({ items: [document, blocked] });
+    const voidDocument = vi.spyOn(service, 'voidManagerManagedDocument').mockResolvedValue({ ...document, status: 'void' });
+    const wrapper = await mountWorkspace();
+    const blockedCard = wrapper.get('[data-testid="current-document-83"]');
+    expect(blockedCard.text()).toContain('Для восстановления войдите под учётной записью сотрудника.');
+    expect(blockedCard.findAll('button').map(button => button.text())).not.toContain('Сделать самостоятельным КП');
+    const original = wrapper.get('[data-testid="current-document-82"]');
+    await original.findAll('button').find(button => button.text() === 'Аннулировать')!.trigger('click');
+    const form = original.get('form');
+    await form.get('input').setValue('Ошибка');
+    await form.trigger('submit');
+    await flushPromises();
+    expect(voidDocument).toHaveBeenCalledWith(82, { reason: 'Ошибка' });
   });
 
   it('retains cancelled documents without an active successor in a collapsed order history', async () => {

@@ -69,6 +69,10 @@ from schemas_connector_service_order_offer import (
     ServiceOfferResult, ServiceOfferUpdateInput,
 )
 from services.connector_service_order_offer import execute_service_offer_tool
+from modules.documents.application.lifecycle_commands import ManagedDocumentLifecycleReceipt
+from services.connector_offer_lifecycle import (
+    OFFER_DRAFT_ACTIONS, ConnectorOfferDraftActionInput, execute_connector_offer_draft_action,
+)
 from schemas_connector_customer_change import CustomerChangeResult, IncomingCustomerChangeInput, OrderCustomerChangeInput
 from services.connector_customer_change import execute_customer_change
 from schemas_connector_sales_pricing import SalesSelectionInput, SalesSelectionResult, SalesPreviewInput, SalesSelectionOption
@@ -328,6 +332,14 @@ _CUSTOMER_CHANGE_TOOLS = (
         "Select a verified customer for an unqualified lead-type incoming. Use get_incoming's version and customer_id (null if unassigned). Preserves the original request and contact. For a converted lead use the order command.",
         IncomingCustomerChangeInput, ConnectorWriteResult[CustomerChangeResult], INCOMING_SCOPE),
 )
+_OFFER_DRAFT_TOOLS = (
+    ConnectorTool("detach_order_offer_replacement",
+        "On explicit instruction make a native offer draft standalone when its linked source is already void. Read the draft revision and the reported replacement conflict first. Preserves its saved composition, terms, date and template, retains the source link in audit, and prepares the same draft for separate review and issuance. Retry identical payload and key.",
+        ConnectorOfferDraftActionInput, ConnectorWriteResult[ManagedDocumentLifecycleReceipt], CONTRACT_SCOPE, destructive=True),
+    ConnectorTool("discard_order_offer_draft",
+        "On explicit instruction finish an unused native offer draft using its current document revision. Retains the draft in history and permanently retires any reserved number. The source offer keeps its current status. Retry identical payload and key.",
+        ConnectorOfferDraftActionInput, ConnectorWriteResult[ManagedDocumentLifecycleReceipt], CONTRACT_SCOPE, destructive=True),
+)
 _ORDER_DOCUMENT_UPLOAD_TOOLS = (
     ConnectorTool(
         "register_external_order_contract",
@@ -401,7 +413,7 @@ _TEMPLATE_AUDIT_TOOLS = (
     ConnectorTool("prepare_template_revision", "Only on explicit user instruction prepare point edits as a new INACTIVE immutable version linked to saved findings. Supply report revision, source/context/legal evidence hashes, exact full block expected_text and reason. Preserve variable/condition/table tokens and untouched formatting/anchors; incomplete coverage refuses changes. No global phrase replacement. Return saved diff and preview link in Manager; only a separate explicit user action there activates. Existing drafts and issued files stay unchanged. Retry identical key/payload after timeout.", TemplateAuditProposalInput, ConnectorWriteResult[TemplateAuditReportResult], TEMPLATE_PROPOSAL_SCOPE, additional_scopes=(TEMPLATE_READ_SCOPE,)),
 )
 TEMPLATE_AUDIT_TOOLS = frozenset(tool.name for tool in _TEMPLATE_AUDIT_TOOLS)
-TOOLS = {tool.name: tool for tool in (*_TEMPLATE_AUDIT_TOOLS, *_TOOLS, *_MAINTENANCE_TOOLS, *_CATALOG_TOOLS, *_SERVICE_ORDER_TOOLS, *_SERVICE_OFFER_TOOLS, *_CUSTOMER_CHANGE_TOOLS, *_ORDER_SITE_TOOLS, *_ORDER_DOCUMENT_WORKFLOW_TOOLS, _ORDER_DOCUMENT_READ_TOOL, *_ORDER_DOCUMENT_UPLOAD_TOOLS, *_MAIL_TOOLS, *_SALES_TOOLS, *_AMENDMENT_TOOLS)}
+TOOLS = {tool.name: tool for tool in (*_TEMPLATE_AUDIT_TOOLS, *_TOOLS, *_MAINTENANCE_TOOLS, *_CATALOG_TOOLS, *_SERVICE_ORDER_TOOLS, *_SERVICE_OFFER_TOOLS, *_OFFER_DRAFT_TOOLS, *_CUSTOMER_CHANGE_TOOLS, *_ORDER_SITE_TOOLS, *_ORDER_DOCUMENT_WORKFLOW_TOOLS, _ORDER_DOCUMENT_READ_TOOL, *_ORDER_DOCUMENT_UPLOAD_TOOLS, *_MAIL_TOOLS, *_SALES_TOOLS, *_AMENDMENT_TOOLS)}
 SERVICE_OFFER_TOOLS = frozenset(tool.name for tool in _SERVICE_OFFER_TOOLS)
 CUSTOMER_CHANGE_TOOLS = frozenset(tool.name for tool in _CUSTOMER_CHANGE_TOOLS)
 SALES_TOOLS = frozenset(tool.name for tool in _SALES_TOOLS)
@@ -442,6 +454,9 @@ async def execute_tool(
         if isinstance(result, CallToolResult):
             return result
         return tool.output_model.model_validate(result).model_dump(mode="json")
+    if name in OFFER_DRAFT_ACTIONS:
+        result = await execute_connector_offer_draft_action(session, actor, name, inputs)
+        return result.model_dump(mode="json")
     if name in CUSTOMER_CHANGE_TOOLS:
         result = await execute_customer_change(session, actor, name, inputs)
         return tool.output_model.model_validate(result).model_dump(mode="json")

@@ -496,8 +496,11 @@ export type { ManagedDocumentDraftParameters } from './models/ManagedDocumentDra
 export type { ManagedDocumentDraftParameterUpdate } from './models/ManagedDocumentDraftParameterUpdate';
 export type { ManagedDocumentDraftPayload } from './models/ManagedDocumentDraftPayload';
 export type { ManagedDocumentItem } from './models/ManagedDocumentItem';
+export type { ManagedDocumentLifecycleReceipt } from './models/ManagedDocumentLifecycleReceipt';
 export type { ManagedDocumentListResponse } from './models/ManagedDocumentListResponse';
 export type { ManagedDocumentReadinessResponse } from './models/ManagedDocumentReadinessResponse';
+export type { ManagedDocumentReplacementConflict } from './models/ManagedDocumentReplacementConflict';
+export type { ManagedDocumentRevisionCommand } from './models/ManagedDocumentRevisionCommand';
 export type { ManagedDocumentVoidPayload } from './models/ManagedDocumentVoidPayload';
 export type { ManagerAccessItem } from './models/ManagerAccessItem';
 export type { ManagerAccessList } from './models/ManagerAccessList';

@@ -64,6 +64,7 @@ export const managedDocumentStatus = (value: string) => ({
   signed: 'Подписан',
   void: 'Аннулирован',
   replaced: 'Заменён',
+  discarded: 'Черновик закрыт',
 }[value] || value);
 
 export const documentArtifactName = (kind: string) => ({

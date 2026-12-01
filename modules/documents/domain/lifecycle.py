@@ -7,6 +7,7 @@ from enum import StrEnum
 
 class DocumentStatus(StrEnum):
     DRAFT = "draft"
+    DISCARDED = "discarded"
     ISSUED = "issued"
     SENT = "sent"
     SIGNED = "signed"
@@ -19,7 +20,8 @@ class DocumentLifecycleError(ValueError):
 
 
 _ALLOWED_TRANSITIONS: dict[DocumentStatus, frozenset[DocumentStatus]] = {
-    DocumentStatus.DRAFT: frozenset({DocumentStatus.ISSUED}),
+    DocumentStatus.DRAFT: frozenset({DocumentStatus.ISSUED, DocumentStatus.DISCARDED}),
+    DocumentStatus.DISCARDED: frozenset(),
     DocumentStatus.ISSUED: frozenset(
         {
             DocumentStatus.SENT,
@@ -66,6 +68,8 @@ def transition_document(
         )
 
     changed_at = at or datetime.now(timezone.utc)
+    if target == DocumentStatus.DISCARDED:
+        return replace(state, status=target)
     if target == DocumentStatus.ISSUED:
         return replace(state, status=target, issued_at=changed_at)
     if target == DocumentStatus.SENT:

@@ -101,10 +101,11 @@ async def get_managed_document_readiness(
     session: AsyncSession = Depends(get_session),
     auth: AuthenticatedUser = Depends(require_manager_access),
 ):
-    """Check a scoped draft's persisted facts against its frozen native template.
+    """Check a scoped draft's frozen facts and current replacement source.
 
     Reads source bytes without refreshing the snapshot or calling an edit provider.
-    Issued documents are not rechecked. Missing/inaccessible documents return 404,
+    Returns the source conflict when a replacement is blocked. Issued documents
+    are not rechecked. Missing/inaccessible documents return 404,
     incompatible context 409, unavailable source 503 and invalid snapshot 400.
     Manager membership is required. The issuance service repeats this check.
     """

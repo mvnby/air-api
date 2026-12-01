@@ -13,6 +13,7 @@ from modules.documents.infrastructure.renderers import NativeDocxRenderer
 from .context_builder import DocumentContextBuilder
 from .waybill_paper import check_waybill_tax_profile
 from .errors import ManagedDocumentConflictError, ManagedDocumentNotFoundError
+from .replacement_guard import check_replacement_conflict
 from .template_selection import (
     resolve_template_use_case,
     select_active_native_template,
@@ -140,6 +141,8 @@ def snapshot_customer_readiness(
 def require_issue_readiness(readiness: dict) -> dict:
     """Enforce critical frozen facts before issuance can mutate identity or files."""
     if not readiness["can_issue"]:
+        if conflict := readiness.get("replacement_conflict"):
+            raise ManagedDocumentConflictError(conflict["message"])
         labels = list(dict.fromkeys(
             item["label"] for item in readiness["missing_fields"] if item["critical"]
         ))
@@ -265,6 +268,11 @@ async def check_selection_readiness(
 async def check_saved_document_readiness(
     session, *, tenant_scope, document, template_storage
 ):
+    if document.status == "discarded":
+        return {"checked": False, "missing_fields": [], "can_issue": False}
+    conflict = await check_replacement_conflict(session, tenant_scope=tenant_scope, draft=document)
+    if conflict is not None:
+        return {"checked": False, "missing_fields": [], "can_issue": False, "replacement_conflict": conflict}
     if document.status != "draft" or not _checks_customer_fields(document.render_snapshot, document.doc_type):
         return {"checked": False, "missing_fields": [], "can_issue": True}
     template, version = await load_document_template_version(

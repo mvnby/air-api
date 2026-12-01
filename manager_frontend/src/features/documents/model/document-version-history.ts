@@ -5,7 +5,7 @@ type DocumentRevision = {
 };
 
 export const isHistoricalDocument = (document: Pick<DocumentRevision, 'status'>) => (
-  document.status === 'replaced' || document.status === 'void'
+  ['replaced', 'void', 'discarded'].includes(document.status)
 );
 
 /** Follow saved replacement links; unrelated cancellations stay in the order history. */

@@ -50,9 +50,11 @@ async def _offer_result(session, scope, document, *, template_storage):
     customer_changed = meta.get("customer_id") != order.customer_id
     stale = True if customer_changed else (saved_version != current if saved_version is not None else None)
     artifacts = await ManagedDocumentService.list_artifacts(session, tenant_scope=scope, document_id=document.id)
-    readiness = meta.get("customer_readiness") or await check_saved_document_readiness(
-        session, tenant_scope=scope, document=document, template_storage=template_storage,
-    )
+    readiness = meta.get("customer_readiness") if document.status not in {"draft", "discarded"} else None
+    if readiness is None:
+        readiness = await check_saved_document_readiness(
+            session, tenant_scope=scope, document=document, template_storage=template_storage,
+        )
     return ServiceOfferResult(
         order_id=document.order_id, proposal_id=document.proposal_id, document_id=document.id,
         customer_id=meta.get("customer_id"), legal_entity_id=document.legal_entity_id,

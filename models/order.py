@@ -734,7 +734,7 @@ class OrderDocument(SQLModel, table=True):
             name="ck_order_document_legal_entity_requires_tenant",
         ),
         CheckConstraint(
-            "status IS NULL OR status IN ('draft', 'issued', 'sent', 'signed', 'void', 'replaced')",
+            "status IS NULL OR status IN ('draft', 'discarded', 'issued', 'sent', 'signed', 'void', 'replaced')",
             name="ck_order_document_status_valid",
         ),
         CheckConstraint(
