@@ -77,7 +77,10 @@ async def test_prepare_exact_alternative_for_each_workflow(
             assert result["proposal_id"] == alternative.id
             assert result["customer_id"] == customer.id
             assert result["total_byn"] == expected_total
-            assert result["stale"] is False and result["readiness"]["can_issue"]
+            assert result["stale"] is False
+            assert result["readiness"]["can_issue"] == (stage != "new_lead")
+            if stage == "new_lead":
+                assert result["issue_action_block"]
             kinds = [line["kind"] for line in result["lines"]]
             assert kinds == {"products": ["product", "product"], "mixed": ["product", "product", "service"],
                 "service": ["service"]}[composition]

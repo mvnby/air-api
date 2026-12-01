@@ -17,10 +17,12 @@ from modules.documents.application.draft_source_context import offer_source_stat
 from modules.documents.application.errors import ManagedDocumentConflictError, ManagedDocumentNotFoundError
 from modules.documents.application.offer_files import get_native_offer, read_offer_file
 from modules.documents.application.offer_refresh import offer_lines, offer_refresh_candidate, offer_refresh_diff, refresh_offer_draft, snapshot_fingerprint
+from modules.documents.application.replacement_guard import REPLACEABLE_STATUSES, find_replacement_draft_id
 from schemas_connector_service_order_offer import (
     ServiceOfferFileResult, ServiceOfferRefreshPreview, ServiceOfferResult,
 )
 from services.authenticated_command_service import AuthenticatedCommandService
+from services.connector_offer_issuance import connector_offer_issue_block
 from services.connector_order_documents import document_manager_url
 from services.connector_service_order_document import _issuer, _storage
 from services.order_proposal_version import proposal_version
@@ -57,17 +59,25 @@ async def order_offer_result(session, scope, document, *, template_storage):
         readiness = await check_saved_document_readiness(
             session, tenant_scope=scope, document=document, template_storage=template_storage,
         )
-    if document.status != "draft" or source.issue_block:
+    issue_action_block = await connector_offer_issue_block(
+        session, document, order=order, artifacts=artifacts,
+    ) if document.status == "draft" else None
+    if document.status != "draft" or source.issue_block or issue_action_block:
         readiness = {**readiness, "can_issue": False}
+    replacement_draft_id = await find_replacement_draft_id(
+        session, tenant_scope=scope, source=document,
+    ) if document.status in REPLACEABLE_STATUSES else None
     return ServiceOfferResult(
         order_id=document.order_id, proposal_id=document.proposal_id, document_id=document.id,
         customer_id=meta.get("customer_id"), legal_entity_id=document.legal_entity_id,
         template_id=document.document_template_id, template_version_id=document.template_version_id,
-        status=document.status, issue_date=document.official_date or document.date.date(), number=document.number,
+        status=document.status, issue_date=document.official_date or document.date.date(),
+        number=values.get("document.official_full_number") or document.number,
         replaces_document_id=document.replaces_document_id, proposal_version=source.proposal_version,
         current_proposal_version=source.current_proposal_version,
         document_revision=draft_revision(document, artifacts), stale=source.stale, readiness=readiness,
         source_issue_block=source.issue_block if document.status == "draft" else None,
+        issue_action_block=issue_action_block, replacement_draft_id=replacement_draft_id,
         total_byn=str(values.get("totals.amount", "")), vat_label=str(values.get("totals.vat_label", "")),
         lines=offer_lines(snap), offer_terms=meta.get("offer_terms"), offer_details=meta.get("offer_details"),
         manager_url=document_manager_url(document.order_id, document_id=document.id, proposal_id=document.proposal_id),

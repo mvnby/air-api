@@ -55,7 +55,11 @@ def offer_order_issue_block(order) -> str | None:
     return None
 
 
-async def connector_offer_issue_block(session, document, *, order, artifacts) -> str | None:
+def _official_number(document) -> str | None:
+    return (document.render_snapshot.get("values") or {}).get("document.official_full_number")
+
+
+async def connector_offer_issue_block(session, document, *, order, artifacts, lock_issuer=False) -> str | None:
     if document.status != "draft":
         return "Выпуск доступен только для черновика КП"
     if order_block := offer_order_issue_block(order):
@@ -64,7 +68,10 @@ async def connector_offer_issue_block(session, document, *, order, artifacts) ->
         return "Черновик редактировался в Google Docs. Проверьте синхронизацию и выпустите его в Manager"
     if artifacts:
         return "У черновика есть файлы выпуска. Проверьте его состояние в Manager"
-    issuer = await session.get(DocumentLegalEntity, document.legal_entity_id, populate_existing=True)
+    issuer = await session.get(
+        DocumentLegalEntity, document.legal_entity_id, populate_existing=True,
+        with_for_update=lock_issuer,
+    )
     if issuer is None or issuer.tenant_id != document.tenant_id or issuer.status != "active":
         return "Юридическое лицо КП недоступно или больше не активно"
     return None
@@ -92,7 +99,9 @@ async def issue_connector_order_offer(
     payload = inputs.model_dump(exclude={"idempotency_key"})
 
     async def issue(document, order, artifacts, *, reserve_only=False):
-        reason = await connector_offer_issue_block(session, document, order=order, artifacts=artifacts)
+        reason = await connector_offer_issue_block(
+            session, document, order=order, artifacts=artifacts, lock_issuer=True,
+        )
         if reason is not None:
             raise ManagedDocumentConflictError(reason)
         source = await offer_source_state(session, document, order=order)
@@ -121,9 +130,12 @@ async def issue_connector_order_offer(
             )
         issued = await issue(document, order, artifacts, reserve_only=True)
         document = issued.document
+        official_number = _official_number(document)
+        if not official_number:
+            raise ManagedDocumentConflictError("Не удалось подтвердить официальный номер КП")
         receipt = _OfferIssueReservation(
             document_id=document.id, revision=draft_revision(document, artifacts),
-            official_number=document.number, replaces_document_id=document.replaces_document_id,
+            official_number=official_number, replaces_document_id=document.replaces_document_id,
         )
         return PublicWriteCommandResponse(value=receipt, resource_type="order_document", resource_id=document.id)
 
@@ -135,7 +147,7 @@ async def issue_connector_order_offer(
 
     async def finalize():
         document, order, artifacts = await _locked_offer(session, scope, reservation.document_id)
-        if (document.number != reservation.official_number
+        if (_official_number(document) != reservation.official_number
                 or document.replaces_document_id != reservation.replaces_document_id):
             raise ManagedDocumentConflictError("Резерв номера или источник КП изменился. Откройте актуальную редакцию")
         if document.status not in REPLACEABLE_STATUSES:
@@ -148,7 +160,7 @@ async def issue_connector_order_offer(
             document, artifacts = issued.document, issued.artifacts
         result = ConnectorOfferIssued(
             document_id=document.id, order_id=document.order_id,
-            official_number=document.number, replaced_document_id=document.replaces_document_id,
+            official_number=reservation.official_number, replaced_document_id=document.replaces_document_id,
             document_revision=draft_revision(document, artifacts),
             manager_url=document_manager_url(document.order_id, document_id=document.id, proposal_id=document.proposal_id),
         )

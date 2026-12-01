@@ -108,6 +108,8 @@ class ServiceOfferResult(BaseModel):
     document_revision: str
     stale: bool | None
     source_issue_block: str | None = None
+    issue_action_block: str | None = None
+    replacement_draft_id: int | None = None
     readiness: DocumentCustomerReadiness
     total_byn: str
     vat_label: str
