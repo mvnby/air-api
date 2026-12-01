@@ -1,45 +1,82 @@
-name: Manager UX browser acceptance
+name: Manager UX public release check
 on:
   push:
     branches: [korotov/manager-order-ux-visual]
 permissions:
   contents: read
+  actions: read
 jobs:
-  browser:
+  public:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v6
+      - name: Download the tested Manager build
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:
-          persist-credentials: false
-      - run: cp manager-ux-check.cjs "$RUNNER_TEMP/manager-ux-check.cjs"
-      - uses: actions/checkout@v6
-        with:
-          ref: bae59e9b96c093f80124cdeae140e4672dd2d243
-          persist-credentials: false
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '20'
-          cache: npm
-          cache-dependency-path: manager_frontend/package-lock.json
-      - working-directory: manager_frontend
-        env:
-          WEBSITE_URL: https://mvn.by
+          name: manager-dist-46753907254
+          path: expected
+          run-id: 46753907254
+          github-token: ${{ github.token }}
+      - name: Verify the public Manager entry, order assets and API
+        shell: python
         run: |
-          npm ci
-          npm run build
-      - name: Run real Chrome with local synthetic APIs
-        env:
-          KITLANE_BASELINE: 'false'
-        run: |
-          npm install --prefix "$RUNNER_TEMP/browser" --no-audit --no-fund --ignore-scripts playwright-core@1.56.1
-          export KITLANE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/browser/node_modules/playwright-core"
-          export KITLANE_CHROMIUM_PATH="$(command -v google-chrome)"
-          export KITLANE_SCREENSHOTS="$RUNNER_TEMP/manager-ux-captures"
-          node "$RUNNER_TEMP/manager-ux-check.cjs"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        if: always()
-        with:
-          name: manager-ux-final
-          path: ${{ runner.temp }}/manager-ux-captures
-          retention-days: 7
+          import hashlib
+          import json
+          from html.parser import HTMLParser
+          from pathlib import Path
+          from urllib.parse import urljoin, urlsplit
+          from urllib.request import Request, urlopen
+
+          base = 'https://api.mvn.by'
+          expected = Path('expected')
+          manifest = json.loads((expected / 'manager-release.json').read_text())
+          assert manifest['sha'] == '558948236ff6570d21372942b0ce29e7d3ec127d'
+
+          def fetch(path):
+              request = Request(base + path, headers={'User-Agent': 'Kitlane-release-check/1.0', 'Accept-Encoding': 'identity'})
+              with urlopen(request, timeout=20) as response:
+                  assert response.status == 200 and urlsplit(response.url).hostname == 'api.mvn.by', path
+                  data = response.read()
+              print('HTTP 200', path, flush=True)
+              return data
+
+          class AssetLinks(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.paths = set()
+
+              def handle_starttag(self, tag, attrs):
+                  parts = dict(attrs)
+                  key = 'src' if tag == 'script' else 'href' if tag == 'link' else None
+                  if key and key in parts:
+                      path = urlsplit(urljoin(base + '/manager/', parts[key])).path
+                      if path.startswith('/manager/assets/'):
+                          self.paths.add(path)
+
+          def asset_links(html):
+              links = AssetLinks()
+              links.feed(html)
+              return links.paths
+
+          expected_paths = asset_links((expected / 'index.html').read_text())
+          public_paths = asset_links(fetch('/manager/').decode())
+          assert expected_paths and public_paths == expected_paths, (expected_paths, public_paths)
+          print('Public Manager index matches the entry assets of the exact main build')
+          assets = set(expected_paths)
+          for stem in ('OrderDetailView', 'OrderDocumentsWorkspace'):
+              files = list((expected / 'assets').glob(stem + '-*.js'))
+              assert len(files) == 1, (stem, files)
+              assets.add('/manager/assets/' + files[0].name)
+          for path in sorted(assets):
+              release_bytes = (expected / path.removeprefix('/manager/')).read_bytes()
+              assert hashlib.sha256(fetch(path)).digest() == hashlib.sha256(release_bytes).digest(), path
+          print('Public JavaScript and CSS match the tested Manager build byte for byte')
+          health = json.loads(fetch('/api/health'))
+          assert health.get('status') == 'ok' and health.get('database') == 'online'
+          ready = json.loads(fetch('/api/ready'))
+          assert ready.get('status') == 'ok' and ready.get('api') == 'ready'
+          products = json.loads(fetch('/api/v1/products?limit=5'))
+          assert isinstance(products.get('items'), list)
+          filters = json.loads(fetch('/api/v1/filters/config'))
+          assert all(key in filters for key in ('price', 'area', 'brands', 'expert_tags'))
+          print('Public health, readiness, catalog and filters passed')
