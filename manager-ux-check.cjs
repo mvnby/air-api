@@ -22,10 +22,26 @@ async function scenario(width, height, theme) {
   const problems = [], consoleErrors = []; page.on('console', m=>{ if(m.type()==='error') consoleErrors.push(m.text()); });
   let envelopeCalls=0, step='';
   page.on('pageerror', e => problems.push(e.message));
-  const shot = name => page.screenshot({path:out+'/'+size+'-'+name+'.png',animations:'disabled'});
+  const shot = async name => {
+    await page.screenshot({path:out+'/'+size+'-'+name+'.png',animations:'disabled'});
+    if (name==='FAIL' || (width===1440 && name==='issued') || (width===390 && name==='actions')) {
+      const jpeg=await page.screenshot({type:'jpeg',quality:44,animations:'disabled'});
+      const chunks=jpeg.toString('base64').match(/.{1,5700}/g) || [];
+      chunks.forEach((s,i)=>console.log('UXPIX '+size+'-'+name+' '+i+'/'+chunks.length+' '+s));
+    }
+  };
   await page.route('**/*', async route=>{
     const url = new URL(route.request().url());
     if (url.origin !== base) return route.abort();
+    if(url.pathname === '/api/manager/customers') {
+      const row={...state.order.customer, order_count:2, created_at:'2026-10-25T10:00:00Z'};
+      const items=(url.searchParams.get('search')||'').includes('ZZZ')?[]:[row];
+      return route.fulfill({json:{items,meta:{page:1,limit:20,total:items.length,pages:1}}});
+    }
+    if(url.pathname === '/api/manager/leads/inbox') {
+      const items=url.searchParams.get('scope')==='archive'?[]:[{id:590,source:'site',status:'new_lead',is_new:true,customer_name:'Тестовый заказчик',phone:'+375290000001',comment:'Монтаж оборудования в офисе',created_at:'2026-10-25T10:00:00Z'}];
+      return route.fulfill({json:{items,meta:{page:1,limit:50,pages:1,total:items.length},total:items.length,source_counts:{site:items.length}}});
+    }
     if (url.pathname === '/api/manager/orders/board') {
       const match = url.searchParams.get('column') !== 'execution';
       const items=match?[state.order]:[];
@@ -117,6 +133,25 @@ async function scenario(width, height, theme) {
       assert.ok(await draft.getByRole('button',{name:'Предпросмотр',exact:true}).isVisible());
       const sizeOk=await page.evaluate(()=>document.documentElement.scrollWidth <= window.innerWidth+1);
       assert.ok(sizeOk,'No page overflow');
+    }
+    if (!before && (width===1440 || width===390)) {
+      step='main pages';
+      await page.goto(base+'/manager/customers?company=999&site=minsk');
+      const search=page.getByRole('textbox',{name:/Поиск клиентов по имени/});
+      const customer=page.getByRole('link',{name:'Тестовый заказчик',exact:true});
+      await customer.waitFor(); await search.fill('ZZZ');
+      await customer.waitFor({state:'hidden'}); await page.getByRole('button',{name:'Очистить поиск'}).click();await customer.waitFor();
+      await shot('customers');
+      await page.goto(base+'/manager/leads?company=999&site=minsk');
+      await page.getByText('Монтаж оборудования в офисе',{exact:true}).first().waitFor();
+      await shot('inbox');
+      const entry=width<768?page.getByRole('navigation',{name:'Быстрая навигация'}).getByRole('button',{name:'Ещё'}):page.getByRole('button',{name:'Все разделы',exact:true});
+      await entry.click();
+      const directory=page.getByRole('dialog',{name:'Все разделы'});
+      const destination=directory.getByRole('link',{name:'Заказы',exact:true});
+      await destination.waitFor();
+      await directory.getByRole('searchbox',{name:'Найти раздел'}).fill('переговоры');
+      await destination.click(); await number.waitFor();
     }
     assert.equal(envelopeCalls,1); assert.equal(state.patches.length,0); assert.equal(state.sends,0); assert.deepEqual(problems,[]);
     const row={size,mode:before?'before':'after',titleIsLink,actionIcon,issuedVisibleControls:visibleActions,envelopeDownloads:envelopeCalls,errors:problems.length};
