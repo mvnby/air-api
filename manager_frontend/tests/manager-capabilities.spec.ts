@@ -123,6 +123,7 @@ describe('tenant manager capabilities', () => {
     expect(nav.personal.map(item => item.label)).toEqual(['Поручения', 'Календарь']);
     const search = (term: string) => searchNavSections(nav.groups, term).flatMap(group => group.items.map(item => item.path));
     expect(search('контрагент')).toEqual(['/manager/customers']);
+    expect(search('переговоры')).toEqual(['/manager/orders']);
     expect(search('КП')).toEqual(['/manager/personal-offers']);
     expect(search('тендер')).toEqual([]);
     expect(search('резервные')).toEqual([]);

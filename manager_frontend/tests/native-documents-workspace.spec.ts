@@ -415,6 +415,7 @@ describe('NativeDocumentsWorkspace', () => {
     vi.spyOn(ManagerDocumentSystemService, 'getManagerManagedDocumentDraftParameters').mockResolvedValue({
       template_version_id: 22, revision: 'r', has_editable_copy: false, total_amount: '10', issue_date: '2026-10-01',
     });
+    await wrapper.get('[data-testid="document-more-77"] summary').trigger('click');
     await wrapper.get('[data-testid="edit-draft-template"]').trigger('click');
     await vi.dynamicImportSettled();
     await flushPromises();
@@ -575,9 +576,58 @@ describe('NativeDocumentsWorkspace', () => {
     });
     const wrapper = await mountWorkspace();
 
-    const title = wrapper.findAll('h4').find((item) => item.text().includes('Договор'));
-    expect(title?.text()).toBe('Договор · номер ещё не присвоен');
-    expect(title?.text()).not.toContain('doc_8c0d3f');
+    const card = wrapper.get('[data-testid="current-document-88"]');
+    expect(card.get('h5').text()).toBe('Договор · номер ещё не присвоен');
+    const details = card.get<HTMLDetailsElement>('[data-testid="document-more-88"]');
+    expect(details.element.open).toBe(false);
+    await details.get('summary').trigger('click');
+    expect(details.text()).toContain('doc_8c0d3f');
+  });
+
+  it('distinguishes two offers and keeps the PDF and draft workflow outside the secondary actions', async () => {
+    const draft = { ...revision(83, 'draft', null, 'offer'), official_number: '83', proposal_id: 7 };
+    const issued = { ...revision(82, 'issued', null, 'offer'), proposal_id: 9,
+      artifacts: ['pdf', 'signed_pdf', 'rendered_docx'].map(kind => ({
+        id: `file-${kind}`, order_document_id: 82, kind, filename: kind, content_type: 'application/octet-stream',
+        checksum_sha256: 'a'.repeat(64), size_bytes: 100, created_at: NOW,
+      })),
+    };
+    vi.mocked(ManagerDocumentSystemService.listManagerManagedOrderDocuments).mockResolvedValue({ items: [draft, issued] });
+    const wrapper = await mountWorkspace(undefined, {
+      ...baseOrder, proposals: [...baseOrder.proposals!, { ...baseOrder.proposals![0]!, id: 9, name: 'С монтажом', is_selected: false }],
+    });
+    expect(wrapper.findAll('h4').map(item => item.text())).toContain('Текущие документы (2)');
+    const draftCard = wrapper.get('[data-testid="current-document-83"]');
+    expect(draftCard.get('h5').text()).toBe('Коммерческое предложение · зарезервирован № Д-2026-83');
+    expect(draftCard.text()).toContain('Вариант: Основное');
+    expect(draftCard.text()).toContain('CRM #83');
+    expect(draftCard.text()).toContain('Черновик');
+    expect(draftCard.findAll('.document-card-actions > button').map(item => item.text())).toEqual(['Предпросмотр', 'Выпустить']);
+    const issuedCard = wrapper.get('[data-testid="current-document-82"]');
+    expect(issuedCard.get('h5').text()).toBe('Коммерческое предложение № Д-2026-82');
+    expect(issuedCard.text()).toContain('Вариант: С монтажом');
+    expect(issuedCard.text()).toContain('Выпущен');
+    expect(issuedCard.findAll('.document-card-actions > button').map(item => item.text())).toEqual(['PDF', 'PDF с подписью и печатью']);
+    const more = issuedCard.get<HTMLDetailsElement>('[data-testid="document-more-82"]');
+    expect(more.element.open).toBe(false);
+    await more.get('summary').trigger('click');
+    expect(more.element.open).toBe(true);
+    expect(more.findAll('button').map(item => item.text())).toEqual(['DOCX', 'Изменить размещение', 'Создать исправленную редакцию', 'Аннулировать']);
+    await more.findAll('button').find(item => item.text() === 'Аннулировать')!.trigger('click');
+    expect(issuedCard.get('form').text()).toContain('Причина аннулирования');
+    expect(draftCard.find('form').exists()).toBe(false);
+
+    await wrapper.setProps({ order: { ...baseOrder, status: 'closed' } });
+    expect(issuedCard.find('form').exists()).toBe(false);
+    expect(more.findAll('button').map(item => item.text())).toEqual(['DOCX']);
+    expect(draftCard.find('[data-testid="document-more-83"]').exists()).toBe(false);
+    const access = vi.spyOn(ManagerDocumentSystemService, 'getManagerDocumentArtifactAccess')
+      .mockResolvedValue({ url: '/saved-document.docx', expires_in: 60 });
+    const download = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    await more.get('button').trigger('click');
+    await flushPromises();
+    expect(access).toHaveBeenCalledWith('file-rendered_docx');
+    expect(download).toHaveBeenCalledOnce();
   });
 
   it.each(['contract', 'b2c_supply_installation_act', 'maintenance_defect_act'])('keeps the complete %s replacement chain collapsed under its current document', async (type) => {
@@ -638,7 +688,9 @@ describe('NativeDocumentsWorkspace', () => {
     expect(replacement.attributes('tabindex')).toBe('-1');
     expect(replacement.text()).toContain('зарезервирован №');
 
-    await replacement.findAll('button').find(button => button.text() === 'Закрыть черновик')!.trigger('click');
+    const more = replacement.get('[data-testid="document-more-83"]');
+    await more.get('summary').trigger('click');
+    await more.findAll('button').find(button => button.text() === 'Закрыть черновик')!.trigger('click');
     await flushPromises();
     expect(confirmDialog).toHaveBeenCalledWith(expect.objectContaining({ title: 'Закрыть черновик КП?' }));
     expect(discard).toHaveBeenCalledWith(83, {
@@ -735,6 +787,7 @@ describe('NativeDocumentsWorkspace', () => {
       });
     const wrapper = await mountWorkspace();
     const original = wrapper.get('[data-testid="current-document-82"]');
+    await original.get('[data-testid="document-more-82"] summary').trigger('click');
     await original.findAll('button').find(button => button.text() === 'Аннулировать')!.trigger('click');
     const form = original.get('form');
     await form.get('input').setValue('Ошибка в реквизитах');
@@ -768,6 +821,7 @@ describe('NativeDocumentsWorkspace', () => {
     expect(blockedCard.text()).toContain('Для восстановления войдите под учётной записью сотрудника.');
     expect(blockedCard.findAll('button').map(button => button.text())).not.toContain('Сделать самостоятельным КП');
     const original = wrapper.get('[data-testid="current-document-82"]');
+    await original.get('[data-testid="document-more-82"] summary').trigger('click');
     await original.findAll('button').find(button => button.text() === 'Аннулировать')!.trigger('click');
     const form = original.get('form');
     await form.get('input').setValue('Ошибка');
@@ -801,7 +855,7 @@ describe('NativeDocumentsWorkspace', () => {
     details.open = true;
     await wrapper.get('details').trigger('toggle');
     const buttons = wrapper.findAll('button');
-    expect(buttons.map((button) => button.text().replace('download', '').trim())).toEqual(['PDF', 'DOCX', 'Исходный DOCX']);
+    expect(buttons.map((button) => button.text())).toEqual(['PDF', 'DOCX', 'Исходный DOCX']);
     await buttons[0]!.trigger('click');
     expect(wrapper.emitted('download')).toEqual([['file-pdf', 'pdf.file']]);
   });

@@ -187,9 +187,42 @@ describe('envelope preparation', () => {
     await w.get('#envelope-recipient-name').setValue('Для бухгалтерии');
     await w.get('form').trigger('submit'); await flushPromises();
     expect(download).toHaveBeenCalledWith(7, expect.objectContaining({ format: 'DL', recipient: { name: 'Для бухгалтерии', address: 'г. Минск, ул. Ленина, 1', postal_code: '220030' } }));
+    expect(w.get('form [role="alert"] + footer').text()).toContain('Скачать PDF для печати');
     expect(w.get('[role="alert"]').text()).toContain('текст не помещается');
     expect((w.get('#envelope-recipient-name').element as HTMLInputElement).value).toBe('Для бухгалтерии');
     expect(w.get('button[type="submit"]').attributes('disabled')).toBeUndefined();
+  });
+  it.each(['download', 'error'])('keeps focus inside the dialog through a PDF %s and restores the opener on Escape', async outcome => {
+    let finish!: () => void;
+    vi.spyOn(printing, 'downloadEnvelope').mockImplementation(() => new Promise<Blob>((resolve, reject) => {
+      finish = () => outcome === 'download' ? resolve(new Blob(['%PDF-test'])) : reject(new Error('offline'));
+    }));
+    vi.stubGlobal('URL', { createObjectURL: vi.fn().mockReturnValue('blob:test'), revokeObjectURL: vi.fn() });
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const opener = document.body.appendChild(document.createElement('button'));
+    opener.focus();
+    const w = await open();
+    await w.get('#envelope-address').setValue('legal');
+    const submit = w.get<HTMLButtonElement>('button[type="submit"]');
+    submit.element.focus();
+    await w.get('form').trigger('submit');
+    expect(submit.element.disabled).toBe(true);
+    expect(document.activeElement).toBe(w.element);
+    await w.trigger('keydown', { key: 'Escape' });
+    expect(wrapper!.emitted('close')).toBeUndefined();
+
+    w.element.blur(); // Simulate browser focus loss while completing a download.
+    expect(document.activeElement).toBe(document.body);
+    finish();
+    await flushPromises();
+    expect(document.activeElement).toBe(submit.element);
+    await submit.trigger('keydown', { key: 'Tab' });
+    const close = w.get('[aria-label="Закрыть печать конверта"]');
+    expect(document.activeElement).toBe(close.element);
+    await close.trigger('keydown', { key: 'Escape' });
+    expect(wrapper!.emitted('close')).toHaveLength(1);
+    wrapper!.unmount(); wrapper = undefined;
+    expect(document.activeElement).toBe(opener);
   });
   it('contains Escape within the print dialog', async () => {
     const w = await open();
@@ -253,10 +286,13 @@ describe('envelope preparation', () => {
       total: 0, paid: 0, balance: 0, canPrintEnvelope: true,
     } });
     await wrapper.get('[aria-label="Дополнительные действия"]').trigger('click');
-    await wrapper.findAll('button').find(button => button.text() === 'Печать конверта')!.trigger('click');
+    const print = wrapper.get('button[aria-labelledby^="envelope-action-"]');
+    expect(wrapper.get(`#${print.attributes('aria-labelledby')}`).text()).toBe('Печать конверта');
+    expect(wrapper.get(`#${print.attributes('aria-describedby')}`).text()).toContain('PDF для бумажного конверта');
+    await print.trigger('click');
     expect(wrapper.emitted('envelope')).toHaveLength(1);
     await wrapper.setProps({ canPrintEnvelope: false });
     await wrapper.get('[aria-label="Дополнительные действия"]').trigger('click');
-    expect(wrapper.findAll('button').some(button => button.text() === 'Печать конверта')).toBe(false);
+    expect(wrapper.find('button[aria-labelledby^="envelope-action-"]').exists()).toBe(false);
   });
 });

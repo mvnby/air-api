@@ -44,7 +44,13 @@ const button = (root: VueWrapper | DOMWrapper<Element>, text: string) => root.fi
 const dialog = () => new DOMWrapper(document.querySelector('[aria-labelledby="ui-dialog-title"]')!);
 const waitingDialog = () => new DOMWrapper(document.querySelector('[aria-labelledby="order-waiting-title"]')!);
 const action = async (id: number, text: string) => { await card(id).get('[aria-label="Действия с заказом"]').trigger('click'); await card(id).findAll('button').find(b => b.text().endsWith(text))!.trigger('click'); await flushPromises(); };
-const rename = async (id: number, title: string) => { const editor = card(id).getComponent(OrderTitleEditor); await editor.get('p').trigger('dblclick'); await editor.get('input').setValue(title); await editor.get('input').trigger('keydown.enter'); await flushPromises(); };
+const rename = async (id: number, title: string) => {
+  const editor = card(id).getComponent(OrderTitleEditor);
+  await editor.get(`button[aria-label="Переименовать заказ №${id}"]`).trigger('click');
+  await editor.get('input').setValue(title);
+  await editor.get('form').trigger('submit');
+  await flushPromises();
+};
 
 beforeEach(() => {
   localStorage.clear(); resetUiFeedbackForTests(); vi.useFakeTimers();

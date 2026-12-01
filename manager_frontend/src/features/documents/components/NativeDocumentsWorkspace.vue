@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { defineManagerAsyncComponent } from '../../../services/manager-async-component';
 import { computed, nextTick, ref, watch } from 'vue';
-import { ClipboardCheck, Download, Ellipsis, Eye, FileText, Hammer, Handshake, House, LoaderCircle, PenLine, ReceiptText, Route, Send, Truck, Wrench } from 'lucide-vue-next';
+import { Archive, Ban, CheckCheck, ChevronDown, ClipboardCheck, Download, Ellipsis, Eye, FilePenLine, FilePlus2, FileText, Hammer, Handshake, House, LoaderCircle, PenLine, ReceiptText, Route, Send, SlidersHorizontal, Trash2, Truck, Wrench } from 'lucide-vue-next';
 import { DOCUMENT_ROLE_OPTIONS, EXTERNAL_CONTRACT_FILE_ACCEPT } from '../model/document-constants';
 import { ManagerDocsService, type ManagedDocumentItem, type ManagerOrderDetailResponse, type ManagerOrderDocumentItem } from '../../../client';
 import DocumentSendModal from '../../../components/orders/DocumentSendModal.vue';
@@ -193,7 +193,6 @@ const visibleNativeDocuments = computed(() => {
   const matchingIds = new Set(externalDocuments.value.filter(document => matchesOrderDocumentSite(document, siteId)).map(document => document.id));
   return workspace.documents.value.filter(document => matchingIds.has(document.id));
 });
-const draftCount = computed(() => visibleNativeDocuments.value.filter((document) => document.status === 'draft').length);
 const documentGroups = computed(() => groupDocumentVersions(visibleNativeDocuments.value));
 const reviewDocumentId = ref<number | null>(null);
 watch(() => props.order.id, () => { reviewDocumentId.value = null; }, { flush: 'sync' });
@@ -506,11 +505,35 @@ const documentIssueBlockedReason = (document: ManagedDocumentItem) =>
   documentReplacementConflict(document)?.message || document.customer_readiness?.issue_blocked_reason || workspace.issueBlockedReason.value;
 const currentDocumentTitle = (document: ManagedDocumentItem) => {
   if (document.status !== 'draft') return officialDocumentTitle(document);
-  const type = documentTypeName(document.doc_type);
+  const type = document.doc_type === 'invoice' && document.business_role === 'offer' ? 'Счёт-оферта' : documentTypeName(document.doc_type);
   return document.official_number
     ? `${type} · зарезервирован № ${document.official_full_number || document.official_number}`
     : `${type} · номер ещё не присвоен`;
 };
+
+const documentCards = computed(() => documentGroups.value.current.map(({ document, previousVersions }) => {
+  const artifacts = document.artifacts || [];
+  const isPdf = (artifact: (typeof artifacts)[number]) => ['pdf', 'signed_pdf'].includes(artifact.kind);
+  const pdfs = artifacts.filter(isPdf);
+  const otherFiles = artifacts.filter(artifact => !isPdf(artifact));
+  const canVoid = ['issued', 'sent', 'signed'].includes(document.status) && !document.replacement_draft_id && access.value.canReplace;
+  const canCreateRevision = canVoid && !document.maintenance_source_order_id;
+  const canRemoveDraft = !document.maintenance_source_order_id && access.value.canDelete;
+  const canDiscard = canRemoveDraft && canDiscardOfferDraft(document) && canUseStaffDocumentCommands.value;
+  const more = {
+    draftDocx: document.status === 'draft' && Boolean(document.offer_terms),
+    facsimile: access.value.canCreate && canEditDocumentFacsimile(document),
+    template: canManageDocumentSettings.value && access.value.canCreate && canChangeDraft(document)
+      && Boolean(document.template_version_id && document.document_template_id && document.legal_entity_id),
+    replaceHref: canCreateRevision && technicalReplacementHref(document),
+    replace: canCreateRevision && !isOrderTechnicalAct(document),
+    discard: canDiscard,
+    deleteDraft: canRemoveDraft && !canDiscard && canChangeDraft(document),
+    void: canVoid,
+  };
+  const proposal = props.order.proposals?.find(item => item.id === document.proposal_id);
+  return { document, previousVersions, proposal, pdfs, otherFiles, more, hasMore: otherFiles.length > 0 || Object.values(more).some(Boolean) };
+}));
 
 type TemplateTarget = {
   legalEntityId: number; templateId: number; sourceVersionId: number; documentType: string; draftId?: number;
@@ -606,13 +629,13 @@ defineExpose({
       :documents="sendableDocuments"
       @sent="handleEmailSent"
     />
-    <div class="flex flex-col gap-3 border-b border-slate-100 pb-4 dark:border-slate-800 sm:flex-row sm:items-start sm:justify-between">
-      <div>
-        <div class="flex flex-wrap items-center gap-2">
-          <h3 class="font-['Space_Grotesk'] text-lg font-bold text-slate-900 dark:text-white">Документы CRM</h3><p v-if="activeProposal" class="text-sm text-slate-500" data-testid="document-proposal-context">Вариант: {{ activeProposal.name }}</p>
-          <span class="rounded-full bg-brand-100 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-brand-800 dark:bg-brand-950/60 dark:text-brand-300">DOCX + PDF</span>
+    <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4 dark:border-slate-800">
+      <div class="min-w-0">
+        <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+          <h3 class="text-lg font-bold text-slate-900 dark:text-white">Документы CRM</h3>
+          <p v-if="activeProposal" class="min-w-0 break-words text-sm text-slate-500 dark:text-slate-400" data-testid="document-proposal-context">Вариант: {{ activeProposal.name }}</p>
         </div>
-        <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">Выберите тип → создайте черновик → проверьте PDF → выпустите документ → отправьте клиенту.</p>
+        <p v-if="access.canCreate && !workspace.loading.value && !workspace.documents.value.length" class="mt-1 text-xs text-slate-500 dark:text-slate-400">Создайте черновик, чтобы проверить документ перед выпуском.</p>
         <p v-if="googleEditor.connectionState.value === 'connected'" class="mt-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300" data-testid="document-google-connected">
           Google подключён<span v-if="googleEditor.accountLabel.value">: {{ googleEditor.accountLabel.value }}</span>. Черновики можно править онлайн; изменения сохраняются в CRM после возвращения во вкладку.
         </p>
@@ -621,8 +644,16 @@ defineExpose({
           <template v-else>Для онлайн-редактирования обратитесь к владельцу аккаунта.</template>
         </p>
       </div>
-      <button v-if="access.canCreate" type="button" class="btn-mini min-h-9 px-3" data-testid="create-contract-amendment" @click="workspace.cancelReplacement(); workspace.documentType.value = 'contract_amendment'; openCreateForm()">Создать дополнительное соглашение</button>
-      <button v-if="access.canCreate" type="button" class="btn-mini min-h-9 w-fit shrink-0 px-3 focus-visible:ring-2 focus-visible:ring-brand-500" @click="openCreateForm">Новый документ</button>
+      <div v-if="access.canCreate" class="flex max-w-full flex-wrap items-center gap-2">
+        <button type="button" class="btn-mini inline-flex min-h-11 items-center gap-1.5 px-3 focus-visible:ring-2 focus-visible:ring-brand-500 sm:min-h-9" @click="openCreateForm">
+          <FilePlus2 :size="16" class="shrink-0" aria-hidden="true" />Новый документ
+        </button>
+        <button type="button" class="btn-mini-outline inline-flex min-h-11 items-center gap-1.5 px-3 focus-visible:ring-2 focus-visible:ring-brand-500 sm:min-h-9"
+          aria-label="Создать дополнительное соглашение" data-testid="create-contract-amendment"
+          @click="workspace.cancelReplacement(); workspace.documentType.value = 'contract_amendment'; openCreateForm()">
+          <FilePenLine :size="16" class="shrink-0" aria-hidden="true" />Дополнительное соглашение
+        </button>
+      </div>
     </div>
 
     <ExternalOrderDocuments
@@ -636,27 +667,34 @@ defineExpose({
     </div>
 
     <template v-else>
-      <div v-if="workspace.issueBlockedReason.value && !registeringCustomerContract" class="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900" data-testid="pdf-runtime-warning">
+      <div v-if="workspace.issueBlockedReason.value && (!registeringCustomerContract || visibleNativeDocuments.some(doc => doc.status === 'draft'))"
+        role="status" class="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/50 dark:text-amber-200" data-testid="pdf-runtime-warning">
         <strong>Выпуск временно недоступен:</strong> {{ workspace.issueBlockedReason.value }}. Черновики создавать можно; официальный номер не будет занят до успешного выпуска.
       </div>
       <p v-if="sendableDocuments.length && !canSendNativeEmail" class="mt-4 text-xs text-slate-500" data-testid="native-email-unavailable">
         Отправка из CRM появится после подключения почты вашей организации. PDF уже можно скачать и отправить вручную.
       </p>
 
-      <h4 v-if="documentGroups.current.length" class="mt-5 text-sm font-bold text-slate-800 dark:text-white">{{ draftCount ? 'Проверьте черновик и выпустите' : 'Готовые документы' }}</h4>
+      <h4 v-if="documentCards.length" class="mt-5 text-sm font-bold text-slate-800 dark:text-white">Текущие документы <span class="font-normal text-slate-500 dark:text-slate-400">({{ documentCards.length }})</span></h4>
       <div class="mt-3 space-y-3">
-        <article v-for="{ document, previousVersions } in documentGroups.current" :key="document.id" class="rounded-xl border border-slate-200 p-4 dark:border-slate-700" :data-testid="`current-document-${document.id}`"
+        <article v-for="{ document, previousVersions, proposal, pdfs, otherFiles, more, hasMore } in documentCards" :key="document.id" class="rounded-xl border border-slate-200 p-4 dark:border-slate-700" :data-testid="`current-document-${document.id}`"
           :ref="el => { if (document.id === linkedDocumentId) linkedCard = el as HTMLElement | null }"
           :class="{ 'ring-2 ring-brand-500': document.id === linkedDocumentId }"
-          :tabindex="document.id === linkedDocumentId ? -1 : undefined">
-          <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          :aria-labelledby="`native-document-title-${document.id}`" :tabindex="document.id === linkedDocumentId ? -1 : undefined">
+          <div class="flex min-w-0 flex-col gap-3">
             <div class="min-w-0">
               <div class="flex flex-wrap items-center gap-2">
-                <h4 class="font-bold text-slate-900 dark:text-white">{{ currentDocumentTitle(document) }}</h4>
+                <h5 class="flex min-w-0 items-start gap-2 font-bold text-slate-900 dark:text-white" :id="`native-document-title-${document.id}`">
+                  <component :is="documentTypeIcon(document.doc_type)" :size="18" class="mt-0.5 shrink-0 text-brand-700 dark:text-brand-300" aria-hidden="true" />
+                  <span class="min-w-0 break-words">{{ currentDocumentTitle(document) }}</span>
+                </h5>
                 <span class="rounded-full px-2 py-0.5 text-[11px] font-bold" :class="managedDocumentStatusClass(document.status)">{{ managedDocumentStatus(document.status) }}</span>
-                <span v-if="document.business_role === 'offer'" class="rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-bold text-violet-800">Счёт-оферта</span>
               </div>
-              <p class="mt-1 text-xs text-slate-500">от {{ formatDate(document.official_date || document.date) }} · CRM: <span class="font-mono">{{ document.internal_reference || `#${document.id}` }}</span></p>
+              <p class="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-600 dark:text-slate-400">
+                <span>от {{ formatDate(document.official_date || document.date) }}</span>
+                <span v-if="document.proposal_id" class="break-words">Вариант: {{ proposal?.name || `#${document.proposal_id}` }}</span>
+                <span class="font-mono">CRM #{{ document.id }}</span>
+              </p>
               <div v-if="['draft', 'issued', 'sent'].includes(document.status) && document.customer_readiness?.missing_fields?.length"
                 class="mt-2 min-w-0 break-words text-xs leading-5 text-slate-600 dark:text-slate-300" data-testid="native-manual-fields">
                 <p class="font-semibold">{{ document.doc_type === 'contract_amendment' ? 'Проверьте заполненность' : isConsumerDocumentType(document.doc_type) && document.customer_readiness?.can_issue === false ? 'Заполните до выпуска' : 'Можно вписать от руки' }}</p>
@@ -691,23 +729,17 @@ defineExpose({
               </p>
             </div>
 
-            <div class="document-card-actions flex flex-wrap gap-2 sm:justify-end">
+            <div class="document-card-actions flex flex-wrap items-start gap-2">
               <label v-if="document.status === 'draft' && document.doc_type === 'participant_statement'" class="flex w-full items-start gap-2 text-sm text-slate-700 dark:text-slate-200">
                 <input v-model="workspace.participantStatementConfirmations.value[document.id]" type="checkbox" :data-testid="`participant-statement-confirm-${document.id}`" />
                 <span>Проверил(а) текущий текст заявления, достоверность фактов и требования этой закупки.</span>
               </label>
-              <button v-if="document.status === 'draft' && access.canCreate && workspace.contractActPrompt.value?.documentId !== document.id" class="native-action-primary" type="button" :disabled="workspace.busy.value || googleDraftBusy(document.id) || Boolean(documentIssueBlockedReason(document)) || editingDraftId === document.id || (document.doc_type === 'participant_statement' && !workspace.participantStatementConfirmations.value[document.id])" :title="documentIssueBlockedReason(document)" @click="issueDocument(document)">Выпустить</button>
               <button v-if="document.status === 'draft'" class="native-action" type="button" :disabled="workspace.busy.value || googleDraftBusy(document.id) || Boolean(workspace.issueBlockedReason.value)" @click="workspace.previewDraft(document)">
                 <Eye :size="17" class="shrink-0" aria-hidden="true" />Предпросмотр
               </button>
-              <button v-if="document.status === 'draft' && document.offer_terms" class="native-action" type="button" @click="downloadOffer(document.id)">
-                <Download :size="17" aria-hidden="true" />DOCX черновика
-              </button>
-              <button v-for="artifact in document.artifacts" :key="artifact.id" class="native-action" type="button" @click="workspace.downloadArtifact(artifact.id, artifact.filename)">
+              <button v-if="document.status === 'draft' && access.canCreate && workspace.contractActPrompt.value?.documentId !== document.id" class="native-action-primary" type="button" :disabled="workspace.busy.value || googleDraftBusy(document.id) || Boolean(documentIssueBlockedReason(document)) || editingDraftId === document.id || (document.doc_type === 'participant_statement' && !workspace.participantStatementConfirmations.value[document.id])" :title="documentIssueBlockedReason(document)" @click="issueDocument(document)"><CheckCheck :size="17" aria-hidden="true" />Выпустить</button>
+              <button v-for="artifact in pdfs" :key="artifact.id" class="native-action" type="button" @click="workspace.downloadArtifact(artifact.id, artifact.filename)">
                 <Download :size="17" class="shrink-0" aria-hidden="true" />{{ documentArtifactName(artifact.kind) }}
-              </button>
-              <button v-if="access.canCreate && canEditDocumentFacsimile(document)" class="native-action" type="button" :disabled="workspace.busy.value" @click="facsimileTarget = { id: document.id, title: officialDocumentTitle(document) }">
-                <PenLine :size="17" class="shrink-0" aria-hidden="true" />{{ document.artifacts?.some((item) => item.kind === 'signed_pdf') ? 'Изменить размещение' : 'Подготовить PDF с подписью и печатью' }}
               </button>
               <GoogleDocumentEditorActions
                 v-if="document.status === 'draft' && !document.offer_terms && access.canCreate && googleEditor.connected.value"
@@ -716,21 +748,34 @@ defineExpose({
                 @open="googleEditor.open(googleTarget(document.id))"
                 @sync="syncGoogleDocument(document.id)"
               />
-              <button v-if="canManageDocumentSettings && access.canCreate && canChangeDraft(document) && document.template_version_id && document.document_template_id && document.legal_entity_id"
-                class="native-action" type="button" :disabled="workspace.busy.value || googleDraftBusy(document.id) || editingDraftId === document.id"
-                data-testid="edit-draft-template" @click="editTemplate(document)">Редактировать шаблон</button>
-              <button v-if="canChangeDraft(document) && access.canCreate" class="native-action" type="button" :disabled="workspace.busy.value || googleDraftBusy(document.id)" @click="editingDraftId = editingDraftId === document.id ? null : document.id">{{ document.doc_type === 'ttn1' ? 'Груз и параметры' : 'Изменить параметры' }}</button>
+              <button v-if="canChangeDraft(document) && access.canCreate" class="native-action" type="button" :disabled="workspace.busy.value || googleDraftBusy(document.id)" @click="editingDraftId = editingDraftId === document.id ? null : document.id"><SlidersHorizontal :size="16" aria-hidden="true" />{{ document.doc_type === 'ttn1' ? 'Груз и параметры' : 'Изменить параметры' }}</button>
               <button v-if="document.status === 'draft' && document.revision && documentReplacementConflict(document)?.can_detach && access.canReplace && canUseStaffDocumentCommands" class="native-action" type="button" :disabled="workspace.busy.value || googleDraftBusy(document.id) || editingDraftId === document.id" @click="workspace.detachReplacement(document)">Сделать самостоятельным КП</button>
-              <template v-if="!document.maintenance_source_order_id && access.canDelete">
-                <button v-if="canDiscardOfferDraft(document) && canUseStaffDocumentCommands" class="native-action-danger" type="button" :disabled="workspace.busy.value || googleDraftBusy(document.id) || editingDraftId === document.id" @click="workspace.discardOfferDraft(document)">Закрыть черновик</button>
-                <button v-else-if="canChangeDraft(document)" class="native-action-danger" type="button" :disabled="workspace.busy.value || googleDraftBusy(document.id)" @click="workspace.deleteDraft(document)">Удалить черновик</button>
-              </template>
-              <template v-if="['issued', 'sent', 'signed'].includes(document.status) && !document.maintenance_source_order_id && !document.replacement_draft_id && access.canReplace">
-                <a v-if="technicalReplacementHref(document)" :href="technicalReplacementHref(document)" class="native-action" target="_blank" rel="noopener">Создать исправленную редакцию</a>
-                <button v-else-if="!isOrderTechnicalAct(document)" class="native-action" type="button" @click="prepareReplacement(document)">Создать исправленную редакцию</button>
-              </template>
               <a v-if="document.maintenance_source_order_id" :href="`/manager/orders/kanban?orderId=${document.maintenance_source_order_id}`" target="_blank" rel="noopener" class="native-action">Исходное ТО #{{ document.maintenance_source_order_id }} · замечания и новые версии</a>
-              <button v-if="['issued', 'sent', 'signed'].includes(document.status) && !document.replacement_draft_id && access.canReplace" class="native-action-danger" type="button" :disabled="workspace.busy.value" @click="workspace.requestVoid(document)">Аннулировать</button>
+              <details v-if="hasMore || document.internal_reference" class="document-more min-w-0" :data-testid="`document-more-${document.id}`">
+                <summary class="native-action w-fit cursor-pointer list-none">
+                  {{ hasMore ? 'Ещё действия' : 'Сведения' }}<span class="sr-only">, документ CRM #{{ document.id }}</span>
+                  <ChevronDown :size="16" aria-hidden="true" />
+                </summary>
+                <div class="mt-2 flex flex-wrap gap-2 rounded-lg bg-slate-50 p-2 dark:bg-slate-800/60">
+                  <button v-if="more.draftDocx" class="native-action" type="button" @click="downloadOffer(document.id)">
+                    <Download :size="16" aria-hidden="true" />DOCX черновика
+                  </button>
+                  <button v-for="artifact in otherFiles" :key="artifact.id" class="native-action" type="button" @click="workspace.downloadArtifact(artifact.id, artifact.filename)">
+                    <Download :size="16" aria-hidden="true" />{{ documentArtifactName(artifact.kind) }}
+                  </button>
+                  <button v-if="more.facsimile" class="native-action" type="button" :disabled="workspace.busy.value" @click="facsimileTarget = { id: document.id, title: officialDocumentTitle(document) }">
+                    <PenLine :size="16" aria-hidden="true" />{{ document.artifacts?.some((item) => item.kind === 'signed_pdf') ? 'Изменить размещение' : 'Подготовить PDF с подписью и печатью' }}
+                  </button>
+                  <button v-if="more.template" class="native-action" type="button" :disabled="workspace.busy.value || googleDraftBusy(document.id) || editingDraftId === document.id"
+                    data-testid="edit-draft-template" @click="editTemplate(document)"><FilePenLine :size="16" aria-hidden="true" />Редактировать шаблон</button>
+                  <a v-if="more.replaceHref" :href="more.replaceHref" class="native-action" target="_blank" rel="noopener"><FilePenLine :size="16" aria-hidden="true" />Создать исправленную редакцию</a>
+                  <button v-if="more.replace" class="native-action" type="button" @click="prepareReplacement(document)"><FilePenLine :size="16" aria-hidden="true" />Создать исправленную редакцию</button>
+                  <button v-if="more.discard" class="native-action-danger" type="button" :disabled="workspace.busy.value || googleDraftBusy(document.id) || editingDraftId === document.id" @click="workspace.discardOfferDraft(document)"><Archive :size="16" aria-hidden="true" />Закрыть черновик</button>
+                  <button v-if="more.deleteDraft" class="native-action-danger" type="button" :disabled="workspace.busy.value || googleDraftBusy(document.id)" @click="workspace.deleteDraft(document)"><Trash2 :size="16" aria-hidden="true" />Удалить черновик</button>
+                  <button v-if="more.void" class="native-action-danger" type="button" :disabled="workspace.busy.value" @click="workspace.requestVoid(document)"><Ban :size="16" aria-hidden="true" />Аннулировать</button>
+                  <p v-if="document.internal_reference" class="basis-full break-all text-xs text-slate-600 dark:text-slate-400">Внутренний код <span class="font-mono">{{ document.internal_reference }}</span></p>
+                </div>
+              </details>
             </div>
           </div>
 
@@ -741,7 +786,7 @@ defineExpose({
             @confirm="issueDocument(document, $event)" @cancel="workspace.contractActPrompt.value = null"
           />
           <DraftParametersEditor v-if="editingDraftId === document.id && canChangeDraft(document) && access.canCreate" :key="`${order.id}:${document.id}`" :document="document" :disabled="workspace.busy.value || googleDraftBusy(document.id)" @close="editingDraftId = null" @saved="draftParametersSaved(document.id)" @toast="(message, type) => emit('toast', { message, type })" />
-          <form v-if="workspace.voidTarget.value?.id === document.id && !document.replacement_draft_id && access.canReplace" class="mt-3 flex flex-col gap-2 rounded-lg bg-rose-50 p-3 sm:flex-row sm:items-end" @submit.prevent="workspace.voidDocument">
+          <form v-if="workspace.voidTarget.value?.id === document.id && !document.replacement_draft_id && access.canReplace" class="mt-3 flex flex-col gap-2 rounded-lg bg-rose-50 p-3 dark:bg-rose-950/30 sm:flex-row sm:items-end" @submit.prevent="workspace.voidDocument">
             <label class="native-field flex-1"><span>Причина аннулирования</span><input v-model="workspace.voidReason.value" class="native-input" placeholder="Ошибка в реквизитах" /></label>
             <button class="native-action-danger h-10" type="submit" :disabled="workspace.busy.value || !workspace.voidReason.value.trim()">Подтвердить</button>
             <button class="native-action h-10" type="button" :disabled="workspace.busy.value" @click="workspace.cancelVoid">Отмена</button>
@@ -987,8 +1032,12 @@ defineExpose({
 .native-input { @apply h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-normal text-slate-900 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/15 dark:border-slate-700 dark:bg-slate-900 dark:text-white; }
 .participant-statement-text { height: auto; min-height: 10rem; padding-top: 0.5rem; padding-bottom: 0.5rem; }
 .native-action { @apply inline-flex h-9 items-center justify-center gap-1 rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-600 hover:border-brand-400 hover:text-brand-700 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300; }
-.native-action-primary { @apply inline-flex h-9 items-center justify-center rounded-lg bg-brand-600 px-3 text-xs font-bold text-white hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50; }
-.native-action-danger { @apply inline-flex h-9 items-center justify-center rounded-lg border border-rose-200 px-3 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50; }
+.native-action-primary { @apply inline-flex h-9 items-center justify-center gap-1 rounded-lg bg-brand-600 px-3 text-xs font-bold text-white hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50; }
+.native-action-danger { @apply inline-flex h-9 items-center justify-center gap-1 rounded-lg border border-rose-200 px-3 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50 dark:border-rose-900 dark:text-rose-300 dark:hover:bg-rose-950; }
+.document-more[open] { flex-basis: 100%; }
+.document-more[open] > summary svg { transform: rotate(180deg); }
+.document-more > summary::-webkit-details-marker { display: none; }
+.document-card-actions :is(button, summary, a):focus-visible { @apply outline outline-2 outline-offset-2 outline-brand-500; }
 @media (max-width: 639px) {
   .document-card-actions :is(.native-action, .native-action-primary, .native-action-danger) {
     @apply h-auto min-h-11 max-w-full px-2 py-1.5;

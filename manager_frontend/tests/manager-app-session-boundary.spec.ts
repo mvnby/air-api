@@ -557,7 +557,21 @@ describe('App Manager session boundary', () => {
   });
 });
 
-describe('supplier navigation entry points', () => {
+describe('section directory navigation', () => {
+  it('opens the orders board from the mobile directory without typing a search', async () => {
+    await mountApp('/manager/leads');
+    const dock = document.querySelector<HTMLElement>('.kitlane-mobile-dock')!;
+    dock.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!.click();
+    await flushPromises();
+    const panel = document.querySelector<HTMLElement>('.section-directory')!;
+    const orders = panel.querySelector<HTMLAnchorElement>('a[href="/manager/orders"]')!;
+    expect(orders.textContent?.trim()).toBe('Заказы');
+    orders.click();
+    await flushPromises();
+    expect(window.location.pathname).toBe('/manager/orders');
+    expect(document.querySelector('.section-directory')).toBeNull();
+  });
+
   it('opens prices separately from the supplier profile and highlights only that entry', async () => {
     await mountApp('/manager/suppliers');
     expect(wrapper!.get('[data-testid="supplier-entry"]').text()).toBe('profile');

@@ -65,6 +65,7 @@ const demoReadOnly = useDemoReadOnly();
             :fallback-title="customerName"
             text-class="text-sm leading-5"
             multiline
+            @open="emit('open', $event)"
             @rename="(payload) => emit('renameOrder', payload)"
           />
           <p v-if="hasTitle" class="mt-0.5 line-clamp-2 text-xs leading-4 text-gray-600 dark:text-slate-300" :title="customerName">{{ customerName }}</p>

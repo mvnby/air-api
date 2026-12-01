@@ -2,13 +2,14 @@
 import { computed, nextTick, ref } from 'vue';
 import type { ManagerOrderBoardPage } from '../../client';
 import type { Segment } from '../../api';
-import type { OrderBoardState } from '../../services/order-navigation';
+import { ChevronDown, Folder } from 'lucide-vue-next';
+import { handleOrderLinkClick, orderLinkUrl, type OrderBoardState } from '../../services/order-navigation';
 import { useOrderColumnSwipe } from '../../composables/useOrderColumnSwipe';
 import { useOrderBoardDrag, useSharedOrderBoardDrag } from '../../composables/useOrderBoardDrag';
 import OrderDropTargets from './OrderDropTargets.vue';
 import { waitingDescription } from '../../services/order-waiting';
 import { orderQueueLabel } from '../../services/order-board';
-import { formatDate, formatMoney, getOrderSegment } from './order-utils';
+import { formatDate, formatMoney, formatOrderCount, getOrderSegment } from './order-utils';
 import OrdersListTable from './OrdersListTable.vue';
 import { promptDialog } from '../../services/ui-feedback';
 import OrderCardB2B from './OrderCardB2B.vue';
@@ -22,6 +23,7 @@ const props = defineProps<{
   segment: Segment; movingOrderIds: number[]; compact: boolean; showQueue: boolean;
 }>();
 const emit = defineEmits<{
+  'update:segment': [segment: Segment];
   'update:sort': [sort: string]; toggleSelect: [payload: { orderId: number; selected: boolean }];
   toggleSelectMany: [payload: { orderIds: number[]; selected: boolean }];
   renameCustomer: [payload: { customerId: number; alias: string | null }];
@@ -128,9 +130,13 @@ defineExpose({
               </template>
             <article v-else class="rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-600 dark:bg-slate-900">
               <button type="button" class="w-full text-left" :aria-expanded="expanded.includes(`${column}/${group.key}`)" @click="toggle(column, group.key)">
-                <strong class="block break-words">{{ group.customer_id && customerAliases?.[group.customer_id] || group.customer_name }}</strong>
-                <span v-if="!stale" class="text-xs">{{ group.count }} заказов · Сумма {{ formatMoney(group.total_amount) }} · Остаток {{ formatMoney(group.balance_due) }}<template v-if="group.margin != null"> · Маржа {{ formatMoney(group.margin) }}</template></span>
-                <span class="mt-1 block text-xs text-brand-700">{{ expanded.includes(`${column}/${group.key}`) ? 'Свернуть' : 'Показать заказы' }}</span>
+                <span class="flex items-center gap-2">
+                  <Folder aria-hidden="true" class="size-4 shrink-0 text-brand-600 dark:text-brand-300" />
+                  <strong class="min-w-0 flex-1 break-words">{{ group.customer_id && customerAliases?.[group.customer_id] || group.customer_name }}</strong>
+                  <ChevronDown aria-hidden="true" class="size-4 shrink-0 text-slate-500" :class="{ 'rotate-180': expanded.includes(`${column}/${group.key}`) }" />
+                </span>
+                <span v-if="!stale" class="text-xs">{{ formatOrderCount(group.count) }} · Сумма {{ formatMoney(group.total_amount) }} · Остаток {{ formatMoney(group.balance_due) }}<template v-if="group.margin != null"> · Маржа {{ formatMoney(group.margin) }}</template></span>
+                <span class="mt-1 block text-xs text-brand-700 dark:text-brand-300">{{ expanded.includes(`${column}/${group.key}`) ? 'Свернуть' : 'Показать заказы' }}</span>
               </button>
               <button v-if="group.customer_id" type="button" class="mt-1 text-xs text-slate-500 underline" @click="renameGroup(group.customer_id, group.customer_name)">Переименовать группу</button>
               <div v-if="expanded.includes(`${column}/${group.key}`)" class="mt-3 space-y-2">
@@ -152,19 +158,27 @@ defineExpose({
             <div v-for="order in pages[column].groups?.length || listMode && !compact ? [] : pages[column].items" :key="order.id">
               <label v-if="listMode" class="flex items-center gap-2 text-xs"><input type="checkbox" :aria-label="`Выбрать заказ ${order.id}`" :checked="selectedOrderIds?.includes(order.id)" @change="emit('toggleSelect', { orderId: order.id, selected: ($event.target as HTMLInputElement).checked })" /> Выбрать</label>
               <p v-if="showQueue" class="mb-1 text-xs text-slate-500">{{ orderQueueLabel(order) }}</p>
-              <button v-if="compact || order.status === 'closed'" type="button" class="flex w-full flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border p-3 text-left text-sm hover:bg-slate-50 dark:border-slate-600 dark:hover:bg-slate-700" @click="emit('open', order.id)">
+              <a v-if="compact || order.status === 'closed'" :href="orderLinkUrl(order.id)" class="flex w-full flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border p-3 text-left text-sm hover:bg-slate-50 dark:border-slate-600 dark:hover:bg-slate-700" @click="handleOrderLinkClick($event, () => emit('open', order.id))">
                 <strong class="min-w-0 flex-1 break-words">#{{ order.id }} · {{ order.title || order.customer?.name || 'Без названия' }}</strong>
                 <span>{{ order.closing_result === 'won' ? 'Успех' : order.closing_result === 'lost' ? 'Отказ' : 'Результат не указан' }}</span>
                 <span>{{ order.closed_at ? formatDate(order.closed_at) : 'Дата закрытия не указана' }}</span>
                 <span>{{ formatMoney(order.total_amount) }}</span>
-              </button>
+              </a>
               <template v-else>
                 <component :is="getOrderSegment(order) === 'b2b' ? OrderCardB2B : OrderCardB2C" :order="order" :expanded="expandedOrder === order.id" :draggable-disabled="disabled || movingOrderIds.includes(order.id)" :pending="movingOrderIds.includes(order.id)"
                   @open="emit('open', $event)" @toggle-expanded="expandedOrder = expandedOrder === $event ? null : $event" @generate="emit('generate', $event)" @quick-status="emit('move', { orderId: $event.orderId, oldStatus: order.status, newStatus: $event.status })" @cancel-order="emit('cancelOrder', $event)" @close-debt="emit('closeDebt', $event)" @rename-order="emit('renameOrder', $event)" @drag-start="drag.start($event)" @drag-end="drag.cancel" @waiting="emit('waiting', $event)" />
                 <p v-if="order.is_on_hold && order.status !== 'closed'" class="mt-1 text-xs text-amber-800 dark:text-amber-300">Ожидание: {{ waitingDescription(order) }}<template v-if="order.installation_date"> · Выезд {{ formatDate(order.installation_date) }}</template></p>
               </template>
             </div>
-            <p v-if="!pages[column].total" class="py-6 text-center text-sm text-slate-500">Заказов под выбранный фильтр нет.</p>
+            <div v-if="pages[column].total === 0 && !busy[column] && !errors[column] && !stale" class="space-y-2 py-6 text-center text-sm text-slate-600 dark:text-slate-300">
+              <p>Заказов не найдено.<template v-if="segment !== 'all'"> {{ segment === 'b2c' ? 'Выбраны только частные клиенты.' : 'Выбраны только юридические лица.' }}</template></p>
+              <button
+                v-if="segment !== 'all'"
+                type="button"
+                class="min-h-9 rounded-lg border border-slate-300 px-3 py-1.5 font-semibold text-brand-700 hover:bg-brand-50 dark:border-slate-600 dark:text-brand-300 dark:hover:bg-slate-700"
+                @click="emit('update:segment', 'all')"
+              >Показать все типы клиентов</button>
+            </div>
             <button v-if="pages[column]?.has_more" type="button" class="w-full rounded-lg border px-3 py-2 text-sm" :disabled="busy[column]" @click="emit('more', column)">{{ busy[column] ? 'Загрузка…' : errors[column] ? 'Повторить загрузку' : 'Показать ещё' }}</button>
           </template>
         </div>
