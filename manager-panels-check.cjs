@@ -67,6 +67,28 @@ async function pressEnter(page, button) {
   await page.keyboard.press('Enter');
 }
 
+async function measurePaymentFocus(button) {
+  return button.evaluate(el => {
+    const rect=el.getBoundingClientRect();
+    const nav=Array.from(document.querySelectorAll('nav[aria-label="Быстрая навигация"]')).find(n=>n.getClientRects().length);
+    const edge=nav?nav.getBoundingClientRect().top:window.innerHeight;
+    const x=(rect.left+rect.right)/2, y=(rect.top+rect.bottom)/2;
+    const hit=document.elementFromPoint(x,y);
+    return {top:Math.round(rect.top),bottom:Math.round(rect.bottom),edge:Math.round(edge),clickable:!!hit&&el.contains(hit)};
+  });
+}
+async function paymentSurface(panel) {
+  return panel.evaluate(el=>{
+    const heading=Array.from(el.querySelectorAll('p')).find(p=>p.textContent==='Банковские поступления по УНП');
+    const card=heading.closest('.rounded-xl'), description=heading.nextElementSibling;
+    const ctx=document.createElement('canvas').getContext('2d',{willReadFrequently:true});
+    const mx=(layers)=>{for(const col of ['#fff',...layers]){ctx.fillStyle=col;ctx.fillRect(0,0,1,1)}return Array.from(ctx.getImageData(0,0,1,1).data).slice(0,3)};
+    const lum=rgb=>rgb.map(v=>v/255).map(v=>v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);
+    const base=getComputedStyle(el).backgroundColor, tint=getComputedStyle(card).backgroundColor, ink=getComputedStyle(description).color;
+    const outer=lum(mx([base])), inner=lum(mx([base,tint])), txt=lum(mx([base,tint,ink]));
+    return {outer,inner,contrast:(Math.max(inner,txt)+.05)/(Math.min(inner,txt)+.05)};
+  });
+}
 async function scenario(browser, width, height, theme) {
   const size = width + 'x' + height + '-' + theme;
   const state = fixture.reset();
@@ -200,12 +222,21 @@ async function scenario(browser, width, height, theme) {
     const confirm = payments.getByTestId('delete-payment-' + payment.id);
     await confirm.waitFor();
     assert.match(await confirm.innerText(), /удалить/i);
+    const confirmFocus=await measurePaymentFocus(row.getByRole('button',{name:'Отмена',exact:true}));
+    const surfaces=await paymentSurface(payments);
+    console.log('PANEL_GEOMETRY',size,JSON.stringify({confirmFocus,surfaces}));
+    if (process.env.PANEL_ASSERT_SURFACES==='true' && width===390) {
+      assert.ok(confirmFocus.clickable && confirmFocus.bottom<=confirmFocus.edge+1,'Confirmation must sit above the mobile navigation');
+      assert.ok(surfaces.outer<.25 && surfaces.inner<.25 && surfaces.contrast>=4.5,'Dark payment surfaces and legible text: '+JSON.stringify(surfaces));
+    }
     await noLigatures(payments); await shot('payment-confirmation');
     const cancelPayment=row.getByRole('button',{name:'Отмена',exact:true});
     if(!before) assert.ok(await cancelPayment.evaluate(el=>el===document.activeElement),'Cancel gets focus first');
     await pressEnter(page,cancelPayment);
     await confirm.waitFor({state:'hidden'}); await remove.waitFor();
     if(!before) assert.ok(await remove.evaluate(el=>el===document.activeElement),'Payment deletion trigger regains focus');
+    const returnFocus=await measurePaymentFocus(remove);console.log('PANEL_RETURN_GEOMETRY',size,JSON.stringify(returnFocus));
+    if(process.env.PANEL_ASSERT_SURFACES==='true' && width===390) assert.ok(returnFocus.clickable && returnFocus.bottom<=returnFocus.edge+1,'Cancellation returns to an unobscured payment control');
     assert.equal(await comment.count(), 1);
     assert.deepEqual(state.order.payments, [payment,bankPayment]);
     assert.equal(result.deletes, 0, 'No DELETE request should have been attempted');
