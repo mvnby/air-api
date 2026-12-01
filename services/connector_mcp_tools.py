@@ -57,6 +57,12 @@ from services.connector_mail_service import ConnectorMailService
 
 from schemas_connector_service_order_create import ConnectorServiceOrderResult, ServiceOrderCreateInput
 from schemas_connector_service_order_lines import ServiceOrderProposalEditInput, ServiceOrderProposalInput, ServiceOrderProposalResult
+from schemas_connector_order_proposals import (
+    OrderProposalsInput, OrderProposalsResult, ProposalCommandResult,
+    ProposalCreateInput, ProposalDuplicateInput, ProposalLinePatchInput,
+    ProposalLinePreview, ProposalLinePreviewInput, ProposalRenameInput, ProposalTargetWriteInput,
+)
+from services.connector_order_proposals import ORDER_PROPOSAL_TOOLS, execute_order_proposal_tool
 from schemas_connector_service_order_document import (
     ConsumerDocumentsListInput, ConsumerDocumentsListResult,
     ServiceOrderContractPrepareInput, ServiceOrderContractReadInput, ServiceOrderContractResult,
@@ -255,6 +261,32 @@ _SERVICE_ORDER_TOOLS = (
         "Read one saved service-order contract or B2C act, its saved consumer equipment terms and equipment ID, document revision, readiness, current/stale proposal data and exact Manager review link. Use the saved document revision when preparing its replacement; issued snapshots and files are immutable.",
         ServiceOrderContractReadInput, ServiceOrderContractResult, CONTRACT_SCOPE, read_only=True),
 )
+_ORDER_PROPOSAL_TOOLS = (
+    ConnectorTool("get_order_proposals",
+        "Read one accessible order's negotiation stage, proposal IDs, current selection, proposal set version and allowed actions. Add proposal_id for exact commercial lines, quantities, prices, estimate references and proposal_version. Use before changing an existing proposal of any order workflow.",
+        OrderProposalsInput, OrderProposalsResult, ORDER_SCOPE, read_only=True),
+    ConnectorTool("preview_order_proposal_lines",
+        "Preview explicit add/update/delete operations for one proposal. Pass its two current versions from get_order_proposals. Returns exact line and total differences, pricing sources and preview_fingerprint. Use agreed prices or request the verified catalog price for an individual product.",
+        ProposalLinePreviewInput, ProposalLinePreview, ORDER_SCOPE, read_only=True),
+    ConnectorTool("edit_order_proposal_lines",
+        "Apply explicit product and service line changes to one editable negotiation proposal using both current versions. To change a price or use current catalog pricing, pass the accepted diff's expected_preview_fingerprint. Customer-owned installation is a separate service line. Use stated prices and reuse the exact key and payload on retry.",
+        ProposalLinePatchInput, ConnectorWriteResult[ProposalCommandResult], ORDER_SCOPE, destructive=True),
+    ConnectorTool("create_order_proposal",
+        "Create a draft under an existing negotiation order. The first variant receives any legacy unassigned lines. Pass the current proposal set version and a new idempotency key. Retrying the same payload and key returns the saved proposal ID.",
+        ProposalCreateInput, ConnectorWriteResult[ProposalCommandResult], ORDER_SCOPE),
+    ConnectorTool("duplicate_order_proposal",
+        "Copy an active proposal's commercial lines, agreed prices and frozen estimate references into a new draft. Pass both current versions from get_order_proposals. The new draft requires its own agreement and delivery.",
+        ProposalDuplicateInput, ConnectorWriteResult[ProposalCommandResult], ORDER_SCOPE),
+    ConnectorTool("rename_order_proposal",
+        "Rename the specified active negotiation proposal. Pass the current proposal set version and reuse the same idempotency key on retry.",
+        ProposalRenameInput, ConnectorWriteResult[ProposalCommandResult], ORDER_SCOPE),
+    ConnectorTool("select_order_proposal",
+        "Set the specified active proposal as the order's current variant after the user chooses it. Pass the current proposal set version. Any document, stock, payment or execution action requires a separate command.",
+        ProposalTargetWriteInput, ConnectorWriteResult[ProposalCommandResult], ORDER_SCOPE, destructive=True),
+    ConnectorTool("archive_order_proposal",
+        "Archive a specified proposal while preserving its lines and history. If the selected proposal is archived, the next active proposal becomes selected. Show that effect to the user before requesting archive. Pass the current proposal set version.",
+        ProposalTargetWriteInput, ConnectorWriteResult[ProposalCommandResult], ORDER_SCOPE, destructive=True),
+)
 _ORDER_SITE_TOOLS = (
     ConnectorTool("list_order_sites",
         "List the saved service sites for one accessible order. Choose an exact site ID before working with site equipment. Legacy primary branch information is shown separately until that branch is linked to the order as a site.",
@@ -431,6 +463,7 @@ _TEMPLATE_AUDIT_TOOLS = (
 TEMPLATE_AUDIT_TOOLS = frozenset(tool.name for tool in _TEMPLATE_AUDIT_TOOLS)
 TOOLS = {tool.name: tool for tool in (
     *_TEMPLATE_AUDIT_TOOLS, *_TOOLS, *_MAINTENANCE_TOOLS, *_CATALOG_TOOLS, *_SERVICE_ORDER_TOOLS,
+    *_ORDER_PROPOSAL_TOOLS,
     *_ORDER_OFFER_TOOLS, *_SERVICE_OFFER_TOOLS, *_OFFER_LIFECYCLE_TOOLS, *_CUSTOMER_CHANGE_TOOLS,
     *_ORDER_SITE_TOOLS, *_ORDER_DOCUMENT_WORKFLOW_TOOLS, _ORDER_DOCUMENT_READ_TOOL,
     *_ORDER_DOCUMENT_UPLOAD_TOOLS, *_MAIL_TOOLS, *_SALES_TOOLS, *_AMENDMENT_TOOLS,
@@ -470,6 +503,9 @@ async def execute_tool(
     if name == "list_order_documents":
         result = await list_order_documents(session, actor, inputs)
         return result.model_dump(mode="json")
+    if name in ORDER_PROPOSAL_TOOLS:
+        result = await execute_order_proposal_tool(session, actor, name, inputs)
+        return tool.output_model.model_validate(result).model_dump(mode="json")
     if name in ORDER_OFFER_TOOLS:
         result = await execute_service_offer_tool(session, actor, name, inputs)
         if isinstance(result, CallToolResult):

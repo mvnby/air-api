@@ -18,6 +18,21 @@ def _columns(row):
     return {column.key: getattr(row, column.key) for column in inspect(type(row)).columns}
 
 
+def proposals_version(order: Order) -> str:
+    """Fingerprint exact variant membership, selection and order stage under the parent lock."""
+    state = [
+        order.id,
+        order.workflow_revision,
+        order.status,
+        order.workflow_type,
+        [
+            (item.id, item.name, item.status, item.is_selected, item.is_archived, item.sort_order)
+            for item in sorted(order.proposals, key=lambda proposal: proposal.id)
+        ],
+    ]
+    return hashlib.sha256(json.dumps(state, default=str, ensure_ascii=False).encode()).hexdigest()
+
+
 async def proposal_version(session, order_id: int, proposal_id: int) -> str:
     order_query = select(Order).where(Order.id == order_id).execution_options(populate_existing=True)
     proposal_query = (

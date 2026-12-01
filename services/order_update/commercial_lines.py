@@ -1,6 +1,7 @@
 """Commercial line reconciliation for Manager order updates."""
 
 from collections import Counter
+from dataclasses import dataclass
 
 from sqlalchemy import delete
 from sqlmodel import select
@@ -21,8 +22,17 @@ from services.service_estimate_money import exact_money, writable_service_money
 from services.order_update.context import OrderUpdateContext
 
 
+@dataclass(frozen=True)
+class CommercialLinePatch:
+    """Keep rows omitted from a targeted commercial update."""
+
+    remove_product_ids: frozenset[int]
+    remove_service_ids: frozenset[int]
+
+
 async def apply_commercial_lines(
     context: OrderUpdateContext, *, reconcile_unchanged_payments: bool = True,
+    patch: CommercialLinePatch | None = None,
 ) -> None:
     if "products" not in context.fields_set and "services" not in context.fields_set:
         if context.currency_fields_changed:
@@ -45,11 +55,11 @@ async def apply_commercial_lines(
             "installers",
         ],
     )
-    selected_proposal = await OrderService.ensure_default_proposal(
-        context.session,
-        context.order,
-    )
-    target_proposal_id = _resolve_target_proposal_id(context, selected_proposal.id)
+    if patch is None:
+        selected = await OrderService.ensure_default_proposal(context.session, context.order)
+        target_proposal_id = _resolve_target_proposal_id(context, selected.id)
+    else:
+        target_proposal_id = context.payload.line_proposal_id
     target_proposal = next(
         (
             proposal
@@ -85,20 +95,37 @@ async def apply_commercial_lines(
             submitted_components = Counter()
             for line in context.payload.products:
                 submitted_components[int(line.product_id or 0)] += int(line.quantity)
+            if patch is not None:
+                amended_ids = {line.link_id for line in context.payload.products}
+                for link in context.order.product_links:
+                    if (
+                        link.proposal_id == target_proposal_id
+                        and link.id not in amended_ids
+                        and link.id not in patch.remove_product_ids
+                    ):
+                        submitted_components[int(link.product_id or 0)] += link.quantity
             if submitted_components != saved_components:
                 raise ValueError("Состав мультисплита сохранён как единое решение. Создайте новый вариант конфигурации.")
-        await _replace_product_lines(context, target_proposal_id)
+        await _replace_product_lines(
+            context, target_proposal_id,
+            remove_link_ids=patch.remove_product_ids if patch else None,
+        )
     if replaces_services:
-        await _replace_service_lines(context, target_proposal_id)
+        await _replace_service_lines(
+            context, target_proposal_id,
+            remove_link_ids=patch.remove_service_ids if patch else None,
+        )
 
     await context.session.flush()
     await InstallationEstimateConfirmationService.validate_attached_claims(
         context.session, context.order_id, target_proposal_id,
     )
-    await OrderService._refresh_order_financials(
-        context.session,
-        context.order,
-    )
+    if patch is None:
+        await OrderService._refresh_order_financials(context.session, context.order)
+    else:
+        await OrderService._refresh_order_financials(
+            context.session, context.order, reconcile_payment_state=False,
+        )
 
 
 def _resolve_target_proposal_id(
@@ -127,6 +154,8 @@ def _resolve_target_proposal_id(
 async def _replace_product_lines(
     context: OrderUpdateContext,
     proposal_id: int,
+    *,
+    remove_link_ids: frozenset[int] | None = None,
 ) -> None:
     product_lines = list(context.payload.products)
     for line in product_lines:
@@ -156,14 +185,6 @@ async def _replace_product_lines(
     )
     values = []
     for line in product_lines:
-        logistics_components = OrderService._serialize_order_logistics_components(
-            line.logistics_components
-        )
-        await OrderService._backfill_product_logistics_template(
-            context.session,
-            line.product_id,
-            logistics_components,
-        )
         value = {
             "link_id": line.link_id,
             "product_id": line.product_id,
@@ -175,8 +196,15 @@ async def _replace_product_lines(
                 if line.cost is not None
                 else cost_defaults.get(int(line.product_id or 0), 0)
             ),
-            "logistics_components": logistics_components,
         }
+        if remove_link_ids is None:
+            logistics_components = OrderService._serialize_order_logistics_components(
+                line.logistics_components
+            )
+            await OrderService._backfill_product_logistics_template(
+                context.session, line.product_id, logistics_components,
+            )
+            value["logistics_components"] = logistics_components
         fields_set = getattr(line, "model_fields_set", None)
         if fields_set is None:
             fields_set = getattr(line, "__fields_set__", set())
@@ -188,12 +216,15 @@ async def _replace_product_lines(
         order_id=context.order_id,
         proposal_id=proposal_id,
         lines=values,
+        remove_link_ids=remove_link_ids,
     )
 
 
 async def _replace_service_lines(
     context: OrderUpdateContext,
     proposal_id: int,
+    *,
+    remove_link_ids: frozenset[int] | None = None,
 ) -> None:
     service_lines = list(context.payload.services)
     for line in service_lines:
@@ -203,7 +234,7 @@ async def _replace_service_lines(
             raise ValueError("Service price cannot be negative")
         if line.cost is not None and line.cost < 0:
             raise ValueError("Service cost cannot be negative")
-        if not line.title:
+        if not line.title and (remove_link_ids is None or line.link_id is None):
             raise ValueError("Service title is required")
         writable_service_money(line.price)
         if line.cost is not None:
@@ -240,6 +271,12 @@ async def _replace_service_lines(
     if len(incoming_ids) != len(set(incoming_ids)) or any(link_id not in by_id for link_id in incoming_ids):
         raise ValueError("Service line does not belong to the target proposal")
     incoming_by_id = {int(line.link_id): line for line in service_lines if line.link_id is not None}
+    if remove_link_ids is None:
+        removed = set(by_id) - set(incoming_by_id)
+    else:
+        removed = set(remove_link_ids)
+        if not removed <= set(by_id) or removed & set(incoming_by_id):
+            raise ValueError("Invalid service lines to remove from the selected proposal")
     attached = [link for link in existing if link.installation_estimate_revision_id is not None]
     presentations = await frozen_installation_presentations(context.session, attached)
     detached_revisions = set()
@@ -247,6 +284,8 @@ async def _replace_service_lines(
         if link.installation_estimate_revision_id is None:
             continue
         incoming = incoming_by_id.get(int(link.id))
+        if incoming is None and link.id not in removed:
+            continue
         description_changed = incoming is not None and "description" in incoming.model_fields_set and \
             incoming.description != service_line_description(link, presentations.get(link.id))
         if incoming is None or incoming.service_id != link.service_id or incoming.title != link.title \
@@ -262,7 +301,6 @@ async def _replace_service_lines(
         link.installation_line_index = None
         link.installation_projection_mode = None
         context.session.add(link)
-    removed = [int(link.id) for link in existing if link.id not in incoming_by_id]
     if removed:
         await context.session.execute(delete(OrderServiceLink).where(OrderServiceLink.id.in_(removed)))
     for line in service_lines:

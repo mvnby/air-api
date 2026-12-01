@@ -35,6 +35,7 @@ def sync_selected_proposal_status(
     proposal: OrderProposal,
     *,
     now: Optional[datetime] = None,
+    record_send_timestamp: bool = True,
 ) -> None:
     """Keep the order summary in sync without conflating both entities."""
     if not proposal.is_selected:
@@ -45,7 +46,8 @@ def sync_selected_proposal_status(
     order.proposal_status = status
 
     if status == PROPOSAL_STATUS_SENT:
-        order.proposal_sent_at = changed_at
+        if record_send_timestamp:
+            order.proposal_sent_at = changed_at
         order.negotiation_status = "proposal_sent"
         order.negotiation_status_changed_at = changed_at
     elif status == PROPOSAL_STATUS_APPROVED:
