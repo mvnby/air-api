@@ -447,7 +447,7 @@ onMounted(async () => {
       <OrderQueueBoard ref="board" v-if="!loadError"
         :key="`${queue}:${segment}:${groupByCustomer}:${normalizedSearch}:${workFilter}`"
         :pages="queuePages" :phases="queuePhases" :columns="queueColumns" :busy="queueBusy" :errors="queueErrors"
-        :segment="segment" :moving-order-ids="movingOrderIds" :disabled="!actionable()" :stale="queueData.stale.value" :compact="queue === 'history' && !normalizedSearch && workFilter !== 'followup'"
+        v-model:segment="segment" :moving-order-ids="movingOrderIds" :disabled="!actionable()" :stale="queueData.stale.value" :compact="queue === 'history' && !normalizedSearch && workFilter !== 'followup'"
         :show-queue="Boolean(normalizedSearch) || workFilter === 'followup'"
         :list-mode="view === 'list'" :sort="sort" :selected-order-ids="selectedOrderIds" :customer-aliases="customerAliases"
         @update:sort="sort = $event" @toggle-select="toggleOrderSelection" @toggle-select-many="toggleManySelection" @rename-customer="renameCustomerGroup"

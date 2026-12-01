@@ -23,6 +23,7 @@ const props = defineProps<{
   segment: Segment; movingOrderIds: number[]; compact: boolean; showQueue: boolean;
 }>();
 const emit = defineEmits<{
+  'update:segment': [segment: Segment];
   'update:sort': [sort: string]; toggleSelect: [payload: { orderId: number; selected: boolean }];
   toggleSelectMany: [payload: { orderIds: number[]; selected: boolean }];
   renameCustomer: [payload: { customerId: number; alias: string | null }];
@@ -169,7 +170,15 @@ defineExpose({
                 <p v-if="order.is_on_hold && order.status !== 'closed'" class="mt-1 text-xs text-amber-800 dark:text-amber-300">Ожидание: {{ waitingDescription(order) }}<template v-if="order.installation_date"> · Выезд {{ formatDate(order.installation_date) }}</template></p>
               </template>
             </div>
-            <p v-if="!pages[column].total" class="py-6 text-center text-sm text-slate-500">Заказов под выбранный фильтр нет.</p>
+            <div v-if="pages[column].total === 0 && !busy[column] && !errors[column] && !stale" class="space-y-2 py-6 text-center text-sm text-slate-600 dark:text-slate-300">
+              <p>Заказов не найдено.<template v-if="segment !== 'all'"> {{ segment === 'b2c' ? 'Выбраны только частные клиенты.' : 'Выбраны только юридические лица.' }}</template></p>
+              <button
+                v-if="segment !== 'all'"
+                type="button"
+                class="min-h-9 rounded-lg border border-slate-300 px-3 py-1.5 font-semibold text-brand-700 hover:bg-brand-50 dark:border-slate-600 dark:text-brand-300 dark:hover:bg-slate-700"
+                @click="emit('update:segment', 'all')"
+              >Показать все типы клиентов</button>
+            </div>
             <button v-if="pages[column]?.has_more" type="button" class="w-full rounded-lg border px-3 py-2 text-sm" :disabled="busy[column]" @click="emit('more', column)">{{ busy[column] ? 'Загрузка…' : errors[column] ? 'Повторить загрузку' : 'Показать ещё' }}</button>
           </template>
         </div>

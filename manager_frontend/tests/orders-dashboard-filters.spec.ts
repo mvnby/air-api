@@ -92,6 +92,65 @@ it('restores every board filter from the return URL and keeps its history positi
 });
 
 
+describe('empty order columns by client type', () => {
+  const action = 'Показать все типы клиентов';
+
+  it('reveals the company negotiation from the initial private-client view', async () => {
+    window.history.replaceState({}, '', '/manager/orders/kanban');
+    const company = order(41);
+    const individual = order(42, { status: 'execution', customer: { id: 2, type: 'individual', name: 'Частный клиент' } });
+    vi.spyOn(orderBoardApi, 'page').mockImplementation(async q => {
+      if (q.column === 'execution') return response([individual]);
+      return response(q.segment === 'b2c' ? [] : [company]);
+    });
+    wrapper = mountDashboard(); await flushPromises();
+    const negotiation = () => wrapper!.get('#order-column-panel-negotiation');
+    expect(negotiation().text()).toContain('Выбраны только частные клиенты.');
+    expect(negotiation().text()).not.toContain('Заказ 41');
+    expect(wrapper.get('#order-column-panel-execution').text()).toContain('Заказ 42');
+    const showAll = negotiation().get('button');
+    expect(showAll.text()).toBe(action);
+    await showAll.trigger('click'); await flushPromises();
+    expect(negotiation().find('a[href^="/manager/orders/41?"]').exists()).toBe(true);
+    expect(negotiation().text()).not.toContain(action);
+    expect(new URLSearchParams(location.search).get('segment')).toBe('all');
+    expect(localStorage.getItem('manager_orders_segment')).toBe('all');
+  });
+
+  it('uses the linked client type and changes only that type when widening a search', async () => {
+    localStorage.setItem('manager_orders_segment', 'b2c');
+    window.history.replaceState({}, '', '/manager/orders/kanban?segment=b2b&search=офис&status=negotiation&workFilter=unpaid&sort=created_at_asc');
+    const get = vi.spyOn(orderBoardApi, 'page').mockResolvedValue(response());
+    wrapper = mountDashboard(); await flushPromises();
+    const board = wrapper.getComponent(OrderQueueBoard);
+    expect(board.text()).toContain('Выбраны только юридические лица.');
+    const before = get.mock.calls[0]![0];
+    expect(before).toMatchObject({ segment: 'b2b', search: 'офис', status: 'negotiation', work_filter: 'unpaid', sort: 'created_at_asc' });
+    await board.get('.queue-scroll button').trigger('click'); await flushPromises();
+    expect(get).toHaveBeenLastCalledWith({ ...before, segment: 'all' });
+    const empty = wrapper.getComponent(OrderQueueBoard);
+    expect(empty.text()).toContain('Заказов не найдено.');
+    expect(empty.text()).not.toContain('Выбраны только');
+    expect(empty.text()).not.toContain(action);
+  });
+
+  it('shows a neutral empty state for all clients and suppresses it for failed or stale reads', async () => {
+    wrapper = mount(OrderQueueBoard, { props: {
+      phases: {}, columns: ['negotiation'], pages: { negotiation: response() }, segment: 'all',
+      busy: {}, errors: {}, movingOrderIds: [], compact: false, showQueue: false,
+    } });
+    expect(wrapper.text()).toContain('Заказов не найдено.');
+    expect(wrapper.text()).not.toContain(action);
+    await wrapper.setProps({ segment: 'b2c', errors: { negotiation: 'Ошибка сети' } });
+    expect(wrapper.get('[role="alert"]').text()).toContain('Ошибка сети');
+    expect(wrapper.text()).not.toContain('Заказов не найдено.');
+    expect(wrapper.text()).not.toContain(action);
+    await wrapper.setProps({ errors: {}, stale: true });
+    expect(wrapper.text()).not.toContain('Заказов не найдено.');
+    expect(wrapper.text()).not.toContain(action);
+  });
+});
+
 describe('server queues with the real board', () => {
   it('starts with two bounded active column pages, never fetching history or all pages', async () => {
     const oldList = vi.spyOn(api, 'getManagerOrders');
