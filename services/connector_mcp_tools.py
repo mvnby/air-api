@@ -1,6 +1,6 @@
 """Explicit MCP tool catalogue and calls to shared application services."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from schemas_connector_contract_amendment import (
     ContractBasisInput, AmendmentBasisList, ContractAmendmentPrepareInput, ContractAmendmentReadInput, ContractAmendmentResult,
 )
@@ -64,7 +64,7 @@ from schemas_connector_service_order_document import (
 from services.connector_service_order_document import list_order_consumer_documents
 from services.connector_service_order_commands import execute_service_order_tool
 from schemas_connector_service_order_offer import (
-    ServiceOfferFileInput, ServiceOfferFileResult, ServiceOfferPrepareInput, ServiceOfferReadInput,
+    OrderOfferPrepareInput, ServiceOfferFileInput, ServiceOfferFileResult, ServiceOfferPrepareInput, ServiceOfferReadInput,
     ServiceOfferRefreshInput, ServiceOfferRefreshPreview, ServiceOfferRefreshPreviewInput,
     ServiceOfferResult, ServiceOfferUpdateInput,
 )
@@ -306,25 +306,33 @@ _ORDER_DOCUMENT_READ_TOOL = ConnectorTool(
     "Read documents of one accessible order, optionally filtered by document type, site and equipment. Use document_type=offer for commercial offers; follow replaces_document_id to recover revisions. Returns stable IDs, native/external statuses, versions and Manager links.",
     OrderDocumentsListInput, OrderDocumentsListResult,
 )
-_SERVICE_OFFER_TOOLS = (
-    ConnectorTool("prepare_service_order_offer",
-        "Prepare a native B2B commercial offer draft from one saved repair, service or maintenance proposal. Get its current version first. Pass complete wording in offer_terms with mode default, custom or hidden, plus the known requirements source and equipment in offer_details. For a correction pass the issued source document ID and its revision; unchanged facts and conditions are inherited. Retry the exact key and payload after timeout. Issuing and sending are separate Manager actions.",
-        ServiceOfferPrepareInput, ConnectorWriteResult[ServiceOfferResult], CONTRACT_SCOPE),
-    ConnectorTool("get_service_order_offer",
-        "Read the saved commercial offer's lines, total, equipment, conditions, template version, status, readiness and document revision. Find IDs via list_order_documents with document_type=offer. Use the returned version for preview/download or edits.",
+_ORDER_OFFER_TOOLS = (
+    ConnectorTool("prepare_order_offer",
+        "Prepare a native commercial offer draft for one exact saved proposal of a B2B or B2C order, including an unselected alternative with goods, services or both. Pass the current proposal version. Optional offer_terms and offer_details require a template with editable offer blocks. To prepare a correction pass the issued source ID and its revision. Its saved facts and terms are inherited until an explicit reviewed refresh. Reuse the same key and payload after timeout. Preparation does not select, issue or send.",
+        OrderOfferPrepareInput, ConnectorWriteResult[ServiceOfferResult], CONTRACT_SCOPE),
+    ConnectorTool("get_order_offer",
+        "Read the saved commercial offer's lines, total, equipment, conditions, template version, status, document revision and whether its source data is current. Find IDs via list_order_documents with document_type=offer. Read source_issue_block before issuing a draft. Use the returned revision for edits or files.",
         ServiceOfferReadInput, ServiceOfferResult, CONTRACT_SCOPE, read_only=True),
-    ConnectorTool("get_service_order_offer_file",
-        "Get a private DOCX or PDF embedded MCP resource for one exact commercial offer revision. The result says whether the file is a draft preview or a saved issued artifact. Check the specified revision with get_service_order_offer.",
+    ConnectorTool("get_order_offer_file",
+        "Get a private DOCX or PDF embedded MCP resource for one exact commercial offer revision. The result identifies a draft preview or a saved issued artifact. Get the exact revision with get_order_offer.",
         ServiceOfferFileInput, ServiceOfferFileResult, CONTRACT_SCOPE, read_only=True),
-    ConnectorTool("update_service_order_offer",
-        "Update only the supplied blocks of an unnumbered offer draft. Omitted blocks are preserved; use default to reset or hidden to omit, and custom with nonblank complete wording. Pass expected_document_revision and retry the same idempotency key. An editable copy requires explicit reset.",
+    ConnectorTool("update_order_offer",
+        "Update terms for an unnumbered offer draft on a template with editable offer blocks. Supply the complete wording for a custom block, default to restore or hidden to omit. Unspecified blocks are preserved. Pass the current document revision and reuse the exact key and payload after a timeout. An editable copy requires explicit reset.",
         ServiceOfferUpdateInput, ConnectorWriteResult[ServiceOfferResult], CONTRACT_SCOPE),
-    ConnectorTool("preview_service_order_offer_refresh",
-        "Preview saved versus current proposal lines, customer and equipment facts for an unnumbered offer draft. Show the changes and reuse the returned versions for an explicit refresh. Saved wording will be retained.",
+    ConnectorTool("preview_order_offer_refresh",
+        "Compare frozen and current proposal lines, totals, customer and equipment facts for an unnumbered offer draft. Show the changes for confirmation before refresh. Saved wording is retained. If the source data has unknown freshness, this preview and an explicit refresh can verify it.",
         ServiceOfferRefreshPreviewInput, ServiceOfferRefreshPreview, CONTRACT_SCOPE, read_only=True),
-    ConnectorTool("refresh_service_order_offer",
-        "Explicitly refresh the reviewed CRM facts of an unnumbered offer draft. Pass the exact document, proposal and refresh versions from preview_service_order_offer_refresh, and the same offer_details if supplied there. Retains all saved condition blocks and the template version. Reuse the key after a timeout.",
+    ConnectorTool("refresh_order_offer",
+        "Apply the reviewed CRM facts to an unnumbered offer draft, retaining the pinned template and manual terms. Pass the exact document, proposal and refresh versions from preview_order_offer_refresh plus the same options. Reuse the unchanged key and payload after timeout.",
         ServiceOfferRefreshInput, ConnectorWriteResult[ServiceOfferResult], CONTRACT_SCOPE),
+)
+_SERVICE_OFFER_TOOLS = tuple(
+    replace(
+        tool, name=tool.name.replace("_order_", "_service_order_", 1),
+        description=f"Compatibility tool for {tool.name}. {tool.description}",
+        input_model=ServiceOfferPrepareInput if tool.name == "prepare_order_offer" else tool.input_model,
+    )
+    for tool in _ORDER_OFFER_TOOLS
 )
 _CUSTOMER_CHANGE_TOOLS = (
     ConnectorTool("change_order_customer",
@@ -421,8 +429,13 @@ _TEMPLATE_AUDIT_TOOLS = (
     ConnectorTool("prepare_template_revision", "Only on explicit user instruction prepare point edits as a new INACTIVE immutable version linked to saved findings. Supply report revision, source/context/legal evidence hashes, exact full block expected_text and reason. Preserve variable/condition/table tokens and untouched formatting/anchors; incomplete coverage refuses changes. No global phrase replacement. Return saved diff and preview link in Manager; only a separate explicit user action there activates. Existing drafts and issued files stay unchanged. Retry identical key/payload after timeout.", TemplateAuditProposalInput, ConnectorWriteResult[TemplateAuditReportResult], TEMPLATE_PROPOSAL_SCOPE, additional_scopes=(TEMPLATE_READ_SCOPE,)),
 )
 TEMPLATE_AUDIT_TOOLS = frozenset(tool.name for tool in _TEMPLATE_AUDIT_TOOLS)
-TOOLS = {tool.name: tool for tool in (*_TEMPLATE_AUDIT_TOOLS, *_TOOLS, *_MAINTENANCE_TOOLS, *_CATALOG_TOOLS, *_SERVICE_ORDER_TOOLS, *_SERVICE_OFFER_TOOLS, *_OFFER_LIFECYCLE_TOOLS, *_CUSTOMER_CHANGE_TOOLS, *_ORDER_SITE_TOOLS, *_ORDER_DOCUMENT_WORKFLOW_TOOLS, _ORDER_DOCUMENT_READ_TOOL, *_ORDER_DOCUMENT_UPLOAD_TOOLS, *_MAIL_TOOLS, *_SALES_TOOLS, *_AMENDMENT_TOOLS)}
-SERVICE_OFFER_TOOLS = frozenset(tool.name for tool in _SERVICE_OFFER_TOOLS)
+TOOLS = {tool.name: tool for tool in (
+    *_TEMPLATE_AUDIT_TOOLS, *_TOOLS, *_MAINTENANCE_TOOLS, *_CATALOG_TOOLS, *_SERVICE_ORDER_TOOLS,
+    *_ORDER_OFFER_TOOLS, *_SERVICE_OFFER_TOOLS, *_OFFER_LIFECYCLE_TOOLS, *_CUSTOMER_CHANGE_TOOLS,
+    *_ORDER_SITE_TOOLS, *_ORDER_DOCUMENT_WORKFLOW_TOOLS, _ORDER_DOCUMENT_READ_TOOL,
+    *_ORDER_DOCUMENT_UPLOAD_TOOLS, *_MAIL_TOOLS, *_SALES_TOOLS, *_AMENDMENT_TOOLS,
+)}
+ORDER_OFFER_TOOLS = frozenset(tool.name for tool in (*_ORDER_OFFER_TOOLS, *_SERVICE_OFFER_TOOLS))
 CUSTOMER_CHANGE_TOOLS = frozenset(tool.name for tool in _CUSTOMER_CHANGE_TOOLS)
 SALES_TOOLS = frozenset(tool.name for tool in _SALES_TOOLS)
 MAINTENANCE_TOOLS = frozenset(tool.name for tool in _MAINTENANCE_TOOLS)
@@ -457,7 +470,7 @@ async def execute_tool(
     if name == "list_order_documents":
         result = await list_order_documents(session, actor, inputs)
         return result.model_dump(mode="json")
-    if name in SERVICE_OFFER_TOOLS:
+    if name in ORDER_OFFER_TOOLS:
         result = await execute_service_offer_tool(session, actor, name, inputs)
         if isinstance(result, CallToolResult):
             return result

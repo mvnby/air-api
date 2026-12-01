@@ -68,7 +68,9 @@ from .order_technical_act_snapshot import OrderTechnicalActScope, extend_technic
 from .order_completion_coverage import COVERAGE_KEY, CompletionActScope, require_scope_in_template, selected_coverage
 from modules.documents.domain.contract_amendment import ContractAmendmentTerms
 from modules.documents.domain.offer_terms import OfferDetails, OfferTermsPatch
-from .offer_snapshot import freeze_offer_details, require_offer_blocks, save_offer_terms, supports_offer_blocks
+from .offer_snapshot import (
+    freeze_offer_details, offer_customer_version, require_offer_blocks, save_offer_terms, supports_offer_blocks,
+)
 
 
 class DocumentContextError(ValueError):
@@ -573,14 +575,15 @@ class DocumentContextBuilder:
         if document_type == "offer":
             if selection.offer_terms is not None or selection.offer_details is not None:
                 require_offer_blocks(template_version)
+            if proposal_id is not None:
+                from services.order_proposal_version import proposal_version
+                snapshot["meta"]["offer_proposal_version"] = await proposal_version(session, order.id, proposal_id)
+                snapshot["meta"]["offer_customer_version"] = offer_customer_version(customer)
             if supports_offer_blocks(template_version):
                 if selection.offer_details is not None:
                     snapshot["meta"]["offer_details"] = await freeze_offer_details(
                         session, tenant_scope=tenant_scope, order=order, details=selection.offer_details,
                     )
-                if proposal_id is not None:
-                    from services.order_proposal_version import proposal_version
-                    snapshot["meta"]["offer_proposal_version"] = await proposal_version(session, order.id, proposal_id)
                 save_offer_terms(snapshot, patch=selection.offer_terms,
                     scenario_defaults=resolved_business_terms is None)
 

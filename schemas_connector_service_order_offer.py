@@ -1,4 +1,4 @@
-"""Kitlane contract for a native commercial offer on a saved service proposal."""
+"""Kitlane contracts for native commercial offers on saved order proposals."""
 
 from datetime import date
 from typing import Literal
@@ -36,6 +36,13 @@ class ServiceOfferPrepareInput(WriteInput):
         if self.replaces_document_id is not None and self.offer_details is not None:
             raise ValueError("A correction inherits offer_details; preview an explicit refresh to update them")
         return self
+
+
+class OrderOfferPrepareInput(ServiceOfferPrepareInput):
+    offer_terms: OfferTermsPatch | None = Field(
+        default=None,
+        description="Supply blocks only with a template that supports editable offer terms. Omit to use the template defaults.",
+    )
 
 
 class ServiceOfferUpdateInput(ServiceOfferReadInput, WriteInput):
@@ -100,6 +107,7 @@ class ServiceOfferResult(BaseModel):
     current_proposal_version: str | None
     document_revision: str
     stale: bool | None
+    source_issue_block: str | None = None
     readiness: DocumentCustomerReadiness
     total_byn: str
     vat_label: str
