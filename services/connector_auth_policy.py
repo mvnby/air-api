@@ -12,13 +12,14 @@ from urllib.parse import urlsplit
 from core.config import settings
 
 CLIENT_ID = "kitlane-chatgpt"
+OFFER_LIFECYCLE_SCOPE = "kitlane:offers:lifecycle:write"
 SCOPES = frozenset({
     "kitlane:read", "kitlane:incoming:write", "kitlane:tasks:write",
     "kitlane:maintenance:write", "kitlane:catalog:write",
     "kitlane:orders:write", "kitlane:contracts:drafts:write", "kitlane:documents:uploads:write",
     "kitlane:customers:write", "kitlane:tenders:analyze",
     "kitlane:templates:read", "kitlane:templates:proposals:write",
-    "kitlane:mail:read", "kitlane:mail:drafts:write", "kitlane:mail:send",
+    "kitlane:mail:read", "kitlane:mail:drafts:write", "kitlane:mail:send", OFFER_LIFECYCLE_SCOPE,
 })
 ROLE_RANK = {"manager": 1, "admin": 2, "owner": 3}
 VERIFIER = re.compile(r"^[A-Za-z0-9._~-]{43,128}$")
