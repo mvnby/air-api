@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ManagerOrderListItemResponse } from '../src/client';
 import type { OrderRenderItem } from '../src/components/orders/order-utils';
@@ -57,8 +57,8 @@ describe('orders list table', () => {
     const wrapper = mount(OrderListRow, { props: { order: order({ title: null }), segment: 'b2b' } });
 
     expect(wrapper.text().match(/ООО Северный ветер/g)).toHaveLength(1);
-    expect(wrapper.findAll('p.line-clamp-2')).toHaveLength(1);
-    expect(wrapper.get('p.line-clamp-2').attributes('title')).toContain('ООО Северный ветер');
+    expect(wrapper.findAll('a.line-clamp-2')).toHaveLength(1);
+    expect(wrapper.get('a.line-clamp-2').attributes('title')).toContain('ООО Северный ветер');
   });
 
   it('expands a customer group, selects all its orders, and forwards row actions', async () => {
@@ -211,7 +211,8 @@ describe('native order opening links', () => {
         expect(url.searchParams.get('company')).toBe('42');
         expect(url.searchParams.get('site')).toBe('minsk');
       }
-      const link = links[0]!;
+      const link = links.find(anchor => anchor.text() === order().title)!;
+      expect(link).toBeDefined();
       const ordinary = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
       link.element.dispatchEvent(ordinary);
       expect(ordinary.defaultPrevented).toBe(true);
@@ -236,4 +237,117 @@ describe('native order opening links', () => {
       wrapper.unmount();
     });
   }
+});
+
+describe('order card controls', () => {
+  for (const [name, component] of [['B2B', OrderCardB2B], ['B2C', OrderCardB2C]] as const) {
+    it(`separates rename, expand, drag and navigation for ${name}`, async () => {
+      const wrapper = mount(component, { attachTo: document.body, props: { order: order(), expanded: false } });
+      const edit = () => wrapper.get('button[aria-label="Переименовать заказ №501"]');
+      const expand = wrapper.get('button[aria-label="Раскрыть заказ"]');
+      expect(expand.attributes('aria-expanded')).toBe('false');
+      await expand.trigger('click');
+      expect(wrapper.emitted('toggleExpanded')).toEqual([[501]]);
+      await wrapper.setProps({ expanded: true });
+      expect(expand.attributes('aria-expanded')).toBe('true');
+      await edit().trigger('pointerdown');
+      await wrapper.get('article').trigger('dragstart');
+      expect(wrapper.emitted('dragStart')).toBeUndefined();
+      await edit().trigger('click');
+      expect(wrapper.get('input').element).toBe(document.activeElement);
+      await wrapper.get('input').setValue('Черновик');
+      await wrapper.get('input').trigger('keydown.esc');
+      expect(wrapper.emitted('renameOrder')).toBeUndefined();
+      expect(edit().element).toBe(document.activeElement);
+      await edit().trigger('click');
+      await wrapper.get('input').setValue('  Объект Б  ');
+      await wrapper.get('form').trigger('submit');
+      expect(wrapper.emitted('renameOrder')).toEqual([[{ orderId: 501, title: 'Объект Б' }]]);
+      expect(wrapper.emitted('open')).toBeUndefined();
+      expect(wrapper.emitted('toggleExpanded')).toHaveLength(1);
+      await wrapper.setProps({ draggableDisabled: true });
+      expect(wrapper.find('[aria-label="Переименовать заказ №501"]').exists()).toBe(false);
+      expect(wrapper.findAll('a').some(link => link.text() === order().title)).toBe(true);
+      wrapper.unmount();
+    });
+  }
+
+  it('saves once when focus leaves the editor and keeps focus on its destination', async () => {
+    const wrapper = mount(OrderCardB2B, { attachTo: document.body, props: { order: order(), expanded: false } });
+    const edit = () => wrapper.get('button[aria-label="Переименовать заказ №501"]');
+    const save = () => wrapper.get<HTMLButtonElement>('[aria-label="Сохранить название"]');
+    const cancel = () => wrapper.get<HTMLButtonElement>('[aria-label="Отменить переименование"]');
+    const destination = wrapper.get<HTMLButtonElement>('button[aria-label="Раскрыть заказ"]');
+    await edit().trigger('click');
+    await wrapper.get('input').setValue('Отменённое название');
+    save().element.focus();
+    cancel().element.focus();
+    await flushPromises();
+    expect(wrapper.find('form').exists()).toBe(true);
+    await cancel().trigger('click');
+    expect(wrapper.emitted('renameOrder')).toBeUndefined();
+    await edit().trigger('click');
+    await wrapper.get('input').setValue('Сохранённое название');
+    save().element.focus();
+    destination.element.focus();
+    await flushPromises();
+    expect(wrapper.find('form').exists()).toBe(false);
+    expect(document.activeElement).toBe(destination.element);
+    expect(wrapper.emitted('renameOrder')).toEqual([[{ orderId: 501, title: 'Сохранённое название' }]]);
+    wrapper.unmount();
+  });
+
+  it('resolves a missing focus destination before saving an edited title', async () => {
+    const wrapper = mount(OrderCardB2C, { attachTo: document.body, props: { order: order(), expanded: false } });
+    await wrapper.get('[aria-label="Переименовать заказ №501"]').trigger('click');
+    const input = wrapper.get('input');
+    await input.setValue('Другое название');
+    await input.trigger('focusout', { relatedTarget: null });
+    expect(wrapper.find('form').exists()).toBe(true);
+    expect(wrapper.emitted('renameOrder')).toBeUndefined();
+    input.element.blur();
+    await flushPromises();
+    expect(wrapper.find('form').exists()).toBe(false);
+    expect(document.activeElement).toBe(document.body);
+    expect(wrapper.emitted('renameOrder')).toEqual([[{ orderId: 501, title: 'Другое название' }]]);
+    wrapper.unmount();
+  });
+
+  it.each([
+    { status: 'negotiation', negotiation_status: undefined, label: 'Ждет предложение', command: 'awaiting_offer' },
+    { status: 'execution', execution_status: 'retired_stage', label: 'Назначить работы', command: 'execution:needs_schedule' },
+  ])('matches the $status badge while allowing a legacy stage to be corrected', async ({ label, command, ...fields }) => {
+    const wrapper = mount(OrderCardB2B, { props: { order: order(fields), expanded: false } });
+    expect(wrapper.get('header').text()).toContain(label);
+    await wrapper.get('[aria-label="Действия с заказом"]').trigger('click');
+    const current = wrapper.get('button[aria-current="step"]');
+    expect(current.text()).toBe(label);
+    expect(current.attributes('disabled')).toBeUndefined();
+    await current.trigger('click');
+    expect(wrapper.emitted('quickStatus')).toEqual([[{ orderId: 501, status: command }]]);
+    wrapper.unmount();
+  });
+
+  it('exposes the current stage, restores focus on Escape and dismisses on outside controls', async () => {
+    const wrapper = mount(OrderCardB2B, { attachTo: document.body, props: { order: order(), expanded: false } });
+    const trigger = wrapper.get('[aria-label="Действия с заказом"]');
+    expect(trigger.attributes('aria-expanded')).toBe('false');
+    await trigger.trigger('click');
+    expect(trigger.attributes('aria-expanded')).toBe('true');
+    const active = wrapper.get('button[aria-current="step"]');
+    expect(active.text()).toBe('Ожидаем договор');
+    expect(active.attributes('disabled')).toBeDefined();
+    const move = wrapper.get('[role="group"] button');
+    (move.element as HTMLButtonElement).focus();
+    await move.trigger('keydown.esc');
+    expect(trigger.attributes('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(trigger.element);
+    await trigger.trigger('click');
+    await wrapper.get('button[aria-label="Раскрыть заказ"]').trigger('click');
+    await flushPromises();
+    expect(trigger.attributes('aria-expanded')).toBe('false');
+    expect(wrapper.emitted('quickStatus')).toBeUndefined();
+    expect(wrapper.emitted('open')).toBeUndefined();
+    wrapper.unmount();
+  });
 });

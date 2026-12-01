@@ -21,7 +21,7 @@ type NavigationIdentity = Pick<ManagerAuthStatusResponse, 'capabilities'> & Part
 
 export const coreNavItems: NavItem[] = [
   { path: '/manager/leads', label: 'Входящие', icon: Inbox, aliases: 'заявки лиды обращения', requiredCapability: cap.crmManage },
-  { path: '/manager/orders', label: 'Заказы', icon: FolderOpen, aliases: 'сделки канбан', requiredCapability: cap.crmManage },
+  { path: '/manager/orders', label: 'Заказы', icon: FolderOpen, aliases: 'сделки канбан переговоры', requiredCapability: cap.crmManage },
   { path: '/manager/catalog-decision', label: 'Подбор оборудования', shortLabel: 'Подбор', icon: SlidersHorizontal, aliases: 'модели оборудование сравнение', requiredCapability: cap.crmManage },
   { path: '/manager/customers', label: 'Клиенты', icon: UsersRound, aliases: 'контрагент контрагенты заказчики', requiredCapability: cap.crmManage },
 ];

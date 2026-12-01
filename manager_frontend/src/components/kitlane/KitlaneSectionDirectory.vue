@@ -18,7 +18,7 @@ const visible = computed(() => {
   const pinned = props.groups.flatMap(group => group.items).filter(item => props.pins.includes(item.path));
   return [
     ...(pinned.length ? [{ id: 'pinned', label: 'Закреплённые', items: pinned }] : []),
-    ...props.groups.filter(group => group.id !== 'daily'),
+    ...props.groups,
   ];
 });
 const open = computed(() => true);

@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { ArrowLeft, ArrowRight, Check, Clock3, MoreVertical, Pause, Pencil, Play, Save, Trash2, Undo2, X } from 'lucide-vue-next';
+import { useEventListener, useResizeObserver } from '@vueuse/core';
+import {
+  Activity, ArrowLeft, ArrowRight, ChartColumn, Check, ChevronDown, Clock3,
+  Pause, Pencil, Play, Printer, Save, Trash2, Undo2, Workflow, X,
+} from 'lucide-vue-next';
 import OrderMoney from './OrderMoney.vue';
 import MoneyText from '../money/MoneyText.vue';
 import { ORDER_WORKFLOW_OPTIONS, type OrderWorkflowType, type OrderWorkspaceViewModel } from './order-workspace';
@@ -189,11 +193,37 @@ const runMenuAction = async (action: () => void) => {
   await closeMenu();
   action();
 };
+const fitMenu = () => {
+  const menu = menuRef.value;
+  const trigger = menuTriggerRef.value?.getBoundingClientRect();
+  const header = headerRef.value;
+  if (!menu || !trigger || !header) return;
+  const bounds = header.getBoundingClientRect();
+  const panel = header.closest('aside')?.getBoundingClientRect();
+  const inset = 8;
+  menu.style.maxWidth = `${Math.max(0, bounds.width - 2 * inset)}px`;
+  menu.style.right = `${Math.min(0, trigger.right - bounds.left - inset - menu.offsetWidth)}px`;
+  const above = trigger.top - Math.max(0, panel?.top ?? 0) - inset - 4;
+  const below = Math.min(window.innerHeight, panel?.bottom ?? window.innerHeight) - trigger.bottom - inset - 4;
+  const opensAbove = below < menu.scrollHeight && above > below;
+  menu.style.top = opensAbove ? 'auto' : 'calc(100% + 4px)';
+  menu.style.bottom = opensAbove ? 'calc(100% + 4px)' : 'auto';
+  menu.style.maxHeight = `${Math.max(0, opensAbove ? above : below)}px`;
+};
+useResizeObserver(headerRef, fitMenu);
+useEventListener(window, 'resize', fitMenu);
+
+const leaveMenu = (event: FocusEvent) => {
+  const next = event.relatedTarget;
+  if (menuOpen.value && next instanceof Node && !(event.currentTarget as HTMLElement).contains(next)) void closeMenu(false);
+};
 const toggleMenu = async () => {
   if (menuOpen.value) return closeMenu();
   menuOpen.value = true;
   await nextTick();
-  menuRef.value?.querySelector<HTMLElement>('button, select')?.focus();
+  fitMenu();
+  const menu = menuRef.value;
+  (menu?.querySelector<HTMLElement>('button:enabled, select:enabled') ?? menu)?.focus({ preventScroll: true });
 };
 const onDocumentPointerDown = (event: PointerEvent) => {
   const target = event.target as Node | null;
@@ -300,46 +330,62 @@ const onWorkflowChange = async (event: Event) => {
           <Save :size="15" />
         </button>
         <button v-if="!unifiedHeader && workspace && dirty" type="button" class="btn-mini-outline h-9 w-9 justify-center p-0" :disabled="saving" title="Отменить изменения" aria-label="Отменить изменения" @click="emit('discard')"><Undo2 :size="15" /></button>
-        <div class="relative">
+        <div class="relative" @focusout="leaveMenu">
           <button
             ref="menuTriggerRef"
             type="button"
-            class="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+            class="inline-flex min-h-11 items-center gap-1 rounded-lg border border-slate-200 px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-brand-500 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800 sm:min-h-9"
             aria-label="Дополнительные действия"
             :aria-expanded="menuOpen"
             :aria-controls="`order-actions-${orderId || 'new'}`"
             @click="toggleMenu"
             @keydown.esc.stop.prevent="closeMenu()"
           >
-            <MoreVertical :size="18" />
+            Действия
+            <ChevronDown :size="15" :class="{ 'rotate-180': menuOpen }" aria-hidden="true" />
           </button>
-          <div v-if="menuOpen" :id="`order-actions-${orderId || 'new'}`" ref="menuRef" aria-label="Действия с заказом" @keydown.esc.stop.prevent="closeMenu()" class="absolute right-0 top-11 z-50 w-56 rounded-lg border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
-            <button v-if="canPrintEnvelope" type="button" class="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800" @click="runMenuAction(() => emit('envelope'))">Печать конверта</button>
-            <label class="block px-3 py-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
-              Сценарий заказа
-              <select :disabled="writeBlocked" :value="workflow" class="field-input mt-1.5 h-8 w-full text-xs" data-order-usage="workflow-change" @change="onWorkflowChange">
+          <div
+            v-if="menuOpen" :id="`order-actions-${orderId || 'new'}`" ref="menuRef"
+            role="group" aria-label="Действия с заказом" tabindex="-1"
+            class="absolute right-0 z-50 w-72 overflow-y-auto overscroll-contain rounded-lg border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900"
+            @keydown.esc.stop.prevent="closeMenu()"
+          >
+            <button
+              v-if="canPrintEnvelope" type="button" class="order-action"
+              :aria-labelledby="`envelope-action-${orderId || 'new'}`" :aria-describedby="`envelope-help-${orderId || 'new'}`"
+              @click="runMenuAction(() => emit('envelope'))"
+            >
+              <Printer :size="18" aria-hidden="true" />
+              <span>
+                <span :id="`envelope-action-${orderId || 'new'}`" class="block font-semibold">Печать конверта</span>
+                <span :id="`envelope-help-${orderId || 'new'}`" class="block text-xs text-slate-500 dark:text-slate-400">PDF для бумажного конверта</span>
+              </span>
+            </button>
+            <button type="button" class="order-action" :disabled="writeBlocked" @click="runMenuAction(() => emit('hold'))">
+              <Play v-if="isOnHold" :size="18" aria-hidden="true" />
+              <Pause v-else :size="18" aria-hidden="true" />
+              {{ isOnHold ? 'Вернуть в работу' : 'Перевести в ожидание' }}
+            </button>
+            <label class="block px-2.5 py-2 text-sm text-slate-700 dark:text-slate-200">
+              <span class="flex items-center gap-2.5"><Workflow :size="18" aria-hidden="true" />Сценарий заказа</span>
+              <select :disabled="writeBlocked" :value="workflow" class="field-input mt-2 min-h-10 w-full text-sm" data-order-usage="workflow-change" @change="onWorkflowChange">
                 <option v-for="option in ORDER_WORKFLOW_OPTIONS" :key="option.value" :value="option.value">{{ option.label }}</option>
               </select>
             </label>
-            <div class="my-1 border-t border-slate-200 dark:border-slate-700" />
-            <button v-if="usageEnabled !== undefined" type="button" class="flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800" data-order-usage="usage-toggle" @click="emit('usage-toggle')">
-              Сбор статистики
-              <span class="text-xs text-slate-500">{{ usageEnabled ? 'вкл.' : 'выкл.' }}</span>
-            </button>
-            <button v-if="canViewUsageReport" type="button" class="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800" data-order-usage="usage-report" @click="runMenuAction(() => emit('usage-report'))">
-              Отчёт по использованию
-            </button>
-            <div v-if="usageEnabled !== undefined || canViewUsageReport" class="my-1 border-t border-slate-200 dark:border-slate-700" />
-            <button type="button" class="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800" :disabled="writeBlocked" @click="runMenuAction(() => emit('hold'))">
-              <Play v-if="isOnHold" :size="16" />
-              <Pause v-else :size="16" />
-              {{ isOnHold ? 'Вернуть в работу' : 'В ожидание' }}
-            </button>
-            <div class="my-1 border-t border-slate-200 dark:border-slate-700" />
-            <button type="button" class="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-rose-700 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-950/30" :disabled="writeBlocked" @click="runMenuAction(() => emit('delete'))">
-              <Trash2 :size="16" />
-              Удалить заказ
-            </button>
+            <div v-if="usageEnabled !== undefined || canViewUsageReport" class="order-action-group">
+              <button v-if="usageEnabled !== undefined" type="button" class="order-action" :aria-pressed="usageEnabled" data-order-usage="usage-toggle" @click="emit('usage-toggle')">
+                <Activity :size="18" aria-hidden="true" />Сбор статистики
+                <span class="ml-auto text-xs text-slate-500 dark:text-slate-400">{{ usageEnabled ? 'вкл.' : 'выкл.' }}</span>
+              </button>
+              <button v-if="canViewUsageReport" type="button" class="order-action" data-order-usage="usage-report" @click="runMenuAction(() => emit('usage-report'))">
+                <ChartColumn :size="18" aria-hidden="true" />Отчёт по использованию
+              </button>
+            </div>
+            <div class="order-action-group">
+              <button type="button" class="order-action order-action-delete" :disabled="writeBlocked" @click="runMenuAction(() => emit('delete'))">
+                <Trash2 :size="18" aria-hidden="true" />Удалить заказ
+              </button>
+            </div>
           </div>
         </div>
         <button v-if="canWait && !workspace" type="button" class="min-h-9 rounded-lg border px-3 py-1 text-xs font-semibold disabled:opacity-50" :disabled="writeBlocked" @click="emit('hold')">{{ isOnHold ? 'Вернуть в работу' : 'В ожидание' }}</button>
@@ -424,6 +470,18 @@ const onWorkflowChange = async (event: Event) => {
 </template>
 
 <style scoped>
+.order-action {
+  @apply flex min-h-11 w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-sm text-slate-700 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-500 disabled:opacity-50 dark:text-slate-200 dark:hover:bg-slate-800;
+}
+.order-action > svg {
+  flex-shrink: 0;
+}
+.order-action-delete {
+  @apply text-rose-700 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-950/30;
+}
+.order-action-group {
+  @apply mt-1 border-t border-slate-200 pt-1 dark:border-slate-700;
+}
 .order-header-scroll-collapsed.order-header-unified, .order-header-scroll-collapsed {
   height: 0;
   min-height: 0;
@@ -499,9 +557,6 @@ const onWorkflowChange = async (event: Event) => {
     padding-left: 0;
     border-left: 0;
   }
-  .order-header-unified .order-header-title {
-    flex-basis: calc(100% - 96px);
-  }
   .order-header-unified .order-header-details-row {
     flex-wrap: wrap;
     gap: 0;
@@ -531,7 +586,7 @@ const onWorkflowChange = async (event: Event) => {
   .order-header-unified .order-header-save-actions button {
     width: 44px;
   }
-  .order-header-unified .order-header-identity-row > button, .order-header-unified .order-header-actions > .relative > button {
+  .order-header-unified .order-header-identity-row > button {
     width: 44px;
   }
 }

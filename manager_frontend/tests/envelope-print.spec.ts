@@ -187,6 +187,7 @@ describe('envelope preparation', () => {
     await w.get('#envelope-recipient-name').setValue('Для бухгалтерии');
     await w.get('form').trigger('submit'); await flushPromises();
     expect(download).toHaveBeenCalledWith(7, expect.objectContaining({ format: 'DL', recipient: { name: 'Для бухгалтерии', address: 'г. Минск, ул. Ленина, 1', postal_code: '220030' } }));
+    expect(w.get('form [role="alert"] + footer').text()).toContain('Скачать PDF для печати');
     expect(w.get('[role="alert"]').text()).toContain('текст не помещается');
     expect((w.get('#envelope-recipient-name').element as HTMLInputElement).value).toBe('Для бухгалтерии');
     expect(w.get('button[type="submit"]').attributes('disabled')).toBeUndefined();
@@ -253,10 +254,13 @@ describe('envelope preparation', () => {
       total: 0, paid: 0, balance: 0, canPrintEnvelope: true,
     } });
     await wrapper.get('[aria-label="Дополнительные действия"]').trigger('click');
-    await wrapper.findAll('button').find(button => button.text() === 'Печать конверта')!.trigger('click');
+    const print = wrapper.get('button[aria-labelledby^="envelope-action-"]');
+    expect(wrapper.get(`#${print.attributes('aria-labelledby')}`).text()).toBe('Печать конверта');
+    expect(wrapper.get(`#${print.attributes('aria-describedby')}`).text()).toContain('PDF для бумажного конверта');
+    await print.trigger('click');
     expect(wrapper.emitted('envelope')).toHaveLength(1);
     await wrapper.setProps({ canPrintEnvelope: false });
     await wrapper.get('[aria-label="Дополнительные действия"]').trigger('click');
-    expect(wrapper.findAll('button').some(button => button.text() === 'Печать конверта')).toBe(false);
+    expect(wrapper.find('button[aria-labelledby^="envelope-action-"]').exists()).toBe(false);
   });
 });

@@ -59,6 +59,24 @@ describe('compact order workspace header', () => {
     expect(trigger.attributes('aria-expanded')).toBe('false');
   });
 
+  it('skips blocked actions on open and dismisses the disclosure when keyboard focus leaves it', async () => {
+    make();
+    await wrapper.setProps({ canPrintEnvelope: false, writeBlocked: true, usageEnabled: false });
+    const trigger = wrapper.get('[aria-label="Дополнительные действия"]');
+    expect(trigger.text()).toContain('Действия');
+    await trigger.trigger('click');
+    const usage = wrapper.get('[data-order-usage="usage-toggle"]');
+    expect(document.activeElement).toBe(usage.element);
+    await usage.trigger('click');
+    expect(wrapper.emitted('usage-toggle')).toHaveLength(1);
+    expect(trigger.attributes('aria-expanded')).toBe('true');
+    const autosave = wrapper.get<HTMLElement>('[aria-label="Автосохранение заказа"]');
+    autosave.element.focus();
+    await wrapper.vm.$nextTick();
+    expect(trigger.attributes('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(autosave.element);
+  });
+
   it('shows distinct save states and a retry action even when failed edits are no longer dirty', async () => {
     make();
     expect(wrapper.get('[role="status"]').text()).toBe('Сохранено');

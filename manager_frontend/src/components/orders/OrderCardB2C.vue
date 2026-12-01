@@ -3,7 +3,7 @@ import { handleOrderLinkClick, orderLinkUrl } from '../../services/order-navigat
 import OrderResponsibleBadge from './OrderResponsibleBadge.vue';
 import type { OrderResponsibilityFields } from '../../services/order-responsibility';
 import { computed, ref } from 'vue';
-import { ChevronDown, ChevronUp, ExternalLink } from 'lucide-vue-next';
+import { ArrowRight, ChevronDown, ChevronUp } from 'lucide-vue-next';
 import type { ManagerOrderListItemResponse } from '../../client';
 import { BOARD_CARD_ACCENT_CLASSES, BOARD_COLUMN_TONE_CLASSES, formatDate, formatPhone, formatRelativeAge, getOrderBoardColumn, getOrderBoardLabel, getOrderExecutionLabel, getOrderExecutionStatus, getOrderNegotiationLabel, getOrderNegotiationStatus, isOverdue } from './order-utils';
 import OrderCardActionsMenu from './OrderCardActionsMenu.vue';
@@ -34,8 +34,12 @@ const emit = defineEmits<{
 const isDragging = ref(false);
 const demoReadOnly = useDemoReadOnly();
 
+let pointerOnControl = false;
+const recordDragOrigin = (event: PointerEvent) => {
+  pointerOnControl = event.target instanceof Element && Boolean(event.target.closest('a, button, input, form'));
+};
 const onDragStart = (event: DragEvent) => {
-  if (props.draggableDisabled) { event.preventDefault(); return; }
+  if (props.draggableDisabled || pointerOnControl || event.target !== event.currentTarget) { event.preventDefault(); return; }
   event.dataTransfer?.setData('text/plain', String(props.order.id));
   isDragging.value = true;
   emit('dragStart', { orderId: props.order.id, oldStatus: getOrderBoardColumn(props.order) });
@@ -128,6 +132,7 @@ const paymentSummary = computed(() => {
     :draggable="!draggableDisabled"
     :aria-busy="pending"
     @click="onCardClick"
+    @pointerdown.capture="recordDragOrigin"
     @dragstart="onDragStart"
     @dragend="onDragEnd"
   >
@@ -145,6 +150,7 @@ const paymentSummary = computed(() => {
             :fallback-title="customerName"
             text-class="text-[15px] leading-5"
             multiline
+            @open="emit('open', $event)"
             @rename="(payload) => emit('renameOrder', payload)"
           />
           <p v-if="objectLine" class="mt-1 line-clamp-2 text-xs leading-4 text-gray-500 dark:text-slate-400">{{ objectLine }}</p>
@@ -159,12 +165,14 @@ const paymentSummary = computed(() => {
           />
           <button
             type="button"
-            class="rounded-full p-1 text-gray-400 transition hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-slate-700 dark:hover:text-white"
+            class="grid size-9 place-items-center rounded-lg text-slate-500 transition hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-slate-700 dark:hover:text-white"
+            :aria-expanded="expanded"
+            :title="expanded ? 'Свернуть подробности' : 'Показать подробности на доске'"
             :aria-label="expanded ? 'Свернуть заказ' : 'Раскрыть заказ'"
             @click.stop="emit('toggleExpanded', order.id)"
           >
-            <ChevronUp v-if="expanded" class="h-4 w-4" />
-            <ChevronDown v-else class="h-4 w-4" />
+            <ChevronUp v-if="expanded" aria-hidden="true" class="h-4 w-4" />
+            <ChevronDown v-else aria-hidden="true" class="h-4 w-4" />
           </button>
         </div>
       </div>
@@ -224,7 +232,7 @@ const paymentSummary = computed(() => {
 
         <footer class="mt-3 flex flex-wrap gap-2">
           <a :href="orderLinkUrl(order.id)" class="btn-mini-outline inline-flex items-center gap-1" @click="handleOrderLinkClick($event, () => emit('open', order.id))">
-            <ExternalLink class="h-3.5 w-3.5" />
+            <ArrowRight aria-hidden="true" class="h-3.5 w-3.5" />
             Открыть заказ
           </a>
         </footer>

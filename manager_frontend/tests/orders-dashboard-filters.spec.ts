@@ -114,10 +114,16 @@ describe('server queues with the real board', () => {
     const nav = () => wrapper!.get('nav[aria-label="Очереди заказов"]');
     await nav().findAll('button')[1]!.trigger('click'); await flushPromises();
     expect(get).toHaveBeenLastCalledWith(expect.objectContaining({ queue: 'waiting' }));
+    expect(wrapper.text()).not.toContain('Дата закрытия не указана');
+    expect(wrapper.text()).not.toContain('Результат не указан');
     expect(wrapper.text()).toContain('Второй этап'); expect(wrapper.text()).toContain('Без срока контакта');
     await nav().findAll('button')[2]!.trigger('click'); await flushPromises();
     expect(get).toHaveBeenLastCalledWith(expect.objectContaining({ queue: 'history', group_by_customer: false }));
     expect(wrapper.text()).toContain('Результат не указан'); expect(wrapper.text()).toContain('Дата закрытия не указана');
+    const archiveLink = wrapper.get('a[href^="/manager/orders/3?"]');
+    expect(archiveLink.text()).toContain('Заказ 3');
+    const archiveUrl = new URL(archiveLink.attributes('href')!, window.location.origin);
+    expect(new URL(archiveUrl.searchParams.get('returnTo')!, window.location.origin).searchParams.get('queue')).toBe('history');
     await wrapper.get('select[aria-label="Результат истории"]').setValue('unknown'); await flushPromises();
     await wrapper.get('input[aria-label="Дата закрытия с"]').setValue('2026-09-01'); await flushPromises();
     expect(get).toHaveBeenLastCalledWith(expect.objectContaining({ result: 'unknown', closed_from: '2026-09-01', include_unknown_date: false }));
@@ -158,6 +164,26 @@ describe('server queues with the real board', () => {
     await wrapper.findAll('button').find(button => button.text() === 'Повторить')!.trigger('click'); await flushPromises();
     expect(get).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }));
     expect(wrapper.text()).toContain('Загружено 2 из 1000');
+  });
+  it('opens a specific order from a customer group and records the group for Back', async () => {
+    const group = { key: 'customer:1', customer_id: 1, customer_name: 'Торговый дом', count: 2, total_amount: 200, balance_due: 100 };
+    vi.spyOn(orderBoardApi, 'page').mockImplementation(async q => q.group_key
+      ? response([order(41), order(42)])
+      : response([], { groups: q.column === 'negotiation' ? [group] : [], total: 1, total_orders: 2 }));
+    wrapper = mountDashboard();
+    await flushPromises();
+    const toggle = wrapper.get('#order-column-panel-negotiation article button');
+    expect(toggle.attributes('aria-expanded')).toBe('false');
+    expect(toggle.text()).toContain('2 заказа');
+    await toggle.trigger('click');
+    await flushPromises();
+    expect(toggle.attributes('aria-expanded')).toBe('true');
+    const capture = vi.spyOn(window.history, 'replaceState');
+    const title = wrapper.findAll('a').find(link => link.text() === 'Заказ 42')!;
+    await title.trigger('click');
+    await flushPromises();
+    expect(window.location.pathname).toBe('/manager/orders/42');
+    expect(capture.mock.calls.some(([state]) => state?.orderListPosition?.board?.expandedGroupIds.includes('negotiation/customer:1'))).toBe(true);
   });
   it('keeps the other column and its phase independent when one phase changes', async () => {
     const get = vi.spyOn(orderBoardApi, 'page').mockImplementation(async q => response([order(q.column === 'execution' ? 2 : 1)], { has_more: true, total: 50, total_orders: 50 }));
