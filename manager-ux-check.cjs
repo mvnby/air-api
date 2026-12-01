@@ -20,7 +20,8 @@ async function scenario(width, height, theme) {
   const context = await browser.newContext({viewport:{width,height}, isMobile:width < 768, hasTouch:width < 768, colorScheme:theme, serviceWorkers:'block'});
   const page = await context.newPage();
   const problems = [], consoleErrors = []; page.on('console', m=>{ if(m.type()==='error') consoleErrors.push(m.text()); });
-  let envelopeCalls=0, step='';
+  let envelopeCalls=0, step='', segmentCheck='';
+  const segmentQueries=[];
   page.on('pageerror', e => problems.push(e.message));
   const shot = async name => {
     await page.screenshot({path:out+'/'+size+'-'+name+'.png',animations:'disabled'});
@@ -43,6 +44,21 @@ async function scenario(width, height, theme) {
       return route.fulfill({json:{items,meta:{page:1,limit:50,pages:1,total:items.length},total:items.length,source_counts:{site:items.length}}});
     }
     if (url.pathname === '/api/manager/orders/board') {
+      if (segmentCheck) {
+        const query = Object.fromEntries(url.searchParams);
+        segmentQueries.push(query);
+        if(segmentCheck==='fail' && query.column==='negotiation'){
+          return route.fulfill({status:503,json:{detail:'Тестовая ошибка чтения заказов'}});
+        }
+        const individual={...state.order,id:591,title:'Монтаж у частного клиента',status:'execution',customer:{...state.order.customer,id:9991,type:'individual',name:'Частный тестовый клиент',inn:null}};
+        const corporate={...state.order,status:'negotiation',customer:{...state.order.customer,type:'company',inn:'300000001'}};
+        let items=[];
+        if(segmentCheck!=='empty'){
+          if(query.column==='execution' && query.segment!=='b2b') items=[individual];
+          if(query.column==='negotiation' && query.segment!=='b2c') items=[corporate];
+        }
+        return route.fulfill({json:{items,groups:[],total:items.length,total_orders:items.length,page:1,limit:25,has_more:false,queue_counts:{active:2,waiting:0,history:0},work_counts:{}}});
+      }
       const match = url.searchParams.get('column') !== 'execution';
       const items=match?[state.order]:[];
       return route.fulfill({json:{items, groups:[], total:items.length, total_orders:items.length, page:1,limit:25,has_more:false,queue_counts:{active:1,waiting:0,history:0},work_counts:{}}});
@@ -59,6 +75,51 @@ async function scenario(width, height, theme) {
   });
   page.setDefaultTimeout(11000);
   try {
+    if(!before && (width===1440 || width===390)){
+      step='empty negotiations after a clean sign-in';
+      segmentCheck='normal';
+      const actionName='Показать все типы клиентов';
+      const col=page.locator('[data-drop-column="negotiation"]');
+      const corp=col.getByRole('link',{name:title,exact:true});
+      const action=col.getByRole('button',{name:actionName,exact:true});
+      await page.goto(base+'/manager/orders?company=999&site=minsk');
+      await action.waitFor();
+      assert.match(await col.innerText(),/Выбраны только частные клиенты/);
+      assert.equal(await corp.count(),0);
+      assert.ok(segmentQueries.some(q=>q.column==='negotiation' && q.segment==='b2c'));
+      await shot('filtered-negotiations');
+      await action.press('Enter');
+      await corp.waitFor();
+      assert.equal(await page.evaluate(()=>localStorage.getItem('manager_orders_segment')),'all');
+      assert.equal(new URL(page.url()).searchParams.get('segment'),'all');
+      await corp.click();await page.waitForURL(/\/manager\/orders\/590/);
+      await page.goBack();await corp.waitFor();
+      step='preserve the remaining search filters';
+      segmentCheck='empty';
+      await page.goto(base+'/manager/orders?company=999&site=minsk&segment=b2b&search=офис&status=negotiation&workFilter=unpaid&sort=created_at_asc');
+      const column=page.locator('.queue-column').first();
+      const whole=column.getByRole('button',{name:actionName,exact:true});
+      await whole.waitFor();
+      assert.match(await column.innerText(),/Выбраны только юридические лица/);
+      const old=segmentQueries.at(-1);
+      assert.equal(old.segment,'b2b'); assert.equal(old.search,'офис'); assert.equal(old.status,'negotiation');
+      assert.equal(old.work_filter,'unpaid'); assert.equal(old.sort,'created_at_asc');
+      const request=page.waitForRequest(r=>{const url=new URL(r.url());return url.pathname==='/api/manager/orders/board' && url.searchParams.get('segment')==='all'});
+      await whole.click();
+      const widened=Object.fromEntries(new URL((await request).url()).searchParams);
+      assert.deepEqual(widened,{...old,segment:'all'});
+      await column.getByText('Заказов не найдено.',{exact:true}).waitFor(); assert.equal(await whole.count(),0);
+      step='distinguish a network error from an empty queue';
+      segmentCheck='fail';
+      await page.goto(base+'/manager/orders?company=999&site=minsk&segment=b2c');
+      const alert=col.getByRole('alert');
+      const retry=alert.getByRole('button',{name:'Повторить',exact:true});await retry.waitFor();
+      assert.equal(await action.count(),0);assert.ok(!(await col.innerText()).includes('Заказов не найдено.'));
+      segmentCheck='normal';await retry.click();await action.waitFor();
+      assert.ok(await col.getByText(/Выбраны только частные клиенты/).isVisible());
+      console.log('SEGMENT-UX '+size+' clean B2C -> all -> organization -> back; deep link wins; search, status, work and sort retained; error and retry distinguished');
+      segmentCheck='';
+    }
     step='board';
     await page.goto(base+'/manager/orders?segment=b2b&company=999&site=minsk');
     const card = page.locator('[data-drop-column="negotiation"]');
