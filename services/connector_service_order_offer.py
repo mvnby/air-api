@@ -58,6 +58,7 @@ async def order_offer_result(session, scope, document, *, template_storage):
     if readiness is None:
         readiness = await check_saved_document_readiness(
             session, tenant_scope=scope, document=document, template_storage=template_storage,
+            check_offer_source=False,
         )
     issue_action_block = await connector_offer_issue_block(
         session, document, order=order, artifacts=artifacts,

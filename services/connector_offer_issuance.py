@@ -7,9 +7,9 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.command_actor import CommandActor
-from models import DocumentLegalEntity, OrderStatus
+from models import DocumentLegalEntity
 from modules.documents.application.draft_parameters import draft_revision
-from modules.documents.application.draft_source_context import offer_source_state
+from modules.documents.application.draft_source_context import offer_order_issue_block, offer_source_state
 from modules.documents.application.errors import (
     DocumentRevisionConflictError,
     ManagedDocumentConflictError,
@@ -45,14 +45,6 @@ class ConnectorOfferIssued(BaseModel):
     document_revision: str
     replaced_document_id: int | None
     manager_url: str
-
-
-def offer_order_issue_block(order) -> str | None:
-    if order.status == OrderStatus.NEW_LEAD:
-        return "Переведите входящее обращение в заказ перед выпуском КП"
-    if order.status == OrderStatus.CLOSED:
-        return "В закрытом заказе документы доступны для просмотра"
-    return None
 
 
 def _official_number(document) -> str | None:

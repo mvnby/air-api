@@ -553,6 +553,7 @@ class DocumentCustomerReadiness(BaseModel):
     replacement_conflict: ManagedDocumentReplacementConflict | None = Field(
         default=None, exclude_if=lambda conflict: conflict is None,
     )
+    issue_blocked_reason: str | None = None
 
 
 class ManagedDocumentReadinessResponse(DocumentCustomerReadiness):

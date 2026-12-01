@@ -15,6 +15,7 @@ from core.config import settings
 from models import Customer, Order, OrderDocument, OrderProductLink, OrderProposal, OrderServiceLink, OrderStatus
 from models.tenancy import Storefront, Tenant
 from modules.documents.application import DocumentContextSelection, ManagedDocumentService
+from modules.documents.application.customer_readiness import check_saved_document_readiness
 from services.order_proposal_version import proposal_version
 from tests.integration.test_connector_mcp_maintenance import call, client_for, grant, success
 from tests.integration.test_managed_document_lifecycle import FakePdfConverter, _seed
@@ -132,6 +133,12 @@ async def test_replacement_refresh_reviews_latest_order_and_replays_original_rec
             assert draft["offer_terms"] == source["offer_terms"]
             assert draft["stale"] and not draft["readiness"]["can_issue"] and draft["source_issue_block"]
             assert issued.document.status == "issued"
+            draft_row = await db.get(OrderDocument, draft["document_id"])
+            manager_readiness = await check_saved_document_readiness(
+                db, tenant_scope=scope, document=draft_row, template_storage=storage,
+            )
+            assert not manager_readiness["can_issue"]
+            assert manager_readiness["issue_blocked_reason"] == draft["source_issue_block"]
 
             first = success(await call(client, "preview_order_offer_refresh", {"document_id": draft["document_id"]}))
             changed = {item["field"]: item for item in first["changes"]}

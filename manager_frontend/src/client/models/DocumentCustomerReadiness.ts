@@ -9,5 +9,6 @@ export type DocumentCustomerReadiness = {
     missing_fields?: Array<DocumentCustomerMissingField>;
     can_issue: boolean;
     replacement_conflict?: (ManagedDocumentReplacementConflict | null);
+    issue_blocked_reason?: (string | null);
 };
 

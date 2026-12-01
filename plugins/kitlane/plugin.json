@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "kitlane",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "description": "Sell equipment with installation from chat using total-budget comparisons, saved sales orders and native quote drafts. Prepare native additional-work amendment drafts to saved contracts. Save physical equipment and preserve consumer document revisions. Review source document templates and save inactive revisions. Manage service orders, mail, requests, tasks and maintenance in Kitlane.",
   "extensions": {
     "com.openai": {

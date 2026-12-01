@@ -13,6 +13,7 @@ from modules.documents.infrastructure.renderers import NativeDocxRenderer
 from .context_builder import DocumentContextBuilder
 from .waybill_paper import check_waybill_tax_profile
 from .errors import ManagedDocumentConflictError, ManagedDocumentNotFoundError
+from .draft_source_context import validate_draft_source_context
 from .replacement_guard import check_replacement_conflict
 from .template_selection import (
     resolve_template_use_case,
@@ -143,6 +144,8 @@ def require_issue_readiness(readiness: dict) -> dict:
     if not readiness["can_issue"]:
         if conflict := readiness.get("replacement_conflict"):
             raise ManagedDocumentConflictError(conflict["message"])
+        if reason := readiness.get("issue_blocked_reason"):
+            raise ManagedDocumentConflictError(reason)
         labels = list(dict.fromkeys(
             item["label"] for item in readiness["missing_fields"] if item["critical"]
         ))
@@ -266,13 +269,18 @@ async def check_selection_readiness(
 
 
 async def check_saved_document_readiness(
-    session, *, tenant_scope, document, template_storage
+    session, *, tenant_scope, document, template_storage, check_offer_source=True
 ):
     if document.status == "discarded":
-        return {"checked": False, "missing_fields": [], "can_issue": False}
+        return {"checked": False, "missing_fields": [], "can_issue": False, "issue_blocked_reason": "Черновик закрыт"}
     conflict = await check_replacement_conflict(session, tenant_scope=tenant_scope, draft=document)
     if conflict is not None:
         return {"checked": False, "missing_fields": [], "can_issue": False, "replacement_conflict": conflict}
+    if check_offer_source and document.status == "draft" and document.doc_type == "offer":
+        try:
+            await validate_draft_source_context(session, document)
+        except ManagedDocumentConflictError as exc:
+            return {"checked": False, "missing_fields": [], "can_issue": False, "issue_blocked_reason": str(exc)}
     if document.status != "draft" or not _checks_customer_fields(document.render_snapshot, document.doc_type):
         return {"checked": False, "missing_fields": [], "can_issue": True}
     template, version = await load_document_template_version(

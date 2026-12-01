@@ -10,6 +10,7 @@ export type ManagedDocumentReadinessResponse = {
     missing_fields?: Array<DocumentCustomerMissingField>;
     can_issue: boolean;
     replacement_conflict?: (ManagedDocumentReplacementConflict | null);
+    issue_blocked_reason?: (string | null);
     template_id: (number | null);
     template_version_id: (number | null);
     offer_terms?: (SavedOfferTerms | null);

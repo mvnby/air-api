@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from sqlalchemy.exc import NoResultFound
 from sqlmodel import select
 
-from models import Customer, Order
+from models import Customer, Order, OrderStatus
 from modules.documents.domain import B2C_NATIVE_DOCUMENT_TYPES
 from services.order_proposal_version import proposal_version
 from services.order_sales_context_version import sales_order_context_version
@@ -20,6 +20,14 @@ class OfferSourceState:
     current_proposal_version: str | None
     stale: bool | None
     issue_block: str | None = None
+
+
+def offer_order_issue_block(order) -> str | None:
+    if order.status == OrderStatus.NEW_LEAD:
+        return "Переведите входящее обращение в заказ перед выпуском КП"
+    if order.status == OrderStatus.CLOSED:
+        return "В закрытом заказе документы доступны для просмотра"
+    return None
 
 
 async def offer_source_state(session, document, *, order=None) -> OfferSourceState:
@@ -62,7 +70,10 @@ async def validate_draft_source_context(session, document):
     """The issuing caller holds the order lock while comparing versions."""
     meta = (document.render_snapshot or {}).get("meta") or {}
     if document.doc_type == "offer":
-        source = await offer_source_state(session, document)
+        order = await session.get(Order, document.order_id, populate_existing=True)
+        if order is not None and (reason := offer_order_issue_block(order)):
+            raise ManagedDocumentConflictError(reason)
+        source = await offer_source_state(session, document, order=order)
         # Legacy native drafts may have no source fingerprint. Their historical
         # Manager issue path still works, and an explicit refresh can establish one.
         if source.proposal_version is not None and source.stale:

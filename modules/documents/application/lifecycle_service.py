@@ -447,6 +447,7 @@ class ManagedDocumentService:
             tenant_scope=tenant_scope,
             document=document,
             template_storage=template_storage,
+            check_offer_source=False,
         ))
         # Validate the frozen customer and term before reserving an official number.
         await prepare_framework_registration(session, document, tenant_scope)
