@@ -550,7 +550,9 @@ class DocumentCustomerReadiness(BaseModel):
     checked: bool
     missing_fields: list[DocumentCustomerMissingField] = Field(default_factory=list)
     can_issue: bool
-    replacement_conflict: ManagedDocumentReplacementConflict | None = None
+    replacement_conflict: ManagedDocumentReplacementConflict | None = Field(
+        default=None, exclude_if=lambda conflict: conflict is None,
+    )
 
 
 class ManagedDocumentReadinessResponse(DocumentCustomerReadiness):

@@ -260,7 +260,7 @@ def test_unrelated_or_unexplained_cached_failure_is_not_a_handwriting_warning(mi
 
     cached = {"checked": True, "can_issue": False, "missing_fields": missing}
     document = SimpleNamespace(render_snapshot={"meta": {"customer_readiness": cached}})
-    assert _cached_customer_readiness(document).model_dump(exclude_none=True) == cached
+    assert _cached_customer_readiness(document).model_dump() == cached
 
 
 @pytest.mark.asyncio

@@ -140,7 +140,7 @@ def test_consumer_cached_critical_requirements_are_not_downgraded_to_legacy_advi
     expected = readiness.snapshot_customer_readiness(frozen, source=source_bytes(), document_type=document_type)
     frozen["meta"]["customer_readiness"] = deepcopy(expected)
     document = SimpleNamespace(doc_type=document_type, render_snapshot=frozen)
-    assert _cached_customer_readiness(document).model_dump(exclude_none=True) == expected
+    assert _cached_customer_readiness(document).model_dump() == expected
     assert frozen["meta"]["customer_readiness"] == expected
 
 
