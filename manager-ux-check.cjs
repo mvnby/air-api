@@ -1,6 +1,6 @@
 // Real Manager bundle, local synthetic order and document APIs.
 const { chromium } = require(process.env.KITLANE_PLAYWRIGHT_MODULE);
-const { createFixtureServer } = require(process.cwd() + '/manager_frontend/tests/visual/proposal-mail/server.cjs');
+const { createFixtureServer } = require(process.cwd() + '/manager_frontend/tests/visual/order-request/server.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const base = 'http://127.0.0.1:5318';
@@ -19,7 +19,7 @@ async function scenario(width, height, theme) {
   state.documents.push({...issued,id:861,proposal_id:587,status:'draft',revision:1,official_number:null,official_full_number:null,display_number:'Черновик',internal_reference:'doc_ux_draft',artifacts:[]});
   const context = await browser.newContext({viewport:{width,height}, isMobile:width < 768, hasTouch:width < 768, colorScheme:theme, serviceWorkers:'block'});
   const page = await context.newPage();
-  const problems = [];
+  const problems = [], consoleErrors = []; page.on('console', m=>{ if(m.type()==='error') consoleErrors.push(m.text()); });
   let envelopeCalls=0, step='';
   page.on('pageerror', e => problems.push(e.message));
   const shot = name => page.screenshot({path:out+'/'+size+'-'+name+'.png',animations:'disabled'});
@@ -120,7 +120,7 @@ async function scenario(width, height, theme) {
     const row={size,mode:before?'before':'after',titleIsLink,actionIcon,issuedVisibleControls:visibleActions,envelopeDownloads:envelopeCalls,errors:problems.length};
     console.log(JSON.stringify(row));metrics.push(row);
   } catch(e) {
-    await shot('FAIL').catch(()=>{});console.error(size,step,e.message,problems);console.error((await page.locator('body').innerText()).slice(0,3200));throw e;
+    await shot('FAIL').catch(()=>{});console.error(size,step,e.message,problems,page.url(),consoleErrors.slice(-12));console.error((await page.locator('body').innerText()).slice(0,3200));throw e;
   } finally {await context.close();}
 }
 (async()=>{
