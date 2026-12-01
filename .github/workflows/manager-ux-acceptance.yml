@@ -15,7 +15,7 @@ jobs:
       - run: cp manager-ux-check.cjs "$RUNNER_TEMP/manager-ux-check.cjs"
       - uses: actions/checkout@v6
         with:
-          ref: 76cf6185a37d09fec31fbd7db10fe2f3f9b50f6c
+          ref: 0d481eda4d8815e4caadded5a512d6119b5a8cc7
           persist-credentials: false
       - uses: actions/setup-node@v6
         with:

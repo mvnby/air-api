@@ -83,6 +83,8 @@ async function scenario(width, height, theme) {
     step='open order';
     await (before?number:link).click();
     await page.waitForURL(/\/manager\/orders\/590/);
+    const labelAction=page.getByTestId('add-manager-label');
+    await labelAction.waitFor();assert.equal((await labelAction.textContent()).trim(),'Добавить метку');assert.ok(await labelAction.locator('svg').count());
     const trigger=page.getByRole('button',{name:'Дополнительные действия',exact:true});
     await trigger.click();
     const envAction=page.getByRole('button',{name:'Печать конверта',exact:true});
@@ -114,6 +116,11 @@ async function scenario(width, height, theme) {
     const nav=page.getByRole('navigation',{name:'Рабочая область заказа',exact:true});
     await nav.getByRole('button',{name:'Документы',exact:true}).click();
     const panel=page.getByTestId('native-documents-workspace');
+    const addDoc=panel.getByRole('button',{name:'Новый документ',exact:true});
+    const addAmendment=panel.getByRole('button',{name:'Создать дополнительное соглашение',exact:true});
+    await addDoc.waitFor(); await addAmendment.waitFor();
+    assert.ok(await addDoc.evaluate((e)=>e.classList.contains('btn-mini')));
+    assert.ok(await addAmendment.evaluate((e)=>e.classList.contains('btn-mini-outline')));
     const ready=panel.getByTestId('current-document-862');
     const draft=panel.getByTestId('current-document-861');
     await ready.waitFor(); await draft.waitFor();
