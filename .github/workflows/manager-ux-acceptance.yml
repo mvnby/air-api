@@ -1,0 +1,45 @@
+name: Manager UX browser acceptance
+on:
+  push:
+    branches: [korotov/manager-order-ux-visual]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: cp manager-ux-check.cjs "$RUNNER_TEMP/manager-ux-check.cjs"
+      - uses: actions/checkout@v6
+        with:
+          ref: 6fa73ff664101a5a2112b8f3ee426b5dff2edb7f
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: manager_frontend/package-lock.json
+      - working-directory: manager_frontend
+        env:
+          WEBSITE_URL: https://mvn.by
+        run: |
+          npm ci
+          npm run build
+      - name: Run real Chrome with local synthetic APIs
+        env:
+          KITLANE_BASELINE: 'true'
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" --no-audit --no-fund --ignore-scripts playwright-core@1.56.1
+          export KITLANE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/browser/node_modules/playwright-core"
+          export KITLANE_CHROMIUM_PATH="$(command -v google-chrome)"
+          export KITLANE_SCREENSHOTS="$RUNNER_TEMP/manager-ux-captures"
+          node "$RUNNER_TEMP/manager-ux-check.cjs"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: manager-ux-before
+          path: ${{ runner.temp }}/manager-ux-captures
+          retention-days: 7
