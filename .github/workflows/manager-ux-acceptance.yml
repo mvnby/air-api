@@ -1,7 +1,7 @@
-name: Manager UX browser acceptance
+name: Manager panels browser acceptance
 on:
   push:
-    branches: [korotov/manager-order-ux-visual]
+    branches: [korotov/manager-panel-icons-acceptance]
 permissions:
   contents: read
 jobs:
@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - run: cp manager-ux-check.cjs "$RUNNER_TEMP/manager-ux-check.cjs"
+      - run: cp manager-panels-check.cjs "$RUNNER_TEMP/manager-panels-check.cjs"
       - uses: actions/checkout@v6
         with:
           ref: bae59e9b96c093f80124cdeae140e4672dd2d243
@@ -30,16 +30,16 @@ jobs:
           npm run build
       - name: Run real Chrome with local synthetic APIs
         env:
-          KITLANE_BASELINE: 'false'
+          KITLANE_BASELINE: 'true'
         run: |
           npm install --prefix "$RUNNER_TEMP/browser" --no-audit --no-fund --ignore-scripts playwright-core@1.56.1
           export KITLANE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/browser/node_modules/playwright-core"
           export KITLANE_CHROMIUM_PATH="$(command -v google-chrome)"
           export KITLANE_SCREENSHOTS="$RUNNER_TEMP/manager-ux-captures"
-          node "$RUNNER_TEMP/manager-ux-check.cjs"
+          node "$RUNNER_TEMP/manager-panels-check.cjs"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: always()
         with:
-          name: manager-ux-final
+          name: manager-panels-before
           path: ${{ runner.temp }}/manager-ux-captures
           retention-days: 7

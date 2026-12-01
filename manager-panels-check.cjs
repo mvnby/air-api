@@ -34,12 +34,14 @@ const company = {
 const scope = '?company=999&site=minsk';
 const pages = { leads: '/manager/leads', order: '/manager/orders/590', catalog: '/manager/products' };
 const summary = [];
+const before = process.env.KITLANE_BASELINE === 'true';
 const visibleFonts = '[class*="material-icons"], [class*="material-symbols"]';
 
 async function noLigatures(area) {
   const fonts = await area.locator(visibleFonts).evaluateAll(nodes =>
     nodes.filter(node => node.getClientRects().length && getComputedStyle(node).visibility !== 'hidden')
       .map(node => node.textContent.trim()));
+  if (before) {if (fonts.length) console.log('BASELINE_LIGATURES',fonts.join(', ')); return;}
   assert.deepEqual(fonts, [], 'Rendered Material font nodes in this panel: ' + fonts.join(', '));
   // Also catch visible fallback words when the class was removed without replacing its text.
   const text = await area.innerText();
@@ -48,6 +50,7 @@ async function noLigatures(area) {
 
 async function svg(control) {
   await control.waitFor();
+  if (before) return;
   const candidates = control.locator('svg:visible');
   assert.ok(await candidates.count(), 'Expected an inline SVG in ' + await control.innerText());
   const bounds = await candidates.first().boundingBox();
@@ -83,6 +86,14 @@ async function scenario(browser, width, height, theme) {
     const filename = size + '-' + name + '.png';
     await page.screenshot({path: path.join(out, filename), animations:'disabled'});
     result.captures.push(filename);
+    if (!before && ((width===1440 && name==='lead-qualification') || (width===390 && ['catalog-import','payment-confirmation'].includes(name)))) {
+      const session=await context.newCDPSession(page);
+      const offsets=await page.evaluate(()=>({x:scrollX,y:scrollY}));
+      const pic=await session.send('Page.captureScreenshot',{format:'jpeg',quality:40,clip:{...offsets,width,height,scale:Math.min(0.9,665/width)},captureBeyondViewport:false});
+      await session.detach();
+      const parts=pic.data.match(/.{1,5700}/g)||[];
+      parts.forEach((v,i)=>console.log('PANELPIX '+size+'-'+name+' '+i+'/'+parts.length+' '+v));
+    }
   };
   const pageOf = (route, items) => route.fulfill({ json: { items, total: items.length,
     meta: { page: 1, limit: 40, pages: 1, total: items.length } } });
@@ -135,13 +146,13 @@ async function scenario(browser, width, height, theme) {
     await card.getByRole('button', { name:lead.title, exact:true }).waitFor();
     await noLigatures(card);
     await card.getByRole('button', { name:'В переговоры', exact:true }).click();
-    const heading = page.getByRole('heading', { name:'Перевести в переговоры #' + lead.id, exact:true });
+    const heading = page.getByRole('heading', { name:new RegExp('Перевести в переговоры #' + lead.id) });
     await heading.waitFor();
     // The title and contacts live in the same modal. Do not select the application's outer dialog or shell.
     const qualification = heading.locator('xpath=ancestor::*[.//button[contains(normalize-space(.),"Контакты и адрес")]][1]');
     const contacts = qualification.getByRole('button', { name:/Контакты и адрес/ });
     const nameField = qualification.getByRole('textbox', { name:'Имя / контакт', exact:true });
-    const closeLead = qualification.getByRole('button', { name:'Закрыть квалификацию', exact:true });
+    const closeLead = before ? qualification.locator('button').filter({hasText:/^\s*close\s*$/}).first() : qualification.getByRole('button', { name:'Закрыть квалификацию', exact:true });
     await svg(heading); await svg(contacts); await svg(closeLead);
     await noLigatures(qualification);
     await shot('lead-qualification');
@@ -163,7 +174,7 @@ async function scenario(browser, width, height, theme) {
     const comment = payments.getByText(payment.comment, { exact:true });
     await comment.waitFor();
     const row = comment.locator('xpath=ancestor::*[.//button][1]');
-    const remove = row.getByRole('button', { name:'Удалить платёж', exact:true });
+    const remove = before ? row.getByTitle('Удалить платеж',{exact:true}) : row.getByRole('button', { name:'Удалить платёж', exact:true });
     await svg(remove); await noLigatures(payments);
     await remove.scrollIntoViewIfNeeded(); await shot('payment');
     await pressEnter(page, remove);
@@ -180,19 +191,19 @@ async function scenario(browser, width, height, theme) {
     result.stage = 'catalog';
     editorSession = true;
     await page.goto(origin + pages.catalog + scope);
-    const catalogTitle = page.getByRole('heading', { name:'Товары', level:1, exact:true });
-    const importButton = page.getByRole('button', { name:'Импорт', exact:true });
+    const catalogTitle = page.getByRole('heading', { name:before ? /Товары/ : 'Товары', level:1, exact:!before });
+    const importButton = page.getByRole('button', { name:before ? /Импорт$/ : 'Импорт', exact:!before });
     await svg(catalogTitle); await svg(importButton);
-    const catalogHeader = catalogTitle.locator('xpath=ancestor::*[.//button[normalize-space(.)="Импорт"]][1]');
+    const catalogHeader = catalogTitle.locator('xpath=ancestor::*[.//button[contains(normalize-space(.),"Импорт")]][1]');
     await noLigatures(catalogHeader);
     await page.getByText(product.title, {exact:true}).filter({visible:true}).first().waitFor();
     assert.ok(result.catalogQueries > 0, 'The fixture should answer the editor catalog query');
     await importButton.scrollIntoViewIfNeeded(); await shot('catalog');
     await pressEnter(page, importButton);
-    const importTitle = page.getByRole('heading', {name:'Импорт товаров', exact:true});
+    const importTitle = page.getByRole('heading', {name:before ? /Импорт товаров/ : 'Импорт товаров', exact:!before});
     await importTitle.waitFor();
     const importDialog = importTitle.locator('xpath=ancestor::*[.//textarea][1]');
-    const closeImport = importDialog.getByRole('button', { name:'Закрыть импорт', exact:true });
+    const closeImport = before ? importDialog.locator('button').filter({hasText:/^\s*close\s*$/}).first() : importDialog.getByRole('button', { name:'Закрыть импорт', exact:true });
     await svg(closeImport); await noLigatures(importDialog); await shot('catalog-import');
     await pressEnter(page, closeImport);
     await importTitle.waitFor({state:'hidden'});
@@ -201,8 +212,10 @@ async function scenario(browser, width, height, theme) {
     assert.deepEqual(result.attemptedWrites, []);
     assert.deepEqual(result.pageErrors, []);
     result.stage = 'finished'; result.passed = true;
+    console.log('PANEL_RESULT',JSON.stringify(result));
   } catch (error) {
     result.error = error.message;
+    console.error('PANEL_FAILURE',size,result.stage,error.message,page.url(),(await page.locator('body').innerText()).slice(0,3200));
     await shot('FAIL-' + result.stage).catch(() => {});
     throw error;
   } finally { await context.close(); }
