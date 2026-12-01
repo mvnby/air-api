@@ -12,6 +12,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.config import settings
+from core.command_actor import CommandActor
 from core.database import get_session
 from core.manager_api_errors import manager_http_error
 from core.security import AuthenticatedUser, require_manager_access
@@ -26,6 +27,8 @@ from modules.documents.application.errors import (
 from modules.documents.application.lifecycle_service import (
     ManagedDocumentService,
 )
+from modules.documents.application.lifecycle_commands import execute_document_lifecycle_command
+from modules.documents.application.replacement_guard import ReplacementConflict, describe_replacement_conflict
 from modules.documents.application.facsimile_context import FacsimilePdfError, MAX_PDF_BYTES
 from modules.documents.application.facsimile_preview import render_pdf_page_png
 from modules.documents.application.draft_preview import (
@@ -58,8 +61,10 @@ from routers.manager_operation_ids import (
     VOID_MANAGER_MANAGED_DOCUMENT,
 )
 from routers.manager_permission_policy import ManagerPermissionRoute
+from services.public_write_idempotency_service import PublicWriteIdempotencyUnavailable
 
 from .draft_selection import selection_from_payload
+from .managed_document_lifecycle import lifecycle_http_error
 
 from .schemas import (
     ManagedDocumentArtifactAccessResponse,
@@ -211,9 +216,18 @@ async def list_managed_order_documents(
         raise _document_error(
             404, LIST_MANAGER_MANAGED_ORDER_DOCUMENTS, "order_not_found", exc
         )
-    return ManagedDocumentListResponse(
-        items=[await _document_item(session, auth, row) for row in rows]
-    )
+    scoped = {row.id: row for row in rows if row.tenant_id == auth.tenant_scope().tenant_id}
+    draft_by_source = {
+        row.replaces_document_id: row.id for row in scoped.values()
+        if row.status == "draft" and row.replaces_document_id in scoped
+    }
+    return ManagedDocumentListResponse(items=[
+        await _document_item(
+            session, auth, row, replacement_draft_id=draft_by_source.get(row.id),
+            replacement_conflict=describe_replacement_conflict(row, scoped.get(row.replaces_document_id)),
+        )
+        for row in rows
+    ])
 
 
 @router.post(
@@ -452,29 +466,32 @@ async def void_managed_document(
 ) -> ManagedDocumentItem:
     """
     Void a scoped managed document with an explicit reason and mark its numbering
-    reservation void. Artifacts and official number are retained; voiding does not delete or
-    recycle them. Missing document returns 404, forbidden lifecycle transition or invalid
-    reason 409. See the [document lifecycle
+    reservation void. Artifacts and the official number are retained. Pass the current
+    revision and a key for an audited, retryable command. A pending replacement returns
+    409 with its draft ID before any changes. Missing document returns 404 and incompatible
+    lifecycle state or changed revision returns 409. See the [document lifecycle
     contract](https://github.com/mvnby/air-api/blob/main/docs/document-module-architecture.md).
 
     Access requires an authenticated Manager session/JWT and live membership; see [Manager
     access](https://github.com/mvnby/air-api/blob/main/docs/api/authentication.md#manager).
     """
     try:
-        row = await ManagedDocumentService.void(
-            session,
-            tenant_scope=auth.tenant_scope(),
-            document_id=document_id,
-            reason=payload.reason,
-        )
-    except ManagedDocumentNotFoundError as exc:
-        raise _document_error(
-            404, VOID_MANAGER_MANAGED_DOCUMENT, "managed_document_not_found", exc
-        )
-    except (ManagedDocumentConflictError, ValueError) as exc:
-        raise _document_error(
-            409, VOID_MANAGER_MANAGED_DOCUMENT, "managed_document_conflict", exc
-        )
+        if auth.staff_user_id and payload.expected_document_revision is not None:
+            await execute_document_lifecycle_command(
+                session, actor=CommandActor.from_auth(auth), document_id=document_id,
+                action="void", reason=payload.reason, expected_revision=payload.expected_document_revision,
+                idempotency_key=payload.idempotency_key,
+            )
+            row = await ManagedDocumentService.get_document(
+                session, tenant_scope=auth.tenant_scope(), document_id=document_id,
+            )
+        else:
+            row = await ManagedDocumentService.void(
+                session, tenant_scope=auth.tenant_scope(), document_id=document_id,
+                reason=payload.reason, expected_revision=payload.expected_document_revision,
+            )
+    except (ValueError, PermissionError, PublicWriteIdempotencyUnavailable) as exc:
+        raise lifecycle_http_error(VOID_MANAGER_MANAGED_DOCUMENT, exc) from exc
     return await _document_item(session, auth, row)
 
 
@@ -656,6 +673,9 @@ async def _document_item(
     session: AsyncSession,
     auth: AuthenticatedUser,
     document,
+    *,
+    replacement_draft_id: int | None = None,
+    replacement_conflict: ReplacementConflict | None = None,
 ) -> ManagedDocumentItem:
     artifacts = []
     if document.tenant_id == auth.tenant_id:
@@ -664,10 +684,15 @@ async def _document_item(
             tenant_scope=auth.tenant_scope(),
             document_id=document.id,
         )
-    return _document_item_from_parts(document, artifacts)
+    return _document_item_from_parts(
+        document, artifacts, replacement_draft_id=replacement_draft_id,
+        replacement_conflict=replacement_conflict,
+    )
 
 
-def _document_item_from_parts(document, artifacts) -> ManagedDocumentItem:
+def _document_item_from_parts(
+    document, artifacts, *, replacement_draft_id=None, replacement_conflict=None,
+) -> ManagedDocumentItem:
     from modules.documents.application.draft_parameters import draft_revision, read_draft_parameters
     from modules.documents.domain import B2C_NATIVE_DOCUMENT_TYPES
     official_full_number = None
@@ -695,6 +720,13 @@ def _document_item_from_parts(document, artifacts) -> ManagedDocumentItem:
         # Older work acts included all goods without recording which line IDs they used.
         if saved_ids or not any(row.get("line.kind") == "product" for row in rows):
             scoped_products = saved_ids
+    readiness = _cached_customer_readiness(document)
+    if replacement_conflict is not None or document.status == "discarded":
+        readiness = DocumentCustomerReadiness(
+            checked=readiness.checked if readiness else False,
+            missing_fields=readiness.missing_fields if readiness else [],
+            can_issue=False, replacement_conflict=replacement_conflict,
+        )
     return ManagedDocumentItem(
         snapshot_total_amount=statement_values.get("totals.amount"),
         offer_terms=(document.render_snapshot or {}).get("meta", {}).get("offer_terms"),
@@ -710,7 +742,7 @@ def _document_item_from_parts(document, artifacts) -> ManagedDocumentItem:
         scope_product_line_ids=scoped_products,
         scope_site_ids=(document.scope_meta or {}).get("site_ids") or [],
         scope_equipment_ids=(document.scope_meta or {}).get("equipment_ids") or [],
-        revision=draft_revision(document, artifacts) if document.doc_type in {"act", "offer"} else None,
+        revision=draft_revision(document, artifacts) if document.internal_reference and document.render_snapshot else None,
         waybill_composition=((document.render_snapshot or {}).get("meta") or {}).get("waybill_composition"),
         repair_defect=(
             (document.render_snapshot or {}).get("meta", {}).get("draft_parameters", {}).get("repair_defect")
@@ -761,6 +793,8 @@ def _document_item_from_parts(document, artifacts) -> ManagedDocumentItem:
         base_document_id=document.base_document_id,
         base_customer_contract_id=document.base_customer_contract_id,
         replaces_document_id=document.replaces_document_id,
+        replacement_draft_id=replacement_draft_id,
+        replacement_conflict=replacement_conflict,
         issued_at=document.issued_at,
         sent_at=document.sent_at,
         signed_at=document.signed_at,
@@ -768,7 +802,7 @@ def _document_item_from_parts(document, artifacts) -> ManagedDocumentItem:
         void_reason=document.void_reason,
         google_edit_url=document.google_edit_url,
         created_at=document.created_at,
-        customer_readiness=_cached_customer_readiness(document),
+        customer_readiness=readiness,
         artifacts=[
             ManagedDocumentArtifactItem.model_validate(item) for item in artifacts
         ],

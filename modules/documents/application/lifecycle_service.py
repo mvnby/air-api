@@ -48,6 +48,7 @@ from .installation_context import staged_template_is_supported
 from .editable_draft_issue import load_editable_draft_for_issue
 from .context_builder import DocumentContextBuilder, DocumentContextSelection
 from .errors import (
+    DocumentRevisionConflictError,
     ManagedDocumentConflictError,
     ManagedDocumentGenerationError,
     ManagedDocumentNotFoundError,
@@ -62,7 +63,7 @@ from .open_contract_basis import validate_saved_basis_for_issue
 from .order_completion_coverage import COVERAGE_KEY, require_scope_in_template, validate_act_before_number_reservation
 from .offer_snapshot import replacement_offer_snapshot, supports_offer_blocks
 from .waybill_paper import check_waybill_tax_profile, prepare_stock_files
-from .replacement_guard import lock_replacement_target
+from .replacement_guard import lock_replacement_target, require_no_replacement_draft
 from .template_selection import (
     load_document_template_version,
     resolve_template_use_case,
@@ -195,8 +196,8 @@ class ManagedDocumentService:
         template_storage: TemplateSourceStorage | None = None,
         commit: bool = True,
     ) -> OrderDocument:
-        if selection.document_type == "offer":
-            # Use the same serialization boundary as proposal and customer edits.
+        if selection.document_type == "offer" or replaces_document_id is not None:
+            # Use the same order-first locks as issue, void and draft disposition.
             await session.execute(select(Order.id).where(
                 Order.id == selection.order_id, Order.tenant_id == tenant_scope.tenant_id,
                 Order.storefront_id == tenant_scope.storefront_id,
@@ -372,6 +373,8 @@ class ManagedDocumentService:
         document = await cls.get_document(
             session, tenant_scope=tenant_scope, document_id=document_id
         )
+        if document.status == DocumentStatus.DISCARDED:
+            raise ManagedDocumentConflictError("Черновик завершён")
         if (document.doc_type == "participant_statement" and document.status == "draft"
                 and not participant_statement_confirmed):
             raise ManagedDocumentConflictError("Перед выпуском подтвердите текст заявления, факты и требования конкретной закупки")
@@ -450,13 +453,14 @@ class ManagedDocumentService:
         if document.doc_type == "participant_statement" and not participant_statement_confirmed:
             raise ManagedDocumentConflictError("Перед выпуском подтвердите текст заявления, факты и требования конкретной закупки")
         await validate_saved_basis_for_issue(session, document=document, scope=tenant_scope)
-        if document.replaces_document_id:
+        replacement_source_id = document.replaces_document_id
+        if replacement_source_id is not None:
             await lock_replacement_target(
                 session,
                 tenant_scope=tenant_scope,
                 order_id=document.order_id,
                 document_type=document.doc_type,
-                target_document_id=document.replaces_document_id,
+                target_document_id=replacement_source_id,
                 replacement_document_id=document.id,
             )
 
@@ -580,6 +584,11 @@ class ManagedDocumentService:
                 raise ManagedDocumentConflictError(
                     "Статус документа изменился во время генерации"
                 )
+            if document.replaces_document_id != replacement_source_id:
+                raise ManagedDocumentConflictError(
+                    "Связь с исходным документом изменена. Проверьте черновик и повторите выпуск"
+                )
+            await validate_draft_source_context(session, document)
 
         await validate_for_issue(session, scope=tenant_scope, document=document)
         if document.doc_type == "participant_statement":
@@ -609,17 +618,15 @@ class ManagedDocumentService:
             tenant_id=tenant_scope.tenant_id,
             document_id=document_id,
         )
-        if document.replaces_document_id:
-            original = await cls._get_scoped_document(
+        if replacement_source_id is not None:
+            original = await lock_replacement_target(
                 session,
                 tenant_scope=tenant_scope,
-                document_id=document.replaces_document_id,
-                for_update=True,
+                order_id=document.order_id,
+                document_type=document.doc_type,
+                target_document_id=replacement_source_id,
+                replacement_document_id=document_id,
             )
-            if original is None or original.order_id != document.order_id:
-                raise ManagedDocumentConflictError(
-                    "Заменяемый документ больше недоступен"
-                )
             try:
                 replacement_state = transition_document(
                     cls._lifecycle_state(original),
@@ -654,6 +661,8 @@ class ManagedDocumentService:
         tenant_scope: TenantScope,
         document_id: int,
         reason: str,
+        expected_revision: str | None = None,
+        commit: bool = True,
     ) -> OrderDocument:
         document = await cls._get_scoped_document(
             session,
@@ -663,6 +672,18 @@ class ManagedDocumentService:
         )
         if document is None:
             raise ManagedDocumentNotFoundError("Документ не найден")
+        if expected_revision is not None:
+            from .draft_parameters import draft_revision
+
+            if document.status == DocumentStatus.VOID and document.void_reason == reason.strip():
+                return document
+            artifacts = await cls._artifacts(session, tenant_scope.tenant_id, document_id)
+            current_revision = draft_revision(document, artifacts)
+            if expected_revision != current_revision:
+                raise DocumentRevisionConflictError(
+                    document_id=document_id, revision=current_revision, status=document.status,
+                )
+        await require_no_replacement_draft(session, tenant_scope=tenant_scope, source=document)
         if document.doc_type == "contract_amendment":
             from .contract_amendments import load_basis
             await load_basis(session, scope=tenant_scope, order_id=document.order_id,
@@ -680,8 +701,11 @@ class ManagedDocumentService:
             document_id=document_id,
         )
         session.add(document)
-        await cls._commit(session, "Не удалось аннулировать документ")
-        await session.refresh(document)
+        if commit:
+            await cls._commit(session, "Не удалось аннулировать документ")
+            await session.refresh(document)
+        else:
+            await session.flush()
         return document
 
     @staticmethod

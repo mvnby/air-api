@@ -23,7 +23,7 @@ import {
 import { getApiErrorMessage } from '../../../utils/api-errors';
 import { toLocalDateTimeInput } from '../../../utils/datetime';
 import { confirmDialog } from '../../../services/ui-feedback';
-import { checksCustomerTemplate, customerFieldsAllowIssue } from '../model/customer-document-readiness';
+import { checksCustomerTemplate, customerFieldsAllowIssue, documentReplacementConflict } from '../model/customer-document-readiness';
 import { previousContractAct, type ContractActConfirmation, type PreviousContractAct } from '../model/contract-act-number';
 import {
   createDefaultConsumerDocumentTerms,
@@ -61,6 +61,7 @@ import { offerTermsError, supportsOfferBlocks } from '../model/offer-terms';
 
 type ManagedWorkspaceInput = {
   orderId: () => number;
+  canUseStaffDocumentCommands?: () => boolean;
   customerContext?: () => unknown;
   repairOrder?: () => ManagerOrderDetailResponse;
   waybillSelection?: () => ManagedDocumentDraftPayload['waybill_composition'];
@@ -78,6 +79,14 @@ type ManagedWorkspaceInput = {
 type IssueAction = {
   isCurrent: () => boolean;
   canIssue: () => boolean;
+};
+
+type DocumentLifecycleAction = 'detach' | 'discard' | 'void';
+
+const documentLifecycleMessages = {
+  detach: { success: 'Черновик теперь самостоятельное КП.', failure: 'Не удалось отделить КП от исходного документа' },
+  discard: { success: 'Черновик закрыт и сохранён в истории.', failure: 'Не удалось закрыть черновик' },
+  void: { success: 'Документ аннулирован. Номер не будет выдан повторно.', failure: 'Не удалось аннулировать документ' },
 };
 
 type ConsumerDefaultField = 'equipment_brand' | 'equipment_model' | 'goods_warranty_months' | 'goods_warranty_terms';
@@ -177,6 +186,12 @@ export const useManagedDocumentWorkspace = (input: ManagedWorkspaceInput) => {
   const versionLoadError = ref('');
   const voidTarget = ref<ManagedDocumentItem | null>(null);
   const voidReason = ref('');
+  const cancelVoid = () => {
+    voidTarget.value = null;
+    voidReason.value = '';
+  };
+  const lifecycleCommandKeys = new Map<string, string>();
+  let lifecycleConfirmation: AbortController | null = null;
   let workspaceActive = true;
   let workspaceGeneration = 0;
   const pendingMutations = new Set<{ cancel: () => void; isCurrent: () => boolean }>();
@@ -199,6 +214,9 @@ export const useManagedDocumentWorkspace = (input: ManagedWorkspaceInput) => {
     workspaceGeneration += 1;
     issueActionGeneration += 1;
     cancelStaleMutations();
+    lifecycleConfirmation?.abort();
+    lifecycleCommandKeys.clear();
+    cancelVoid();
     requestId += 1;
     busy.value = false;
   }, { flush: 'sync' });
@@ -207,6 +225,7 @@ export const useManagedDocumentWorkspace = (input: ManagedWorkspaceInput) => {
     workspaceGeneration += 1;
     issueActionGeneration += 1;
     cancelStaleMutations();
+    lifecycleConfirmation?.abort();
     requestId += 1;
   });
 
@@ -220,6 +239,7 @@ export const useManagedDocumentWorkspace = (input: ManagedWorkspaceInput) => {
       if (!isCurrent() || document.order_id !== orderId) return false;
       const current = documents.value.find((item) => item.id === document.id);
       return current?.order_id === orderId && current.status === 'draft'
+        && !documentReplacementConflict(current)
         && current.doc_type === document.doc_type
         && current.document_template_id === document.document_template_id
         && current.template_version_id === document.template_version_id;
@@ -856,13 +876,17 @@ export const useManagedDocumentWorkspace = (input: ManagedWorkspaceInput) => {
 
   const checkDocumentReadiness = async (document: ManagedDocumentItem, action = beginIssueAction(document)) => {
     if (!action.canIssue()) return false;
-    if (document.status !== 'draft' || !checksCustomerTemplate(document.doc_type)) return true;
+    if (!document.replaces_document_id && !checksCustomerTemplate(document.doc_type)) return true;
     busy.value = true;
     try {
       const readiness = await ManagerDocumentSystemService.getManagerManagedDocumentReadiness(document.id);
       if (!action.canIssue()) return false;
       documents.value = documents.value.map((item) => item.id === document.id
-        ? { ...item, customer_readiness: readiness } : item);
+        ? { ...item, customer_readiness: readiness, replacement_conflict: readiness.replacement_conflict } : item);
+      if (readiness.replacement_conflict) {
+        input.notify(readiness.replacement_conflict.message, 'error');
+        return false;
+      }
       if (!customerFieldsAllowIssue(readiness, document.doc_type)) throw new Error(
         `Перед выпуском заполните данные и обновите черновик: ${readiness.missing_fields?.filter(field => field.critical).map(field => field.label).join(', ')}`,
       );
@@ -942,27 +966,81 @@ export const useManagedDocumentWorkspace = (input: ManagedWorkspaceInput) => {
     }
   };
 
+  const mutateDocumentLifecycle = async (document: ManagedDocumentItem, action: DocumentLifecycleAction, reason = '') => {
+    const orderId = input.orderId();
+    if (busy.value || !workspaceActive || document.order_id !== orderId) return;
+    const generation = workspaceGeneration;
+    const isCurrent = () => workspaceActive && generation === workspaceGeneration;
+    const messages = documentLifecycleMessages[action];
+    const intent = JSON.stringify([action, document.id, document.revision, reason]);
+    const confirmation = action === 'discard' ? new AbortController() : null;
+    busy.value = true;
+    try {
+      if (confirmation) {
+        lifecycleConfirmation = confirmation;
+        const confirmed = await confirmDialog({
+          title: 'Закрыть черновик КП?',
+          description: 'Черновик останется в истории без возможности выпуска.',
+          confirmText: 'Закрыть черновик',
+          variant: 'danger',
+          signal: confirmation.signal,
+        });
+        if (!confirmed || !isCurrent()) return;
+      }
+
+      const current = documents.value.find((item) => item.id === document.id);
+      if (!current || current.status !== document.status || (action === 'void' && current.replacement_draft_id)) return;
+      let payload;
+      if (document.revision && input.canUseStaffDocumentCommands?.()) {
+        let key = lifecycleCommandKeys.get(intent);
+        if (!key) {
+          key = crypto.randomUUID();
+          lifecycleCommandKeys.set(intent, key);
+        }
+        payload = { expected_document_revision: document.revision, idempotency_key: key };
+      }
+      if (action === 'void') {
+        await awaitMutation(ManagerDocumentSystemService.voidManagerManagedDocument(document.id, { reason, ...payload }), isCurrent);
+      } else if (action === 'detach' && payload) {
+        await awaitMutation(ManagerDocumentSystemService.detachManagerManagedDocumentReplacement(document.id, payload), isCurrent);
+      } else if (payload) {
+        await awaitMutation(ManagerDocumentSystemService.discardManagerManagedDocumentDraft(document.id, payload), isCurrent);
+      } else {
+        return;
+      }
+      if (!isCurrent()) return;
+      lifecycleCommandKeys.delete(intent);
+      if (action === 'void') cancelVoid();
+      await loadDocuments(isCurrent);
+      if (!isCurrent()) return;
+      input.refresh();
+      input.notify(messages.success);
+    } catch (error) {
+      if (!isCurrent()) return;
+      input.notify(`${messages.failure}: ${getApiErrorMessage(error)}`, 'error');
+      if ((error as { status?: number } | null)?.status === 409) {
+        if (action === 'void') cancelVoid();
+        await loadDocuments(isCurrent);
+      }
+    } finally {
+      if (lifecycleConfirmation === confirmation) lifecycleConfirmation = null;
+      if (isCurrent()) busy.value = false;
+    }
+  };
+
   const requestVoid = (document: ManagedDocumentItem) => {
+    if (document.replacement_draft_id) return;
     voidTarget.value = document;
     voidReason.value = '';
   };
 
-  const voidDocument = async () => {
+  const voidDocument = () => {
     if (!voidTarget.value || !voidReason.value.trim()) return;
-    busy.value = true;
-    try {
-      await ManagerDocumentSystemService.voidManagerManagedDocument(voidTarget.value.id, { reason: voidReason.value.trim() });
-      voidTarget.value = null;
-      voidReason.value = '';
-      await loadDocuments();
-      input.refresh();
-      input.notify('Документ аннулирован. Номер не будет выдан повторно.');
-    } catch (error) {
-      input.notify(`Не удалось аннулировать: ${getApiErrorMessage(error)}`, 'error');
-    } finally {
-      busy.value = false;
-    }
+    return mutateDocumentLifecycle(voidTarget.value, 'void', voidReason.value.trim());
   };
+
+  const detachReplacement = (document: ManagedDocumentItem) => mutateDocumentLifecycle(document, 'detach');
+  const discardOfferDraft = (document: ManagedDocumentItem) => mutateDocumentLifecycle(document, 'discard');
 
   const cancelReplacement = () => {
     if (!replacesDocumentId.value) return;
@@ -1088,9 +1166,12 @@ export const useManagedDocumentWorkspace = (input: ManagedWorkspaceInput) => {
     customerReadiness,
     checkDocumentReadiness,
     beginIssueAction,
+    cancelVoid,
     updateConsumerTerms,
     createDraft,
     deleteDraft,
+    detachReplacement,
+    discardOfferDraft,
     documentType,
     documents,
     downloadArtifact,

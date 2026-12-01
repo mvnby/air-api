@@ -4,5 +4,7 @@
 /* eslint-disable */
 export type ManagedDocumentVoidPayload = {
     reason: string;
+    expected_document_revision?: (string | null);
+    idempotency_key?: (string | null);
 };
 

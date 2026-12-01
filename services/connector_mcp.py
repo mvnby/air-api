@@ -42,7 +42,10 @@ from modules.documents.application.external_order_documents import (
 )
 from services.connector_file_service import ConnectorFileError, ConnectorFileUnavailable
 from services.maintenance_observation_service import ObservationConflict, ObservationNotFound
-from modules.documents.application.errors import ManagedDocumentConflictError, ManagedDocumentNotFoundError, ManagedDocumentError
+from modules.documents.application.errors import (
+    DocumentRevisionConflictError, ManagedDocumentConflictError, ManagedDocumentNotFoundError, ManagedDocumentError,
+)
+from modules.documents.application.replacement_guard import DependentReplacementDraftError
 from modules.documents.application.context_builder import DocumentContextError
 from services.mail_workspace_access import MailStateConflictError, MailVersionConflictError
 
@@ -238,6 +241,15 @@ class ConnectorMCPApplication:
             return _tool_error("version_conflict", str(exc), status=409)
         except ExternalDocumentConflictError as exc:
             return _tool_error("document_conflict", str(exc), status=409)
+        except DocumentRevisionConflictError as exc:
+            return _tool_error("version_conflict", str(exc), status=409, details={
+                "document_id": exc.document_id, "current_revision": exc.revision, "status": exc.status,
+                "next_step": "get_service_order_offer",
+            })
+        except DependentReplacementDraftError as exc:
+            return _tool_error("replacement_draft_exists", str(exc), status=409, details={
+                "replacement_draft_id": exc.draft_id, "next_step": "get_service_order_offer",
+            })
         except (PersonalTaskVersionConflictError, PersonalTaskStatusConflictError, IncomingVersionConflict, LeadVersionConflict,
                 ObservationConflict, ManagedDocumentConflictError, OrderInspectionConflict) as exc:
             return _tool_error("version_conflict", str(exc), status=409, details=resume)

@@ -8,7 +8,7 @@ import DocumentSendModal from '../../../components/orders/DocumentSendModal.vue'
 import { getOrderDocumentAccess } from '../../../components/orders/order-document-access';
 import { MANAGER_CAPABILITY, hasManagerCapability } from '../../../manager-capabilities';
 import { managerSession } from '../../../services/manager-session';
-import { readOrderPage } from '../../../services/order-navigation';
+import { orderPageUrl, readOrderPage } from '../../../services/order-navigation';
 import { navigateManager, openManagerChild } from '../../../services/manager-navigation-history';
 import { useManagedDocumentWorkspace } from '../composables/use-managed-document-workspace';
 import ConsumerDocumentTermsPanel from './ConsumerDocumentTermsPanel.vue';
@@ -50,7 +50,7 @@ import { isCustomerEquipmentWorkAct } from '../model/consumer-document-terms';
 import { proposalLineTotalCents } from '../model/installation-two-stages';
 import { isBusinessTermsDocumentType } from '../model/business-document-terms';
 import { contractScenarioForWorkflow, withContractScenario, type ContractScenario } from '../model/business-document-terms';
-import { checksCustomerTemplate, getCustomerDocumentWarnings, manualFieldLabels } from '../model/customer-document-readiness';
+import { checksCustomerTemplate, documentReplacementConflict, getCustomerDocumentWarnings, manualFieldLabels } from '../model/customer-document-readiness';
 import {
   hasInitialDocumentForm, BUSINESS_NATIVE_DOCUMENT_TYPES,
   CONSUMER_NATIVE_DOCUMENT_TYPES,
@@ -112,7 +112,7 @@ const externalEvidenceScope = computed(() => {
   const auth = managerSession.auth.value;
   return auth?.tenant_id && auth.storefront_id ? `${auth.tenant_id}:${auth.storefront_id}` : null;
 });
-const canWriteExternalEvidence = computed(() => {
+const canUseStaffDocumentCommands = computed(() => {
   const auth = managerSession.auth.value;
   return Boolean(auth?.staff_user_id && !auth.demo_read_only && !auth.must_change_password
     && ['owner', 'admin', 'manager'].includes(auth.role || ''));
@@ -137,6 +137,7 @@ const actComposition = useNativeActComposition(
 );
 const actSites = useOrderActSites(() => props.order.id);
 const workspace = useManagedDocumentWorkspace({
+  canUseStaffDocumentCommands: () => canUseStaffDocumentCommands.value,
   completionSiteIds: () => actSites.selectedIds.value,
   waybillSelection: () => waybillSelection.value,
   actScope: () => actComposition.payload.value,
@@ -194,7 +195,10 @@ const visibleNativeDocuments = computed(() => {
 });
 const draftCount = computed(() => visibleNativeDocuments.value.filter((document) => document.status === 'draft').length);
 const documentGroups = computed(() => groupDocumentVersions(visibleNativeDocuments.value));
+const reviewDocumentId = ref<number | null>(null);
+watch(() => props.order.id, () => { reviewDocumentId.value = null; }, { flush: 'sync' });
 const linkedDocumentId = computed(() => {
+  if (reviewDocumentId.value) return reviewDocumentId.value;
   const location = new URL(window.location.href);
   if (readOrderPage(location.href)?.orderId !== props.order.id || location.searchParams.get('section') !== 'documents') return null;
   if (location.searchParams.get('action') === 'attachExternalDocument') return null;
@@ -202,12 +206,21 @@ const linkedDocumentId = computed(() => {
   return ids.length === 1 && /^[1-9]\d*$/.test(ids[0]!) ? Number(ids[0]) : null;
 });
 const linkedCard = ref<HTMLElement | null>(null);
-watch(linkedCard, card => {
-  if (card) {
-    card.focus({ preventScroll: true });
-    card.scrollIntoView?.({ block: 'center' });
-  }
-}, { flush: 'post' });
+const focusLinkedCard = (card: HTMLElement | null) => {
+  card?.focus({ preventScroll: true });
+  card?.scrollIntoView?.({ block: 'center' });
+};
+watch(linkedCard, focusLinkedCard, { flush: 'post' });
+const reviewReplacementDraft = (id: number) => {
+  if (linkedDocumentId.value === id) focusLinkedCard(linkedCard.value);
+  else reviewDocumentId.value = id;
+};
+const replacementDraftHref = (id: number) => {
+  const returnTo = readOrderPage(window.location.href)?.returnTo;
+  const url = new URL(orderPageUrl(props.order.id, returnTo, null, 'documents'), window.location.origin);
+  url.searchParams.set('documentId', String(id));
+  return `${url.pathname}${url.search}`;
+};
 const isRepairOrder = computed(() => (props.workflowType || props.order.workflow_type) === 'repair');
 const documentTypes = computed(() => {
   const byAudience = documentAudience.value === 'business' ? BUSINESS_NATIVE_DOCUMENT_TYPES : CONSUMER_NATIVE_DOCUMENT_TYPES;
@@ -487,6 +500,17 @@ const draftParametersSaved = async (documentId: number) => {
 const canChangeDraft = (document: Parameters<typeof workspace.issue>[0]) => document.status === 'draft'
   && !document.official_number && !document.official_date && !document.issued_at
   && (document.artifacts || []).every((item) => item.kind === 'source_docx');
+const canDiscardOfferDraft = (document: ManagedDocumentItem) =>
+  document.status === 'draft' && document.doc_type === 'offer' && Boolean(document.revision);
+const documentIssueBlockedReason = (document: ManagedDocumentItem) =>
+  documentReplacementConflict(document)?.message || workspace.issueBlockedReason.value;
+const currentDocumentTitle = (document: ManagedDocumentItem) => {
+  if (document.status !== 'draft') return officialDocumentTitle(document);
+  const type = documentTypeName(document.doc_type);
+  return document.official_number
+    ? `${type} · зарезервирован № ${document.official_full_number || document.official_number}`
+    : `${type} · номер ещё не присвоен`;
+};
 
 type TemplateTarget = {
   legalEntityId: number; templateId: number; sourceVersionId: number; documentType: string; draftId?: number;
@@ -603,7 +627,7 @@ defineExpose({
 
     <ExternalOrderDocuments
       :order-id="order.id" :proposal-id="proposalId" :scope-key="externalEvidenceScope"
-      :can-import="canWriteExternalEvidence && access.canUpload" :can-write="canWriteExternalEvidence" :native-revision="nativeEvidenceRevision"
+      :can-import="canUseStaffDocumentCommands && access.canUpload" :can-write="canUseStaffDocumentCommands" :native-revision="nativeEvidenceRevision"
       @updated="externalDocuments = $event" @site-filter="documentSiteFilter = $event" @refresh="emit('refresh')" @toast="emit('toast', $event)"
     />
 
@@ -628,7 +652,7 @@ defineExpose({
           <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div class="min-w-0">
               <div class="flex flex-wrap items-center gap-2">
-                <h4 class="font-bold text-slate-900 dark:text-white">{{ document.status === 'draft' ? `${documentTypeName(document.doc_type)} · номер ещё не присвоен` : officialDocumentTitle(document) }}</h4>
+                <h4 class="font-bold text-slate-900 dark:text-white">{{ currentDocumentTitle(document) }}</h4>
                 <span class="rounded-full px-2 py-0.5 text-[11px] font-bold" :class="managedDocumentStatusClass(document.status)">{{ managedDocumentStatus(document.status) }}</span>
                 <span v-if="document.business_role === 'offer'" class="rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-bold text-violet-800">Счёт-оферта</span>
               </div>
@@ -643,6 +667,21 @@ defineExpose({
                 К договору № {{ document.basis_number || 'не указан' }} от {{ document.basis_date || 'не указана' }} (CRM #{{ document.base_document_id }}). Допработы: {{ document.amendment_change_amount }} BYN; расчётный итог: {{ document.amendment_new_total }} BYN.
               </p>
               <p v-if="document.replaces_document_id" class="mt-1 text-xs font-semibold text-blue-600">Заменяет CRM-документ #{{ document.replaces_document_id }}</p>
+              <p v-if="documentReplacementConflict(document)" role="status" class="mt-2 text-sm text-amber-800 dark:text-amber-300">
+                {{ documentReplacementConflict(document)?.message }}
+                <span v-if="documentReplacementConflict(document)?.can_detach && access.canReplace && !canUseStaffDocumentCommands">
+                  Для восстановления войдите под учётной записью сотрудника.
+                </span>
+              </p>
+              <p v-if="document.replacement_draft_id" class="mt-2 text-sm text-amber-800 dark:text-amber-300">
+                Аннулирование заблокировано, пока активен черновик замены.
+                <button v-if="visibleNativeDocuments.some(item => item.id === document.replacement_draft_id)" class="font-semibold underline underline-offset-2" type="button" @click="reviewReplacementDraft(document.replacement_draft_id)">
+                  Открыть черновик #{{ document.replacement_draft_id }}
+                </button>
+                <a v-else :href="replacementDraftHref(document.replacement_draft_id)" target="_blank" rel="noopener" class="font-semibold underline underline-offset-2">
+                  Открыть черновик #{{ document.replacement_draft_id }}
+                </a>
+              </p>
               <p v-if="document.void_reason" class="mt-1 text-xs text-rose-600">Причина: {{ document.void_reason }}</p>
               <p v-if="document.status === 'draft' && document.offer_terms && document.offer_customer_id !== (order.customer?.id ?? null)" class="mt-1 text-xs text-amber-700 dark:text-amber-300">
                 Клиент заказа изменился. Проверьте обновление данных в параметрах КП.
@@ -654,7 +693,7 @@ defineExpose({
                 <input v-model="workspace.participantStatementConfirmations.value[document.id]" type="checkbox" :data-testid="`participant-statement-confirm-${document.id}`" />
                 <span>Проверил(а) текущий текст заявления, достоверность фактов и требования этой закупки.</span>
               </label>
-              <button v-if="document.status === 'draft' && access.canCreate && workspace.contractActPrompt.value?.documentId !== document.id" class="native-action-primary" type="button" :disabled="workspace.busy.value || googleDraftBusy(document.id) || Boolean(workspace.issueBlockedReason.value) || editingDraftId === document.id || (document.doc_type === 'participant_statement' && !workspace.participantStatementConfirmations.value[document.id])" :title="workspace.issueBlockedReason.value" @click="issueDocument(document)">Выпустить</button>
+              <button v-if="document.status === 'draft' && access.canCreate && workspace.contractActPrompt.value?.documentId !== document.id" class="native-action-primary" type="button" :disabled="workspace.busy.value || googleDraftBusy(document.id) || Boolean(documentIssueBlockedReason(document)) || editingDraftId === document.id || (document.doc_type === 'participant_statement' && !workspace.participantStatementConfirmations.value[document.id])" :title="documentIssueBlockedReason(document)" @click="issueDocument(document)">Выпустить</button>
               <button v-if="document.status === 'draft'" class="native-action" type="button" :disabled="workspace.busy.value || googleDraftBusy(document.id) || Boolean(workspace.issueBlockedReason.value)" @click="workspace.previewDraft(document)">
                 <Eye :size="17" class="shrink-0" aria-hidden="true" />Предпросмотр
               </button>
@@ -678,27 +717,31 @@ defineExpose({
                 class="native-action" type="button" :disabled="workspace.busy.value || googleDraftBusy(document.id) || editingDraftId === document.id"
                 data-testid="edit-draft-template" @click="editTemplate(document)">Редактировать шаблон</button>
               <button v-if="canChangeDraft(document) && access.canCreate" class="native-action" type="button" :disabled="workspace.busy.value || googleDraftBusy(document.id)" @click="editingDraftId = editingDraftId === document.id ? null : document.id">{{ document.doc_type === 'ttn1' ? 'Груз и параметры' : 'Изменить параметры' }}</button>
-              <button v-if="canChangeDraft(document) && !document.maintenance_source_order_id && access.canDelete" class="native-action-danger" type="button" :disabled="workspace.busy.value || googleDraftBusy(document.id)" @click="workspace.deleteDraft(document)">Удалить черновик</button>
-              <template v-if="['issued', 'sent', 'signed'].includes(document.status) && !document.maintenance_source_order_id && access.canReplace">
+              <button v-if="document.status === 'draft' && document.revision && documentReplacementConflict(document)?.can_detach && access.canReplace && canUseStaffDocumentCommands" class="native-action" type="button" :disabled="workspace.busy.value || googleDraftBusy(document.id) || editingDraftId === document.id" @click="workspace.detachReplacement(document)">Сделать самостоятельным КП</button>
+              <template v-if="!document.maintenance_source_order_id && access.canDelete">
+                <button v-if="canDiscardOfferDraft(document) && canUseStaffDocumentCommands" class="native-action-danger" type="button" :disabled="workspace.busy.value || googleDraftBusy(document.id) || editingDraftId === document.id" @click="workspace.discardOfferDraft(document)">Закрыть черновик</button>
+                <button v-else-if="canChangeDraft(document)" class="native-action-danger" type="button" :disabled="workspace.busy.value || googleDraftBusy(document.id)" @click="workspace.deleteDraft(document)">Удалить черновик</button>
+              </template>
+              <template v-if="['issued', 'sent', 'signed'].includes(document.status) && !document.maintenance_source_order_id && !document.replacement_draft_id && access.canReplace">
                 <a v-if="technicalReplacementHref(document)" :href="technicalReplacementHref(document)" class="native-action" target="_blank" rel="noopener">Создать исправленную редакцию</a>
                 <button v-else-if="!isOrderTechnicalAct(document)" class="native-action" type="button" @click="prepareReplacement(document)">Создать исправленную редакцию</button>
               </template>
               <a v-if="document.maintenance_source_order_id" :href="`/manager/orders/kanban?orderId=${document.maintenance_source_order_id}`" target="_blank" rel="noopener" class="native-action">Исходное ТО #{{ document.maintenance_source_order_id }} · замечания и новые версии</a>
-              <button v-if="['issued', 'sent', 'signed'].includes(document.status) && access.canReplace" class="native-action-danger" type="button" @click="workspace.requestVoid(document)">Аннулировать</button>
+              <button v-if="['issued', 'sent', 'signed'].includes(document.status) && !document.replacement_draft_id && access.canReplace" class="native-action-danger" type="button" :disabled="workspace.busy.value" @click="workspace.requestVoid(document)">Аннулировать</button>
             </div>
           </div>
 
           <ContractActNumberConfirmation
             v-if="document.status === 'draft' && access.canCreate && workspace.contractActPrompt.value?.documentId === document.id"
             :previous="workspace.contractActPrompt.value.previous"
-            :busy="workspace.busy.value || googleDraftBusy(document.id) || Boolean(workspace.issueBlockedReason.value) || editingDraftId === document.id"
+            :busy="workspace.busy.value || googleDraftBusy(document.id) || Boolean(documentIssueBlockedReason(document)) || editingDraftId === document.id"
             @confirm="issueDocument(document, $event)" @cancel="workspace.contractActPrompt.value = null"
           />
           <DraftParametersEditor v-if="editingDraftId === document.id && canChangeDraft(document) && access.canCreate" :key="`${order.id}:${document.id}`" :document="document" :disabled="workspace.busy.value || googleDraftBusy(document.id)" @close="editingDraftId = null" @saved="draftParametersSaved(document.id)" @toast="(message, type) => emit('toast', { message, type })" />
-          <form v-if="workspace.voidTarget.value?.id === document.id" class="mt-3 flex flex-col gap-2 rounded-lg bg-rose-50 p-3 sm:flex-row sm:items-end" @submit.prevent="workspace.voidDocument">
+          <form v-if="workspace.voidTarget.value?.id === document.id && !document.replacement_draft_id && access.canReplace" class="mt-3 flex flex-col gap-2 rounded-lg bg-rose-50 p-3 sm:flex-row sm:items-end" @submit.prevent="workspace.voidDocument">
             <label class="native-field flex-1"><span>Причина аннулирования</span><input v-model="workspace.voidReason.value" class="native-input" placeholder="Ошибка в реквизитах" /></label>
             <button class="native-action-danger h-10" type="submit" :disabled="workspace.busy.value || !workspace.voidReason.value.trim()">Подтвердить</button>
-            <button class="native-action h-10" type="button" @click="workspace.voidTarget.value = null">Отмена</button>
+            <button class="native-action h-10" type="button" :disabled="workspace.busy.value" @click="workspace.cancelVoid">Отмена</button>
           </form>
           <DocumentVersionHistory :documents="previousVersions" class="mt-3 border-t border-slate-100 pt-2 dark:border-slate-800" :test-id="`previous-versions-${document.id}`" @download="workspace.downloadArtifact" />
         </article>

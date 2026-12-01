@@ -32,8 +32,10 @@ import type { ManagedDocumentDraftParameters } from '../models/ManagedDocumentDr
 import type { ManagedDocumentDraftParameterUpdate } from '../models/ManagedDocumentDraftParameterUpdate';
 import type { ManagedDocumentDraftPayload } from '../models/ManagedDocumentDraftPayload';
 import type { ManagedDocumentItem } from '../models/ManagedDocumentItem';
+import type { ManagedDocumentLifecycleReceipt } from '../models/ManagedDocumentLifecycleReceipt';
 import type { ManagedDocumentListResponse } from '../models/ManagedDocumentListResponse';
 import type { ManagedDocumentReadinessResponse } from '../models/ManagedDocumentReadinessResponse';
+import type { ManagedDocumentRevisionCommand } from '../models/ManagedDocumentRevisionCommand';
 import type { ManagedDocumentVoidPayload } from '../models/ManagedDocumentVoidPayload';
 import type { NativeDocumentTemplateCreatePayload } from '../models/NativeDocumentTemplateCreatePayload';
 import type { NativeDocumentTemplateItem } from '../models/NativeDocumentTemplateItem';
@@ -1556,9 +1558,10 @@ export class ManagerDocumentSystemService {
     /**
      * Void Managed Document
      * Void a scoped managed document with an explicit reason and mark its numbering
-     * reservation void. Artifacts and official number are retained; voiding does not delete or
-     * recycle them. Missing document returns 404, forbidden lifecycle transition or invalid
-     * reason 409. See the [document lifecycle
+     * reservation void. Artifacts and the official number are retained. Pass the current
+     * revision and a key for an audited, retryable command. A pending replacement returns
+     * 409 with its draft ID before any changes. Missing document returns 404 and incompatible
+     * lifecycle state or changed revision returns 409. See the [document lifecycle
      * contract](https://github.com/mvnby/air-api/blob/main/docs/document-module-architecture.md).
      *
      * Access requires an authenticated Manager session/JWT and live membership; see [Manager
@@ -1666,6 +1669,67 @@ export class ManagerDocumentSystemService {
         });
     }
     /**
+     * Detach Managed Document Replacement
+     * Make a native offer draft standalone when its original offer was voided.
+     *
+     * Preserves its exact snapshot, template, artifacts and any existing reservation.
+     * Records the source ID in audit. Requires live Manager membership, the current
+     * draft revision and an idempotency key. Missing records return 404, changed
+     * revisions or incompatible state 409, and a busy command can be retried with
+     * the same payload and key. Issuance remains a separate action.
+     * @param documentId
+     * @param requestBody
+     * @returns ManagedDocumentLifecycleReceipt Successful Response
+     * @throws ApiError
+     */
+    public static detachManagerManagedDocumentReplacement(
+        documentId: number,
+        requestBody: ManagedDocumentRevisionCommand,
+    ): CancelablePromise<ManagedDocumentLifecycleReceipt> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/api/manager/document-system/documents/{document_id}/detach-replacement',
+            path: {
+                'document_id': documentId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Discard Managed Document Draft
+     * Finish an unused native offer draft while retaining its audit and snapshot.
+     *
+     * The source offer keeps its state. An existing number reservation is kept
+     * permanently and marked void. Requires live Manager membership, the current
+     * draft revision and an idempotency key. Missing records return 404, changed
+     * revisions or incompatible state 409. Repeat the same key and payload on retry.
+     * @param documentId
+     * @param requestBody
+     * @returns ManagedDocumentLifecycleReceipt Successful Response
+     * @throws ApiError
+     */
+    public static discardManagerManagedDocumentDraft(
+        documentId: number,
+        requestBody: ManagedDocumentRevisionCommand,
+    ): CancelablePromise<ManagedDocumentLifecycleReceipt> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/api/manager/document-system/documents/{document_id}/discard',
+            path: {
+                'document_id': documentId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
      * Check Managed Document Readiness
      * Read the selected native version and scoped order facts without creating a draft
      * or reserving a number. Repair defect acts, retail receipts, and warranty certificates
@@ -1704,10 +1768,11 @@ export class ManagerDocumentSystemService {
     }
     /**
      * Get Managed Document Readiness
-     * Check a scoped draft's persisted facts against its frozen native template.
+     * Check a scoped draft's frozen facts and current replacement source.
      *
      * Reads source bytes without refreshing the snapshot or calling an edit provider.
-     * Issued documents are not rechecked. Missing/inaccessible documents return 404,
+     * Returns the source conflict when a replacement is blocked. Issued documents
+     * are not rechecked. Missing/inaccessible documents return 404,
      * incompatible context 409, unavailable source 503 and invalid snapshot 400.
      * Manager membership is required. The issuance service repeats this check.
      * @param documentId
