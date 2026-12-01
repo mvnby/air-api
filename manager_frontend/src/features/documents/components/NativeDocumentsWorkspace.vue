@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { defineManagerAsyncComponent } from '../../../services/manager-async-component';
 import { computed, nextTick, ref, watch } from 'vue';
-import { Archive, Ban, CheckCheck, ChevronDown, ClipboardCheck, Download, Ellipsis, Eye, FilePenLine, FileText, Hammer, Handshake, House, LoaderCircle, PenLine, ReceiptText, Route, Send, SlidersHorizontal, Trash2, Truck, Wrench } from 'lucide-vue-next';
+import { Archive, Ban, CheckCheck, ChevronDown, ClipboardCheck, Download, Ellipsis, Eye, FilePenLine, FilePlus2, FileText, Hammer, Handshake, House, LoaderCircle, PenLine, ReceiptText, Route, Send, SlidersHorizontal, Trash2, Truck, Wrench } from 'lucide-vue-next';
 import { DOCUMENT_ROLE_OPTIONS, EXTERNAL_CONTRACT_FILE_ACCEPT } from '../model/document-constants';
 import { ManagerDocsService, type ManagedDocumentItem, type ManagerOrderDetailResponse, type ManagerOrderDocumentItem } from '../../../client';
 import DocumentSendModal from '../../../components/orders/DocumentSendModal.vue';
@@ -629,13 +629,13 @@ defineExpose({
       :documents="sendableDocuments"
       @sent="handleEmailSent"
     />
-    <div class="flex flex-col gap-3 border-b border-slate-100 pb-4 dark:border-slate-800 sm:flex-row sm:items-start sm:justify-between">
-      <div>
-        <div class="flex flex-wrap items-center gap-2">
-          <h3 class="font-['Space_Grotesk'] text-lg font-bold text-slate-900 dark:text-white">Документы CRM</h3><p v-if="activeProposal" class="text-sm text-slate-500" data-testid="document-proposal-context">Вариант: {{ activeProposal.name }}</p>
-          <span class="rounded-full bg-brand-100 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-brand-800 dark:bg-brand-950/60 dark:text-brand-300">DOCX + PDF</span>
+    <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4 dark:border-slate-800">
+      <div class="min-w-0">
+        <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+          <h3 class="text-lg font-bold text-slate-900 dark:text-white">Документы CRM</h3>
+          <p v-if="activeProposal" class="min-w-0 break-words text-sm text-slate-500 dark:text-slate-400" data-testid="document-proposal-context">Вариант: {{ activeProposal.name }}</p>
         </div>
-        <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">Выберите тип → создайте черновик → проверьте PDF → выпустите документ → отправьте клиенту.</p>
+        <p v-if="access.canCreate && !workspace.loading.value && !workspace.documents.value.length" class="mt-1 text-xs text-slate-500 dark:text-slate-400">Создайте черновик, чтобы проверить документ перед выпуском.</p>
         <p v-if="googleEditor.connectionState.value === 'connected'" class="mt-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300" data-testid="document-google-connected">
           Google подключён<span v-if="googleEditor.accountLabel.value">: {{ googleEditor.accountLabel.value }}</span>. Черновики можно править онлайн; изменения сохраняются в CRM после возвращения во вкладку.
         </p>
@@ -644,8 +644,16 @@ defineExpose({
           <template v-else>Для онлайн-редактирования обратитесь к владельцу аккаунта.</template>
         </p>
       </div>
-      <button v-if="access.canCreate" type="button" class="btn-mini min-h-9 px-3" data-testid="create-contract-amendment" @click="workspace.cancelReplacement(); workspace.documentType.value = 'contract_amendment'; openCreateForm()">Создать дополнительное соглашение</button>
-      <button v-if="access.canCreate" type="button" class="btn-mini min-h-9 w-fit shrink-0 px-3 focus-visible:ring-2 focus-visible:ring-brand-500" @click="openCreateForm">Новый документ</button>
+      <div v-if="access.canCreate" class="flex max-w-full flex-wrap items-center gap-2">
+        <button type="button" class="btn-mini inline-flex min-h-11 items-center gap-1.5 px-3 focus-visible:ring-2 focus-visible:ring-brand-500 sm:min-h-9" @click="openCreateForm">
+          <FilePlus2 :size="16" class="shrink-0" aria-hidden="true" />Новый документ
+        </button>
+        <button type="button" class="btn-mini-outline inline-flex min-h-11 items-center gap-1.5 px-3 focus-visible:ring-2 focus-visible:ring-brand-500 sm:min-h-9"
+          aria-label="Создать дополнительное соглашение" data-testid="create-contract-amendment"
+          @click="workspace.cancelReplacement(); workspace.documentType.value = 'contract_amendment'; openCreateForm()">
+          <FilePenLine :size="16" class="shrink-0" aria-hidden="true" />Дополнительное соглашение
+        </button>
+      </div>
     </div>
 
     <ExternalOrderDocuments
