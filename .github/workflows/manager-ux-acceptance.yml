@@ -15,7 +15,7 @@ jobs:
       - run: cp manager-panels-check.cjs "$RUNNER_TEMP/manager-panels-check.cjs"
       - uses: actions/checkout@v6
         with:
-          ref: bae59e9b96c093f80124cdeae140e4672dd2d243
+          ref: 13fbfc97538e0984de471271e3676a419d3410b7
           persist-credentials: false
       - uses: actions/setup-node@v6
         with:
@@ -30,7 +30,7 @@ jobs:
           npm run build
       - name: Run real Chrome with local synthetic APIs
         env:
-          KITLANE_BASELINE: 'true'
+          KITLANE_BASELINE: 'false'
         run: |
           npm install --prefix "$RUNNER_TEMP/browser" --no-audit --no-fund --ignore-scripts playwright-core@1.56.1
           export KITLANE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/browser/node_modules/playwright-core"
@@ -40,6 +40,6 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: always()
         with:
-          name: manager-panels-before
+          name: manager-panels-after
           path: ${{ runner.temp }}/manager-ux-captures
           retention-days: 7

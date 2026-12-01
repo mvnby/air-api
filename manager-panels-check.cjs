@@ -18,8 +18,12 @@ const lead = {
   comment: 'Синтетическое обращение для проверки формы', created_at: date,
 };
 const payment = {
-  id: 91502, amount: 123.45, currency: 'BYN', type: 'cash', date, created_at: date,
+  id: 91502, amount: 123.45, currency: 'BYN', type: 'prepayment', date, created_at: date,
   comment: 'Синтетический платёж QA-91502',
+};
+const bankPayment = {
+  ...payment, id:91504, amount:22.45, type:'additional', comment:null, bank_receipt_id:91505,
+  bank_receipt:{id:91505,payment_document_number:'QA 011',received_at:date,payer_name:'Тестовая организация',payment_purpose:'Оплата тестового заказа'},
 };
 const product = {
   id: 91503, title: 'Тестовый каталог QA-91503', slug: 'qa-91503', price: 99,
@@ -66,9 +70,9 @@ async function pressEnter(page, button) {
 async function scenario(browser, width, height, theme) {
   const size = width + 'x' + height + '-' + theme;
   const state = fixture.reset();
-  state.order.payments = [structuredClone(payment)];
-  state.order.total_payments = payment.amount;
-  state.order.balance_due = state.order.total_amount - payment.amount;
+  state.order.payments = [structuredClone(payment), structuredClone(bankPayment)];
+  state.order.total_payments = payment.amount + bankPayment.amount;
+  state.order.balance_due = state.order.total_amount - state.order.total_payments;
   const context = await browser.newContext({
     viewport: { width, height }, isMobile: width < 768, hasTouch: width < 768,
     colorScheme: theme, serviceWorkers: 'block', locale: 'ru-RU',
@@ -153,6 +157,13 @@ async function scenario(browser, width, height, theme) {
     const contacts = qualification.getByRole('button', { name:/Контакты и адрес/ });
     const nameField = qualification.getByRole('textbox', { name:'Имя / контакт', exact:true });
     const closeLead = before ? qualification.locator('button').filter({hasText:/^\s*close\s*$/}).first() : qualification.getByRole('button', { name:'Закрыть квалификацию', exact:true });
+    if(!before) {
+      const named=page.getByRole('dialog',{name:'Перевести в переговоры #'+lead.id,exact:true});
+      await named.waitFor();
+      assert.ok(await named.evaluate(el=>el.contains(document.activeElement)));
+      await page.keyboard.press('Shift+Tab');
+      assert.ok(await named.evaluate(el=>el.contains(document.activeElement)));
+    }
     await svg(heading); await svg(contacts); await svg(closeLead);
     await noLigatures(qualification);
     await shot('lead-qualification');
@@ -164,7 +175,11 @@ async function scenario(browser, width, height, theme) {
     await shot('lead-contacts');
     await pressEnter(page, contacts); await nameField.waitFor({state:'hidden'});
     await pressEnter(page, closeLead); await heading.waitFor({state:'hidden'});
-    await card.getByRole('button', { name:'В переговоры', exact:true }).waitFor();
+    const opener=card.getByRole('button',{name:'В переговоры',exact:true});await opener.waitFor();
+    if(!before) {
+      assert.ok(await opener.evaluate(el=>el===document.activeElement),'Qualification focus returns to its opener');
+      await pressEnter(page,opener);await heading.waitFor();await page.keyboard.press('Escape');await heading.waitFor({state:'hidden'});
+    }
 
     result.stage = 'payment';
     await page.goto(origin + pages.order + scope + '&proposalId=586');
@@ -176,16 +191,23 @@ async function scenario(browser, width, height, theme) {
     const row = comment.locator('xpath=ancestor::*[.//button][1]');
     const remove = before ? row.getByTitle('Удалить платеж',{exact:true}) : row.getByRole('button', { name:'Удалить платёж', exact:true });
     await svg(remove); await noLigatures(payments);
+    if(!before) {
+      await svg(payments.getByRole('button',{name:'Открыть в журнале',exact:true}));
+      await svg(payments.getByText('Банк',{exact:true}));
+    }
     await remove.scrollIntoViewIfNeeded(); await shot('payment');
     await pressEnter(page, remove);
     const confirm = payments.getByTestId('delete-payment-' + payment.id);
     await confirm.waitFor();
     assert.match(await confirm.innerText(), /удалить/i);
     await noLigatures(payments); await shot('payment-confirmation');
-    await pressEnter(page, row.getByRole('button', { name:'Отмена', exact:true }));
+    const cancelPayment=row.getByRole('button',{name:'Отмена',exact:true});
+    if(!before) assert.ok(await cancelPayment.evaluate(el=>el===document.activeElement),'Cancel gets focus first');
+    await pressEnter(page,cancelPayment);
     await confirm.waitFor({state:'hidden'}); await remove.waitFor();
+    if(!before) assert.ok(await remove.evaluate(el=>el===document.activeElement),'Payment deletion trigger regains focus');
     assert.equal(await comment.count(), 1);
-    assert.deepEqual(state.order.payments, [payment]);
+    assert.deepEqual(state.order.payments, [payment,bankPayment]);
     assert.equal(result.deletes, 0, 'No DELETE request should have been attempted');
 
     result.stage = 'catalog';
@@ -204,10 +226,20 @@ async function scenario(browser, width, height, theme) {
     await importTitle.waitFor();
     const importDialog = importTitle.locator('xpath=ancestor::*[.//textarea][1]');
     const closeImport = before ? importDialog.locator('button').filter({hasText:/^\s*close\s*$/}).first() : importDialog.getByRole('button', { name:'Закрыть импорт', exact:true });
+    if(!before) {
+      const named=page.getByRole('dialog',{name:'Импорт товаров',exact:true});
+      await named.waitFor();assert.ok(await named.evaluate(el=>el.contains(document.activeElement)));
+      await page.keyboard.press('Shift+Tab');assert.ok(await named.evaluate(el=>el.contains(document.activeElement)));
+    }
     await svg(closeImport); await noLigatures(importDialog); await shot('catalog-import');
     await pressEnter(page, closeImport);
     await importTitle.waitFor({state:'hidden'});
     await importButton.waitFor();
+    if(!before) {
+      assert.ok(await importButton.evaluate(el=>el===document.activeElement),'Import focus returns to its opener');
+      await pressEnter(page,importButton);await importTitle.waitFor();await page.keyboard.press('Escape');await importTitle.waitFor({state:'hidden'});
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= window.innerWidth+1),'Page fits viewport');
+    }
     assert.equal(result.attemptedImports, 0);
     assert.deepEqual(result.attemptedWrites, []);
     assert.deepEqual(result.pageErrors, []);
