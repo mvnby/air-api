@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import type { Component } from 'vue';
+import { Building2, Store, UserRound } from 'lucide-vue-next';
+
 export type LeadCustomerType = 'individual' | 'individual_entrepreneur' | 'company';
 
 defineProps<{
@@ -10,10 +13,10 @@ const emit = defineEmits<{
   'update:modelValue': [value: LeadCustomerType];
 }>();
 
-const options: Array<{ value: LeadCustomerType; label: string; hint: string; icon: string }> = [
-  { value: 'individual', label: 'Физлицо', hint: 'частный клиент', icon: 'person' },
-  { value: 'individual_entrepreneur', label: 'ИП', hint: 'работает от своего имени', icon: 'storefront' },
-  { value: 'company', label: 'Юрлицо', hint: 'организация', icon: 'business' },
+const options: Array<{ value: LeadCustomerType; label: string; hint: string; icon: Component }> = [
+  { value: 'individual', label: 'Физлицо', hint: 'частный клиент', icon: UserRound },
+  { value: 'individual_entrepreneur', label: 'ИП', hint: 'работает от своего имени', icon: Store },
+  { value: 'company', label: 'Юрлицо', hint: 'организация', icon: Building2 },
 ];
 </script>
 
@@ -22,6 +25,7 @@ const options: Array<{ value: LeadCustomerType; label: string; hint: string; ico
     <button
       v-for="option in options"
       :key="option.value"
+      :aria-pressed="modelValue === option.value"
       type="button"
       class="flex items-center gap-3 rounded-xl border px-4 py-3 text-left transition-all"
       :class="modelValue === option.value
@@ -31,7 +35,7 @@ const options: Array<{ value: LeadCustomerType; label: string; hint: string; ico
           : 'border-slate-200 bg-white text-slate-700 hover:border-brand-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'"
       @click="emit('update:modelValue', option.value)"
     >
-      <span class="material-icons-round text-[20px]">{{ option.icon }}</span>
+      <component :is="option.icon" :size="20" class="shrink-0" aria-hidden="true" />
       <span class="min-w-0">
         <span class="block text-sm font-bold">{{ option.label }}</span>
         <span class="block text-xs opacity-70">{{ option.hint }}</span>
