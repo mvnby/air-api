@@ -13,9 +13,9 @@ jobs:
       - name: Download the tested Manager build
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:
-          name: manager-dist-46753907254
+          name: manager-dist-46763879661
           path: expected
-          run-id: 46753907254
+          run-id: 46763879661
           github-token: ${{ github.token }}
       - name: Verify the public Manager entry, order assets and API
         shell: python
@@ -30,7 +30,7 @@ jobs:
           base = 'https://api.mvn.by'
           expected = Path('expected')
           manifest = json.loads((expected / 'manager-release.json').read_text())
-          assert manifest['sha'] == '558948236ff6570d21372942b0ce29e7d3ec127d'
+          assert manifest['sha'] == '49c1586b687fc8acfe2eb83ab1b83e20cacffcbf'
 
           def fetch(path):
               request = Request(base + path, headers={'User-Agent': 'Kitlane-release-check/1.0', 'Accept-Encoding': 'identity'})
@@ -63,7 +63,7 @@ jobs:
           assert expected_paths and public_paths == expected_paths, (expected_paths, public_paths)
           print('Public Manager index matches the entry assets of the exact main build')
           assets = set(expected_paths)
-          for stem in ('OrderDetailView', 'OrderDocumentsWorkspace'):
+          for stem in ('OrderDetailView', 'OrderDocumentsWorkspace', 'OrderPaymentWorkspace', 'ProductsView'):
               files = list((expected / 'assets').glob(stem + '-*.js'))
               assert len(files) == 1, (stem, files)
               assets.add('/manager/assets/' + files[0].name)
