@@ -10,17 +10,18 @@ from sqlalchemy.orm import selectinload
 
 from core.config import settings
 from models import Order, OrderProductLink, OrderServiceLink
-from modules.documents.application import DocumentContextSelection, ManagedDocumentService
-from modules.documents.application.customer_readiness import check_saved_document_readiness
+from modules.documents.application import ManagedDocumentService
 from schemas_connector_sales_order import (
     SalesCustomerResult, SalesOrderLine, SalesOrderOfferReadInput, SalesOrderOfferResult,
     SalesOrderReadInput, SalesOrderResult,
 )
+from schemas_connector_service_order_offer import OrderOfferPrepareInput
 from services.authenticated_command_service import AuthenticatedCommandService
 from services.catalog_decision_order_lines import CatalogDecisionOrderLineService
 from services.catalog_decision_projection import CatalogDecisionQueryService
 from services.connector_sales_pricing import ConnectorSalesPricingService
-from services.connector_service_order_document import _issuer, _storage, _url
+from services.connector_service_order_document import _issuer, _storage
+from services.connector_service_order_offer import order_offer_result, prepare_order_offer_draft
 from services.customer_creation_service import CustomerAlreadyExistsError, CustomerCreationService
 from services.installation_estimate_confirmation_service import InstallationEstimateConfirmationService as Confirmation
 from services.installation_price_book_service import InstallationPriceBookService
@@ -213,45 +214,34 @@ async def _offer_result(session, actor, document, *, template_storage=None):
     order = await _order(session, actor, document.order_id)
     _proposal(order, document.proposal_id)
     await _issuer(session, actor.tenant_scope, document.legal_entity_id)
-    current = await proposal_version(session, order.id, document.proposal_id)
-    saved_context_version = meta.get("sales_order_context_version")
-    stale = version != current or (
-        saved_context_version is not None
-        and saved_context_version != await sales_order_context_version(session, order.id, document.proposal_id)
+    offer = await order_offer_result(
+        session, actor.tenant_scope, document, template_storage=template_storage or _storage(),
     )
-    readiness = await check_saved_document_readiness(session, tenant_scope=actor.tenant_scope,
-        document=document, template_storage=template_storage or _storage())
     return SalesOrderOfferResult(order_id=order.id, proposal_id=document.proposal_id, document_id=document.id,
         legal_entity_id=document.legal_entity_id, status=document.status, proposal_version=version,
-        current_proposal_version=current, stale=stale,
-        customer_ready_and_current=document.status == "draft" and not stale and readiness.get("can_issue", False),
-        readiness=readiness, total_byn=str(((document.render_snapshot or {}).get("values") or {}).get("totals.amount", "")),
-        manager_url=_url(order.id, document.proposal_id, document.id))
+        current_proposal_version=offer.current_proposal_version or version, stale=offer.stale is not False,
+        customer_ready_and_current=offer.readiness.can_issue,
+        readiness=offer.readiness, total_byn=offer.total_byn, manager_url=offer.manager_url)
 
 
 async def prepare_sales_order_offer(session, actor, data, *, template_storage=None):
     order = await _order(session, actor, data.order_id)
     proposal = _proposal(order, data.proposal_id)
-    if OrderService._status_value(order.status) != "negotiation" or proposal.status != "draft" or not proposal.is_selected:
-        raise HTTPException(409, "Choose the current sales draft proposal in negotiation")
-    if await _version(session, order, proposal) != data.expected_version:
+    if OrderService._status_value(order.status) != "negotiation" or proposal.status != "draft":
+        raise HTTPException(409, "Choose a sales draft proposal in negotiation")
+    context_version = await _version(session, order, proposal)
+    if context_version != data.expected_version:
         raise HTTPException(409, "Sales order changed; reload before preparing its offer")
     if not any(p.proposal_id == proposal.id for p in order.product_links):
-        raise HTTPException(409, "Add equipment to the selected proposal first")
-    customer = await Access.get_customer(session, order.customer_id, tenant_scope=actor.tenant_scope)
-    if customer is None or customer.is_archived:
-        raise HTTPException(404, "Active customer not found")
-    issuer = await _issuer(session, actor.tenant_scope, data.legal_entity_id)
+        raise HTTPException(409, "Add equipment to the specified proposal first")
     storage = template_storage or _storage()
     version = await proposal_version(session, order.id, proposal.id)
-    document = await ManagedDocumentService.create_draft(session, tenant_scope=actor.tenant_scope,
-        selection=DocumentContextSelection(order_id=order.id, proposal_id=proposal.id, legal_entity_id=issuer.id,
-            document_type="offer", issue_date=data.issue_date), template_id=data.template_id,
-        template_storage=storage, commit=False)
+    inputs = OrderOfferPrepareInput.model_validate({**data.model_dump(), "expected_version": version})
+    document = await prepare_order_offer_draft(session, actor.tenant_scope, order, inputs, template_storage=storage)
     snapshot = dict(document.render_snapshot)
     snapshot["meta"] = {**(snapshot.get("meta") or {}), "connector_proposal_version": version,
                         "connector_sales_offer": True,
-                        "sales_order_context_version": await _version(session, order, proposal)}
+                        "sales_order_context_version": context_version}
     document.render_snapshot = snapshot
     session.add(document)
     await session.flush()

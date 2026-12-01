@@ -83,15 +83,21 @@ async def check_replacement_conflict(
     return describe_replacement_conflict(draft, source)
 
 
-async def require_no_replacement_draft(
+async def find_replacement_draft_id(
     session: AsyncSession, *, tenant_scope: TenantScope, source: OrderDocument,
-) -> None:
-    draft_id = await session.scalar(select(OrderDocument.id).where(
+) -> int | None:
+    return await session.scalar(select(OrderDocument.id).where(
         OrderDocument.tenant_id == tenant_scope.tenant_id,
         OrderDocument.order_id == source.order_id,
         OrderDocument.replaces_document_id == source.id,
         OrderDocument.status == DocumentStatus.DRAFT,
     ))
+
+
+async def require_no_replacement_draft(
+    session: AsyncSession, *, tenant_scope: TenantScope, source: OrderDocument,
+) -> None:
+    draft_id = await find_replacement_draft_id(session, tenant_scope=tenant_scope, source=source)
     if draft_id is not None:
         raise DependentReplacementDraftError(draft_id)
 

@@ -8,7 +8,7 @@ from services.command_transaction import command_transaction
 from services.worker_assignment_legacy_sync import WorkerAssignmentLegacySync
 from services.order_projection_service import OrderProjectionService
 from services.order_service import OrderService
-from services.order_update.commercial_lines import apply_commercial_lines
+from services.order_update.commercial_lines import CommercialLinePatch, apply_commercial_lines
 from services.order_update.context import OrderUpdateContext
 from services.order_update.customer_fields import apply_customer_fields
 from services.order_update.finalize import finalize_order_update
@@ -18,6 +18,33 @@ from services.tenant_scope_service import TenantScope
 
 
 class OrderUpdateCommandService:
+    @staticmethod
+    def _context(session, order, payload, tenant_scope, fields_set, **kwargs):
+        return OrderUpdateContext(
+            session=session,
+            order_id=order.id,
+            order=order,
+            payload=payload,
+            tenant_scope=tenant_scope,
+            fields_set=set(fields_set),
+            previous_workflow_type=OrderService._normalize_workflow_type(order.workflow_type),
+            previous_status=order.status,
+            previous_negotiation_status=OrderService._normalize_negotiation_status(order.negotiation_status),
+            previous_execution_status=OrderService._normalize_execution_status(order.execution_status),
+            previous_delivery_address=order.delivery_address,
+            **kwargs,
+        )
+
+    @staticmethod
+    async def patch_proposal_lines(
+        session: AsyncSession, order, payload, *, tenant_scope: TenantScope, patch: CommercialLinePatch,
+    ) -> None:
+        """Mutate selected rows only. The caller owns the locked order and transaction."""
+        context = OrderUpdateCommandService._context(
+            session, order, payload, tenant_scope, payload.model_fields_set,
+        )
+        await apply_commercial_lines(context, patch=patch)
+
     @staticmethod
     async def update_order_for_manager(
         session: AsyncSession,
@@ -55,25 +82,8 @@ class OrderUpdateCommandService:
                 from services.inbox_eligibility import require_unarchived_inbox
                 await require_unarchived_inbox(session, "order", order_id)
 
-            context = OrderUpdateContext(
-                session=session,
-                order_id=order_id,
-                order=order,
-                payload=payload,
-                tenant_scope=tenant_scope,
-                fields_set=set(fields_set),
-                worker_profiles=worker_profiles,
-                previous_workflow_type=OrderService._normalize_workflow_type(
-                    getattr(order, "workflow_type", None)
-                ),
-                previous_status=order.status,
-                previous_negotiation_status=OrderService._normalize_negotiation_status(
-                    getattr(order, "negotiation_status", None)
-                ),
-                previous_execution_status=OrderService._normalize_execution_status(
-                    getattr(order, "execution_status", None)
-                ),
-                previous_delivery_address=order.delivery_address,
+            context = OrderUpdateCommandService._context(
+                session, order, payload, tenant_scope, fields_set, worker_profiles=worker_profiles,
             )
 
             await apply_order_fields(context)

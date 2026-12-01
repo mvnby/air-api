@@ -503,7 +503,7 @@ const canChangeDraft = (document: Parameters<typeof workspace.issue>[0]) => docu
 const canDiscardOfferDraft = (document: ManagedDocumentItem) =>
   document.status === 'draft' && document.doc_type === 'offer' && Boolean(document.revision);
 const documentIssueBlockedReason = (document: ManagedDocumentItem) =>
-  documentReplacementConflict(document)?.message || workspace.issueBlockedReason.value;
+  documentReplacementConflict(document)?.message || document.customer_readiness?.issue_blocked_reason || workspace.issueBlockedReason.value;
 const currentDocumentTitle = (document: ManagedDocumentItem) => {
   if (document.status !== 'draft') return officialDocumentTitle(document);
   const type = documentTypeName(document.doc_type);
@@ -672,6 +672,9 @@ defineExpose({
                 <span v-if="documentReplacementConflict(document)?.can_detach && access.canReplace && !canUseStaffDocumentCommands">
                   Для восстановления войдите под учётной записью сотрудника.
                 </span>
+              </p>
+              <p v-else-if="document.customer_readiness?.issue_blocked_reason" role="status" class="mt-2 text-sm text-amber-800 dark:text-amber-300">
+                {{ document.customer_readiness.issue_blocked_reason }}
               </p>
               <p v-if="document.replacement_draft_id" class="mt-2 text-sm text-amber-800 dark:text-amber-300">
                 Аннулирование заблокировано, пока активен черновик замены.

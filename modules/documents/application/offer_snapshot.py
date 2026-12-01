@@ -1,9 +1,22 @@
 """Freeze offer terms and their template projections in a managed document snapshot."""
 
 from copy import deepcopy
+from hashlib import sha256
+import json
 
 from modules.documents.domain.offer_terms import OFFER_BLOCKS
 from .errors import ManagedDocumentConflictError
+
+
+def offer_customer_version(customer) -> str:
+    """Fingerprint the customer details used in a commercial offer."""
+    fields = (
+        "id", "type", "is_archived", "name", "full_legal_name", "phone", "email",
+        "inn", "city", "legal_address", "actual_address", "bank_name", "iban",
+        "bic", "signing_mode", "signer_position", "signer_name", "acting_basis",
+    )
+    serialized = json.dumps([getattr(customer, name, None) for name in fields], default=str)
+    return sha256(serialized.encode()).hexdigest()
 
 
 def supports_offer_blocks(version) -> bool:
@@ -129,7 +142,6 @@ async def freeze_offer_details(session, *, tenant_scope, order, details):
 
 
 def replacement_offer_snapshot(source, selection, version):
-    require_offer_blocks(version)
     if not source.render_snapshot or source.legal_entity_id != selection.legal_entity_id:
         raise ManagedDocumentConflictError("Исправление КП требует сохранённого снимка и того же продавца")
     if selection.proposal_id is not None and selection.proposal_id != source.proposal_id:
@@ -143,5 +155,8 @@ def replacement_offer_snapshot(source, selection, version):
         values["document.issue_city"] = selection.issue_city
     snapshot["meta"]["issue_city"] = values.get("document.issue_city", "")
     snapshot["meta"].pop("customer_readiness", None)
-    save_offer_terms(snapshot, patch=selection.offer_terms, legacy=True)
+    if selection.offer_terms is not None or snapshot["meta"].get("offer_terms") is not None:
+        require_offer_blocks(version)
+    if supports_offer_blocks(version):
+        save_offer_terms(snapshot, patch=selection.offer_terms, legacy=True)
     return snapshot

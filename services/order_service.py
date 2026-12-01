@@ -632,10 +632,13 @@ class OrderService:
             raise ValueError(f"Invalid payment currency: {raw}") from exc
 
     @staticmethod
-    async def _refresh_order_financials(session: AsyncSession, order: Order) -> None:
+    async def _refresh_order_financials(
+        session: AsyncSession, order: Order, *, reconcile_payment_state: bool = True,
+    ) -> None:
         await session.refresh(order, attribute_names=["payments", "proposals", "product_links", "service_links", "installers", "work_stages"])
         order.calculate_totals()
-        OrderService._apply_payment_state(order)
+        if reconcile_payment_state:
+            OrderService._apply_payment_state(order)
         from services.order_workflow_revision import bump_order_workflow_revision
         await bump_order_workflow_revision(session, order)
 
@@ -722,6 +725,14 @@ class OrderService:
         )
         session.add(proposal)
         await session.flush()
+        await OrderService.attach_unscoped_order_lines(session, order, proposal)
+        await session.refresh(order, attribute_names=["proposals", "product_links", "service_links"])
+        return proposal
+
+    @staticmethod
+    async def attach_unscoped_order_lines(
+        session: AsyncSession, order: Order, proposal: OrderProposal,
+    ) -> None:
         for model in (OrderProductLink, OrderServiceLink):
             await session.execute(
                 update(model)
@@ -729,8 +740,6 @@ class OrderService:
                 .values(proposal_id=proposal.id)
                 .execution_options(synchronize_session="fetch")
             )
-        await session.refresh(order, attribute_names=["proposals", "product_links", "service_links"])
-        return proposal
 
     @staticmethod
     async def _get_product_purchase_cost(

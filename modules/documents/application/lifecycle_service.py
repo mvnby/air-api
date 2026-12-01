@@ -266,7 +266,7 @@ class ManagedDocumentService:
             snapshot = await consumer_replacement_snapshot(session, tenant_scope=tenant_scope,
                 source=replacement_source, selection=selection, version=version)
         elif replacement_source is not None and selection.document_type == "offer" and (
-            selection.offer_terms is not None or supports_offer_blocks(version)
+            expected_document_revision is not None or selection.offer_terms is not None or supports_offer_blocks(version)
             or (replacement_source.render_snapshot or {}).get("meta", {}).get("offer_terms") is not None
         ):
             if expected_document_revision is None:
@@ -447,6 +447,7 @@ class ManagedDocumentService:
             tenant_scope=tenant_scope,
             document=document,
             template_storage=template_storage,
+            check_offer_source=False,
         ))
         # Validate the frozen customer and term before reserving an official number.
         await prepare_framework_registration(session, document, tenant_scope)

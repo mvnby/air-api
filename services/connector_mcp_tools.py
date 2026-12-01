@@ -1,6 +1,6 @@
 """Explicit MCP tool catalogue and calls to shared application services."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from schemas_connector_contract_amendment import (
     ContractBasisInput, AmendmentBasisList, ContractAmendmentPrepareInput, ContractAmendmentReadInput, ContractAmendmentResult,
 )
@@ -57,6 +57,12 @@ from services.connector_mail_service import ConnectorMailService
 
 from schemas_connector_service_order_create import ConnectorServiceOrderResult, ServiceOrderCreateInput
 from schemas_connector_service_order_lines import ServiceOrderProposalEditInput, ServiceOrderProposalInput, ServiceOrderProposalResult
+from schemas_connector_order_proposals import (
+    OrderProposalsInput, OrderProposalsResult, ProposalCommandResult,
+    ProposalCreateInput, ProposalDuplicateInput, ProposalLinePatchInput,
+    ProposalLinePreview, ProposalLinePreviewInput, ProposalRenameInput, ProposalTargetWriteInput,
+)
+from services.connector_order_proposals import ORDER_PROPOSAL_TOOLS, execute_order_proposal_tool
 from schemas_connector_service_order_document import (
     ConsumerDocumentsListInput, ConsumerDocumentsListResult,
     ServiceOrderContractPrepareInput, ServiceOrderContractReadInput, ServiceOrderContractResult,
@@ -64,14 +70,16 @@ from schemas_connector_service_order_document import (
 from services.connector_service_order_document import list_order_consumer_documents
 from services.connector_service_order_commands import execute_service_order_tool
 from schemas_connector_service_order_offer import (
-    ServiceOfferFileInput, ServiceOfferFileResult, ServiceOfferPrepareInput, ServiceOfferReadInput,
+    OrderOfferPrepareInput, ServiceOfferFileInput, ServiceOfferFileResult, ServiceOfferPrepareInput, ServiceOfferReadInput,
     ServiceOfferRefreshInput, ServiceOfferRefreshPreview, ServiceOfferRefreshPreviewInput,
     ServiceOfferResult, ServiceOfferUpdateInput,
 )
 from services.connector_service_order_offer import execute_service_offer_tool
 from modules.documents.application.lifecycle_commands import ManagedDocumentLifecycleReceipt
+from services.connector_auth_policy import OFFER_LIFECYCLE_SCOPE
+from services.connector_offer_issuance import ConnectorOfferIssued, issue_connector_order_offer
 from services.connector_offer_lifecycle import (
-    OFFER_DRAFT_ACTIONS, ConnectorOfferDraftActionInput, execute_connector_offer_draft_action,
+    OFFER_ACTIONS, ConnectorOfferDraftActionInput, ConnectorOfferVoidInput, execute_connector_offer_action,
 )
 from schemas_connector_customer_change import CustomerChangeResult, IncomingCustomerChangeInput, OrderCustomerChangeInput
 from services.connector_customer_change import execute_customer_change
@@ -253,6 +261,32 @@ _SERVICE_ORDER_TOOLS = (
         "Read one saved service-order contract or B2C act, its saved consumer equipment terms and equipment ID, document revision, readiness, current/stale proposal data and exact Manager review link. Use the saved document revision when preparing its replacement; issued snapshots and files are immutable.",
         ServiceOrderContractReadInput, ServiceOrderContractResult, CONTRACT_SCOPE, read_only=True),
 )
+_ORDER_PROPOSAL_TOOLS = (
+    ConnectorTool("get_order_proposals",
+        "Read one accessible order's negotiation stage, proposal IDs, current selection, proposal set version and allowed actions. Add proposal_id for exact commercial lines, quantities, prices, estimate references and proposal_version. Use before changing an existing proposal of any order workflow.",
+        OrderProposalsInput, OrderProposalsResult, ORDER_SCOPE, read_only=True),
+    ConnectorTool("preview_order_proposal_lines",
+        "Preview explicit add/update/delete operations for one proposal. Pass its two current versions from get_order_proposals. Returns exact line and total differences, pricing sources and preview_fingerprint. Use agreed prices or request the verified catalog price for an individual product.",
+        ProposalLinePreviewInput, ProposalLinePreview, ORDER_SCOPE, read_only=True),
+    ConnectorTool("edit_order_proposal_lines",
+        "Apply explicit product and service line changes to one editable negotiation proposal using both current versions. To change a price or use current catalog pricing, pass the accepted diff's expected_preview_fingerprint. Customer-owned installation is a separate service line. Use stated prices and reuse the exact key and payload on retry.",
+        ProposalLinePatchInput, ConnectorWriteResult[ProposalCommandResult], ORDER_SCOPE, destructive=True),
+    ConnectorTool("create_order_proposal",
+        "Create a draft under an existing negotiation order. The first variant receives any legacy unassigned lines. Pass the current proposal set version and a new idempotency key. Retrying the same payload and key returns the saved proposal ID.",
+        ProposalCreateInput, ConnectorWriteResult[ProposalCommandResult], ORDER_SCOPE),
+    ConnectorTool("duplicate_order_proposal",
+        "Copy an active proposal's commercial lines, agreed prices and frozen estimate references into a new draft. Pass both current versions from get_order_proposals. The new draft requires its own agreement and delivery.",
+        ProposalDuplicateInput, ConnectorWriteResult[ProposalCommandResult], ORDER_SCOPE),
+    ConnectorTool("rename_order_proposal",
+        "Rename the specified active negotiation proposal. Pass the current proposal set version and reuse the same idempotency key on retry.",
+        ProposalRenameInput, ConnectorWriteResult[ProposalCommandResult], ORDER_SCOPE),
+    ConnectorTool("select_order_proposal",
+        "Set the specified active proposal as the order's current variant after the user chooses it. Pass the current proposal set version. Any document, stock, payment or execution action requires a separate command.",
+        ProposalTargetWriteInput, ConnectorWriteResult[ProposalCommandResult], ORDER_SCOPE, destructive=True),
+    ConnectorTool("archive_order_proposal",
+        "Archive a specified proposal while preserving its lines and history. If the selected proposal is archived, the next active proposal becomes selected. Show that effect to the user before requesting archive. Pass the current proposal set version.",
+        ProposalTargetWriteInput, ConnectorWriteResult[ProposalCommandResult], ORDER_SCOPE, destructive=True),
+)
 _ORDER_SITE_TOOLS = (
     ConnectorTool("list_order_sites",
         "List the saved service sites for one accessible order. Choose an exact site ID before working with site equipment. Legacy primary branch information is shown separately until that branch is linked to the order as a site.",
@@ -304,25 +338,33 @@ _ORDER_DOCUMENT_READ_TOOL = ConnectorTool(
     "Read documents of one accessible order, optionally filtered by document type, site and equipment. Use document_type=offer for commercial offers; follow replaces_document_id to recover revisions. Returns stable IDs, native/external statuses, versions and Manager links.",
     OrderDocumentsListInput, OrderDocumentsListResult,
 )
-_SERVICE_OFFER_TOOLS = (
-    ConnectorTool("prepare_service_order_offer",
-        "Prepare a native B2B commercial offer draft from one saved repair, service or maintenance proposal. Get its current version first. Pass complete wording in offer_terms with mode default, custom or hidden, plus the known requirements source and equipment in offer_details. For a correction pass the issued source document ID and its revision; unchanged facts and conditions are inherited. Retry the exact key and payload after timeout. Issuing and sending are separate Manager actions.",
-        ServiceOfferPrepareInput, ConnectorWriteResult[ServiceOfferResult], CONTRACT_SCOPE),
-    ConnectorTool("get_service_order_offer",
-        "Read the saved commercial offer's lines, total, equipment, conditions, template version, status, readiness and document revision. Find IDs via list_order_documents with document_type=offer. Use the returned version for preview/download or edits.",
+_ORDER_OFFER_TOOLS = (
+    ConnectorTool("prepare_order_offer",
+        "Prepare a native commercial offer draft for one exact saved proposal of a B2B or B2C order, including an unselected alternative with goods, services or both. Pass the current proposal version. Optional offer_terms and offer_details require a template with editable offer blocks. To prepare a correction pass the issued source ID and its revision. Its saved facts and terms are inherited until an explicit reviewed refresh. Reuse the same key and payload after timeout. Preparation does not select, issue or send.",
+        OrderOfferPrepareInput, ConnectorWriteResult[ServiceOfferResult], CONTRACT_SCOPE),
+    ConnectorTool("get_order_offer",
+        "Read the saved commercial offer's lines, total, equipment, conditions, template version, status, document revision and whether its source data is current. Find IDs via list_order_documents with document_type=offer. Read source_issue_block before issuing a draft. Use the returned revision for edits or files.",
         ServiceOfferReadInput, ServiceOfferResult, CONTRACT_SCOPE, read_only=True),
-    ConnectorTool("get_service_order_offer_file",
-        "Get a private DOCX or PDF embedded MCP resource for one exact commercial offer revision. The result says whether the file is a draft preview or a saved issued artifact. Check the specified revision with get_service_order_offer.",
+    ConnectorTool("get_order_offer_file",
+        "Get a private DOCX or PDF embedded MCP resource for one exact commercial offer revision. The result identifies a draft preview or a saved issued artifact. Get the exact revision with get_order_offer.",
         ServiceOfferFileInput, ServiceOfferFileResult, CONTRACT_SCOPE, read_only=True),
-    ConnectorTool("update_service_order_offer",
-        "Update only the supplied blocks of an unnumbered offer draft. Omitted blocks are preserved; use default to reset or hidden to omit, and custom with nonblank complete wording. Pass expected_document_revision and retry the same idempotency key. An editable copy requires explicit reset.",
+    ConnectorTool("update_order_offer",
+        "Update terms for an unnumbered offer draft on a template with editable offer blocks. Supply the complete wording for a custom block, default to restore or hidden to omit. Unspecified blocks are preserved. Pass the current document revision and reuse the exact key and payload after a timeout. An editable copy requires explicit reset.",
         ServiceOfferUpdateInput, ConnectorWriteResult[ServiceOfferResult], CONTRACT_SCOPE),
-    ConnectorTool("preview_service_order_offer_refresh",
-        "Preview saved versus current proposal lines, customer and equipment facts for an unnumbered offer draft. Show the changes and reuse the returned versions for an explicit refresh. Saved wording will be retained.",
+    ConnectorTool("preview_order_offer_refresh",
+        "Compare frozen and current proposal lines, totals, customer and equipment facts for an unnumbered offer draft. Show the changes for confirmation before refresh. Saved wording is retained. If the source data has unknown freshness, this preview and an explicit refresh can verify it.",
         ServiceOfferRefreshPreviewInput, ServiceOfferRefreshPreview, CONTRACT_SCOPE, read_only=True),
-    ConnectorTool("refresh_service_order_offer",
-        "Explicitly refresh the reviewed CRM facts of an unnumbered offer draft. Pass the exact document, proposal and refresh versions from preview_service_order_offer_refresh, and the same offer_details if supplied there. Retains all saved condition blocks and the template version. Reuse the key after a timeout.",
+    ConnectorTool("refresh_order_offer",
+        "Apply the reviewed CRM facts to an unnumbered offer draft, retaining the pinned template and manual terms. Pass the exact document, proposal and refresh versions from preview_order_offer_refresh plus the same options. Reuse the unchanged key and payload after timeout.",
         ServiceOfferRefreshInput, ConnectorWriteResult[ServiceOfferResult], CONTRACT_SCOPE),
+)
+_SERVICE_OFFER_TOOLS = tuple(
+    replace(
+        tool, name=tool.name.replace("_order_", "_service_order_", 1),
+        description=f"Compatibility tool for {tool.name}. {tool.description}",
+        input_model=ServiceOfferPrepareInput if tool.name == "prepare_order_offer" else tool.input_model,
+    )
+    for tool in _ORDER_OFFER_TOOLS
 )
 _CUSTOMER_CHANGE_TOOLS = (
     ConnectorTool("change_order_customer",
@@ -332,13 +374,19 @@ _CUSTOMER_CHANGE_TOOLS = (
         "Select a verified customer for an unqualified lead-type incoming. Use get_incoming's version and customer_id (null if unassigned). Preserves the original request and contact. For a converted lead use the order command.",
         IncomingCustomerChangeInput, ConnectorWriteResult[CustomerChangeResult], INCOMING_SCOPE),
 )
-_OFFER_DRAFT_TOOLS = (
+_OFFER_LIFECYCLE_TOOLS = (
     ConnectorTool("detach_order_offer_replacement",
         "On explicit instruction make a native offer draft standalone when its linked source is already void. Read the draft revision and the reported replacement conflict first. Preserves its saved composition, terms, date and template, retains the source link in audit, and prepares the same draft for separate review and issuance. Retry identical payload and key.",
         ConnectorOfferDraftActionInput, ConnectorWriteResult[ManagedDocumentLifecycleReceipt], CONTRACT_SCOPE, destructive=True),
     ConnectorTool("discard_order_offer_draft",
         "On explicit instruction finish an unused native offer draft using its current document revision. Retains the draft in history and permanently retires any reserved number. The source offer keeps its current status. Retry identical payload and key.",
         ConnectorOfferDraftActionInput, ConnectorWriteResult[ManagedDocumentLifecycleReceipt], CONTRACT_SCOPE, destructive=True),
+    ConnectorTool("issue_order_offer",
+        "Issue the exact reviewed native offer draft on explicit instruction. Read get_order_offer, verify readiness and share the preview before asking for the user's decision. Use its document revision and repeat the same key and payload on retry. Successful issue replaces a linked active source. Issuance saves the official number and files. Sending is a separate action.",
+        ConnectorOfferDraftActionInput, ConnectorWriteResult[ConnectorOfferIssued], OFFER_LIFECYCLE_SCOPE, destructive=True),
+    ConnectorTool("void_order_offer",
+        "On explicit instruction void one active issued offer with the current document revision and a supplied reason. A dependent replacement draft must be addressed first. Keeps the number and historical files. Retry identical payload and key.",
+        ConnectorOfferVoidInput, ConnectorWriteResult[ManagedDocumentLifecycleReceipt], OFFER_LIFECYCLE_SCOPE, destructive=True),
 )
 _ORDER_DOCUMENT_UPLOAD_TOOLS = (
     ConnectorTool(
@@ -413,8 +461,14 @@ _TEMPLATE_AUDIT_TOOLS = (
     ConnectorTool("prepare_template_revision", "Only on explicit user instruction prepare point edits as a new INACTIVE immutable version linked to saved findings. Supply report revision, source/context/legal evidence hashes, exact full block expected_text and reason. Preserve variable/condition/table tokens and untouched formatting/anchors; incomplete coverage refuses changes. No global phrase replacement. Return saved diff and preview link in Manager; only a separate explicit user action there activates. Existing drafts and issued files stay unchanged. Retry identical key/payload after timeout.", TemplateAuditProposalInput, ConnectorWriteResult[TemplateAuditReportResult], TEMPLATE_PROPOSAL_SCOPE, additional_scopes=(TEMPLATE_READ_SCOPE,)),
 )
 TEMPLATE_AUDIT_TOOLS = frozenset(tool.name for tool in _TEMPLATE_AUDIT_TOOLS)
-TOOLS = {tool.name: tool for tool in (*_TEMPLATE_AUDIT_TOOLS, *_TOOLS, *_MAINTENANCE_TOOLS, *_CATALOG_TOOLS, *_SERVICE_ORDER_TOOLS, *_SERVICE_OFFER_TOOLS, *_OFFER_DRAFT_TOOLS, *_CUSTOMER_CHANGE_TOOLS, *_ORDER_SITE_TOOLS, *_ORDER_DOCUMENT_WORKFLOW_TOOLS, _ORDER_DOCUMENT_READ_TOOL, *_ORDER_DOCUMENT_UPLOAD_TOOLS, *_MAIL_TOOLS, *_SALES_TOOLS, *_AMENDMENT_TOOLS)}
-SERVICE_OFFER_TOOLS = frozenset(tool.name for tool in _SERVICE_OFFER_TOOLS)
+TOOLS = {tool.name: tool for tool in (
+    *_TEMPLATE_AUDIT_TOOLS, *_TOOLS, *_MAINTENANCE_TOOLS, *_CATALOG_TOOLS, *_SERVICE_ORDER_TOOLS,
+    *_ORDER_PROPOSAL_TOOLS,
+    *_ORDER_OFFER_TOOLS, *_SERVICE_OFFER_TOOLS, *_OFFER_LIFECYCLE_TOOLS, *_CUSTOMER_CHANGE_TOOLS,
+    *_ORDER_SITE_TOOLS, *_ORDER_DOCUMENT_WORKFLOW_TOOLS, _ORDER_DOCUMENT_READ_TOOL,
+    *_ORDER_DOCUMENT_UPLOAD_TOOLS, *_MAIL_TOOLS, *_SALES_TOOLS, *_AMENDMENT_TOOLS,
+)}
+ORDER_OFFER_TOOLS = frozenset(tool.name for tool in (*_ORDER_OFFER_TOOLS, *_SERVICE_OFFER_TOOLS))
 CUSTOMER_CHANGE_TOOLS = frozenset(tool.name for tool in _CUSTOMER_CHANGE_TOOLS)
 SALES_TOOLS = frozenset(tool.name for tool in _SALES_TOOLS)
 MAINTENANCE_TOOLS = frozenset(tool.name for tool in _MAINTENANCE_TOOLS)
@@ -449,13 +503,19 @@ async def execute_tool(
     if name == "list_order_documents":
         result = await list_order_documents(session, actor, inputs)
         return result.model_dump(mode="json")
-    if name in SERVICE_OFFER_TOOLS:
+    if name in ORDER_PROPOSAL_TOOLS:
+        result = await execute_order_proposal_tool(session, actor, name, inputs)
+        return tool.output_model.model_validate(result).model_dump(mode="json")
+    if name in ORDER_OFFER_TOOLS:
         result = await execute_service_offer_tool(session, actor, name, inputs)
         if isinstance(result, CallToolResult):
             return result
         return tool.output_model.model_validate(result).model_dump(mode="json")
-    if name in OFFER_DRAFT_ACTIONS:
-        result = await execute_connector_offer_draft_action(session, actor, name, inputs)
+    if name in OFFER_ACTIONS:
+        result = await execute_connector_offer_action(session, actor, name, inputs)
+        return result.model_dump(mode="json")
+    if name == "issue_order_offer":
+        result = await issue_connector_order_offer(session, actor, inputs)
         return result.model_dump(mode="json")
     if name in CUSTOMER_CHANGE_TOOLS:
         result = await execute_customer_change(session, actor, name, inputs)

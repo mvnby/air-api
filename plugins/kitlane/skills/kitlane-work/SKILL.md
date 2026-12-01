@@ -1,6 +1,6 @@
 ---
 name: kitlane-work
-description: Sell equipment with installation from chat using total-budget comparisons, saved sales orders and native quote drafts. Prepare separate additional-work amendment drafts to saved contracts. Manage order sites and their physical equipment. Preserve consumer document revisions. Create service and repair orders, prepare mail drafts, review approved mail, manage requests, tasks and maintenance through connected Kitlane tools.
+description: Sell equipment with installation from chat using total-budget comparisons. Edit saved order variants, prepare native quotes and manage their revisions. Prepare separate additional-work amendment drafts to saved contracts. Manage order sites and their physical equipment. Preserve consumer document revisions. Create service and repair orders, prepare mail drafts, review approved mail, manage requests, tasks and maintenance through connected Kitlane tools.
 ---
 
 Use the connected Kitlane MCP tools for the user's requested action. The backend
@@ -162,15 +162,13 @@ budget as an offer price only when explicitly instructed, and describe a
 provisional price as such. Keep the returned order_id and proposal_id across
 the following steps.
 
-Read `get_service_order_proposal`, then use `edit_service_order_proposal` with
-its current version and the user's quantity, unit and price. Describe agreed
-equipment, materials and scope in the line description. If the user priced a
-repair as one package, save one service line for that amount. A compressor
-included in the work belongs in the description. Preserve measurements with
-their units and any uncertainty. Mention a photo attachment only if a supported
-upload tool has actually saved it. For separately priced services add one line
-at a time using each returned version. For a correction, use the target line
-ID and its complete edited contents. Preserve the other variants.
+Read `get_order_proposals` with order_id and proposal_id before changing a
+saved variant. Use the composition workflow below to apply agreed quantities,
+units and prices. Describe equipment, materials and scope in the line
+description. For a single agreed package price, save one line with that price.
+Include a compressor covered by the package in the description. Preserve
+measurement units and uncertainty. Mention a photo attachment only after an
+upload tool returns its saved ID.
 
 When requested, call `prepare_service_order_contract` on the saved version.
 A private customer's equipment installation or maintenance/repair uses the
@@ -342,25 +340,65 @@ one selected file. Reuse the stable ID, filename, MIME, version and key across
 retries. A temporary URL can be refreshed. The Manager link offers private
 upload when the client cannot supply fileParams.
 
-For repair and service proposals in B2B, read the selected proposal and use
-`prepare_service_order_offer` with `order_id`, `proposal_id`, `expected_version`,
-`issue_date` and a stable `idempotency_key`. Pass the requirements source and
-equipment facts in `offer_details`; choose exact saved equipment IDs if known.
-`offer_terms` supports payment, performance, delivery, special, and introduction.
-Each block uses `mode: default`, `mode: hidden`, or `mode: custom` with full,
-nonblank `text` including any heading. For example
-`{"payment":{"mode":"custom","text":"Оплата по факту выполнения работ."}}`.
-Leave unchanged blocks out of `update_service_order_offer`; send the current
-`expected_document_revision`. An explicit default restores saved default wording.
+### Revising a saved order
 
-Use `list_order_documents` with `document_type: offer` to recover IDs and
-revision chains, then `get_service_order_offer` for the exact saved facts.
-Call `get_service_order_offer_file` with the document revision and `format:
-docx` or `pdf` to receive the private file. To prepare a correction of an issued
-quote, pass `replaces_document_id` and its `expected_document_revision` to
-`prepare_service_order_offer`. Unchanged terms are inherited. Show the changes
-from `preview_service_order_offer_refresh` before explicitly updating with
-`refresh_service_order_offer`. Keep preparation, issue and customer delivery separate.
+Use `get_order_proposals` to show the current selection, variant IDs and
+allowed actions. Read the target proposal for its line IDs and
+`proposal_version`. Send the current `proposals_version` as
+`expected_proposals_version` for each variant command.
+
+Use `create_order_proposal` for a new draft and `duplicate_order_proposal` to
+copy the saved composition and prices into a draft. Use `rename_order_proposal`,
+`select_order_proposal` or `archive_order_proposal` for the corresponding
+explicit action. Before archiving the selected variant, show the substitute
+in `archive_selects_proposal_id`. When the order has a signed contract, use the
+returned next step to start the additional-work amendment flow.
+
+In `edit_order_proposal_lines`, send only the requested product and service
+changes for the same variant. For work on the customer's own equipment, add
+a service with the agreed description, quantity, unit and price. Product prices
+use whole BYN, and service prices can contain kopecks. Before changing a price,
+call `preview_order_proposal_lines` with the same changes, show the affected
+lines, price source and new total, and pass the confirmed
+`expected_preview_fingerprint` to the write. Use `use_catalog_price` only if the
+user requests catalog repricing of that product. For a frozen installation
+estimate, use the variant's Manager link and the existing estimate editor.
+
+### Preparing and releasing offers
+
+Use `prepare_order_offer` on any applicable saved variant, including an
+unselected alternative. Pass order_id, proposal_id, expected_version from
+`proposal_version`, issue_date and an idempotency key. A goods-only variant
+can be quoted directly. Pass confirmed equipment IDs, description and source
+in offer_details when relevant. The active template determines which terms
+are available. A compatible template can save payment, performance, delivery,
+special and introduction blocks using default, hidden or custom. Custom text
+includes the complete printable wording. Use `update_order_offer` with the
+current document revision when changing only listed blocks.
+
+Discover saved revisions with `list_order_documents` and document_type=offer.
+Use `get_order_offer` for amounts, conditions, template, exact revision and
+readiness. Use `get_order_offer_file` with that revision and docx or pdf.
+For a correction, pass replaces_document_id and its current
+expected_document_revision to `prepare_order_offer`. The new draft inherits the
+source snapshot. If the snapshot is stale or unverified, show the changes in
+`preview_order_offer_refresh` and apply `refresh_order_offer` with all three
+returned versions and the same options. The server retains manual conditions.
+
+If `replacement_conflict.can_detach` is true in readiness, use
+`detach_order_offer_replacement` only on explicit instruction. The draft keeps
+its content and template and becomes a standalone offer. Use
+`discard_order_offer_draft` to close an unwanted draft in history. Read its
+current revision first. If an active offer has a `replacement_draft_id`, open
+that draft and resolve it before any separate void.
+
+Show the preview and obtain an explicit decision before `issue_order_offer`
+or `void_order_offer`. Use the exact current document revision and a stable key.
+Voiding requires the user's reason. Official actions require the optional
+`kitlane:offers:lifecycle:write` consent. Google-edited drafts are issued in
+Manager after synchronization. Successful replacement issues the new file and
+marks the original replaced. Use mail workflow for separate delivery and
+binding approval of the attachment's exact version.
 
 In a mail draft linked to the order, use `attach_service_order_offer_to_mail`
 with `document_id`, `document_revision`, `draft_id`, current `expected_version`

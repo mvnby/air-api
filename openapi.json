@@ -61895,6 +61895,17 @@
                 "type": "null"
               }
             ]
+          },
+          "issue_blocked_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issue Blocked Reason"
           }
         },
         "type": "object",
@@ -74479,6 +74490,17 @@
                 "type": "null"
               }
             ]
+          },
+          "issue_blocked_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issue Blocked Reason"
           },
           "template_id": {
             "anyOf": [

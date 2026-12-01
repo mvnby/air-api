@@ -18,7 +18,7 @@ def file(**changes):
 
 
 def test_file_params_discovery_and_bounded_tools():
-    assert len(TOOLS) == 96
+    assert len(TOOLS) == 112
     assert {
         "list_tender_inbox", "get_tender_source_preview",
         "read_tender_document_text", "analyze_tender_documents",
@@ -31,6 +31,8 @@ def test_file_params_discovery_and_bounded_tools():
     assert {"prepare_service_order_offer", "get_service_order_offer", "get_service_order_offer_file",
             "preview_service_order_offer_refresh", "refresh_service_order_offer", "update_service_order_offer",
             "attach_service_order_offer_to_mail", "change_incoming_customer", "change_order_customer"} <= TOOLS.keys()
+    assert {"prepare_order_offer", "get_order_offer", "get_order_offer_file",
+            "preview_order_offer_refresh", "refresh_order_offer", "update_order_offer"} <= TOOLS.keys()
     for name in ("upload_mail_draft_attachment", "replace_mail_draft_attachment"):
         attachment = TOOLS[name].definition().model_dump(by_alias=True)
         assert attachment["_meta"]["openai/fileParams"] == ["file"]

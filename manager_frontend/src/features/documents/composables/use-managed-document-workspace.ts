@@ -887,6 +887,10 @@ export const useManagedDocumentWorkspace = (input: ManagedWorkspaceInput) => {
         input.notify(readiness.replacement_conflict.message, 'error');
         return false;
       }
+      if (readiness.issue_blocked_reason) {
+        input.notify(readiness.issue_blocked_reason, 'error');
+        return false;
+      }
       if (!customerFieldsAllowIssue(readiness, document.doc_type)) throw new Error(
         `Перед выпуском заполните данные и обновите черновик: ${readiness.missing_fields?.filter(field => field.critical).map(field => field.label).join(', ')}`,
       );

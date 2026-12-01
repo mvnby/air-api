@@ -693,17 +693,21 @@ describe('NativeDocumentsWorkspace', () => {
     expect(wrapper.get('[data-testid="historical-document-82"]').text()).toContain('Аннулирован');
   });
 
-  it('blocks issue when the saved readiness check finds an unreported replacement conflict', async () => {
+  it.each([
+    ['a replacement conflict', 'Исходное КП №82 аннулировано'],
+    ['a stale snapshot', 'Предложение изменилось. Обновите данные черновика КП перед выпуском.'],
+  ])('blocks issue when the saved readiness check finds %s', async (cause, message) => {
     signInStaff();
     const service = ManagerDocumentSystemService;
     vi.mocked(service.listManagerManagedOrderDocuments).mockResolvedValue({
       items: [revision(83, 'draft', 82, 'offer')],
     });
-    const message = 'Исходное КП №82 аннулировано';
     vi.mocked(service.getManagerManagedDocumentReadiness).mockResolvedValue({
       checked: true, can_issue: false,
       missing_fields: [{ field: 'customer.inn', label: 'УНП', critical: false }],
-      replacement_conflict: { source_document_id: 82, message, can_detach: true },
+      ...(cause === 'a replacement conflict'
+        ? { replacement_conflict: { source_document_id: 82, message, can_detach: true } }
+        : { issue_blocked_reason: message }),
     });
     const wrapper = await mountWorkspace();
     const draft = wrapper.get('[data-testid="current-document-83"]');

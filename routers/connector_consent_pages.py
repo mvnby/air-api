@@ -2,15 +2,18 @@
 
 import html
 
+from services.connector_auth_policy import OFFER_LIFECYCLE_SCOPE
+
 SCOPE_LABELS = {
     "kitlane:read": ("Просмотр данных компании", "Каталог, клиенты, заказы и доступные вам поручения."),
     "kitlane:incoming:write": ("Обращения", "Сохранять и исправлять входящие обращения."),
     "kitlane:tasks:write": ("Поручения", "Создавать, изменять и завершать ваши поручения."),
     "kitlane:maintenance:write": ("Техническое обслуживание", "Сохранять замечания и фото, готовить черновики актов и предложений."),
     "kitlane:catalog:write": ("Подбор и документы", "Сохранять варианты оборудования и готовить черновики КП и счетов."),
-    "kitlane:orders:write": ("Заказы и предложения", "Создавать заказы на работы и продажи, изменять строки предложения и цены, привязывать объекты и оборудование к заказу. Для подбора оборудования нужны отдельные права."),
+    "kitlane:orders:write": ("Заказы и предложения", "Создавать заказы на работы и продажи, копировать, переименовывать, выбирать и архивировать варианты, изменять их строки и цены, привязывать объекты и оборудование. Для подбора оборудования нужны отдельные права."),
     "kitlane:customers:write": ("Создание клиентов", "Создавать карточки клиентов для заказов по вашему указанию, с проверкой совпадений."),
-    "kitlane:contracts:drafts:write": ("Черновики договоров и актов", "Готовить и проверять нативные черновики договоров и технических актов."),
+    "kitlane:contracts:drafts:write": ("Черновики документов", "Готовить и проверять нативные черновики КП, договоров и актов."),
+    OFFER_LIFECYCLE_SCOPE: ("Выпуск и аннулирование КП", "Выпускать выбранную редакцию КП или аннулировать действующее КП по вашему указанию."),
     "kitlane:documents:uploads:write": ("Внешние документы заказов", "Регистрировать внешние договоры, сохранять оригиналы и прикладывать подписанные копии к документам вашей компании."),
     "kitlane:tenders:analyze": ("Анализ тендеров", "Передавать текст выбранных ТЗ в OpenAI или, по выбору владельца платформы, в DeepSeek."),
     "kitlane:templates:read": ("Чтение шаблонов", "Читать исходные шаблоны и отчёты вашей компании. Нужны права владельца или администратора."),
@@ -30,7 +33,7 @@ def consent_page(*, user_name, company_name, storefront_name, pending, nonce):
         if scope == "kitlane:read":
             control = '<input type="checkbox" checked disabled aria-label="Просмотр данных компании обязателен">'
         else:
-            checked = "" if scope in {"kitlane:documents:uploads:write", "kitlane:tenders:analyze", "kitlane:mail:send", "kitlane:templates:read", "kitlane:templates:proposals:write"} else " checked"
+            checked = "" if scope in {"kitlane:documents:uploads:write", "kitlane:tenders:analyze", "kitlane:mail:send", "kitlane:templates:read", "kitlane:templates:proposals:write", OFFER_LIFECYCLE_SCOPE} else " checked"
             control = f'<input type="checkbox" name="scope:{esc(scope, quote=True)}" value="allow"{checked}>'
         permissions.append(f'<label class="permission">{control}<span><strong>{esc(label)}</strong><small>{esc(description)}</small></span></label>')
     return f'''<!doctype html>

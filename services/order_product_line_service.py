@@ -27,6 +27,7 @@ class OrderProductLineService:
         order_id: int,
         proposal_id: int,
         lines: Sequence[dict[str, Any]],
+        remove_link_ids: frozenset[int] | None = None,
     ) -> None:
         result = await session.execute(
             select(OrderProductLink)
@@ -54,7 +55,7 @@ class OrderProductLineService:
                     raise ValueError("Product line does not belong to the selected proposal")
                 if int(link.id) in claimed_ids:
                     raise ValueError("Product line is duplicated in the request")
-            elif line.get("product_id") is not None:
+            elif remove_link_ids is None and line.get("product_id") is not None:
                 candidates = existing_by_product.get(int(line["product_id"] or 0), [])
                 link = next(
                     (candidate for candidate in candidates if int(candidate.id) not in claimed_ids),
@@ -66,8 +67,15 @@ class OrderProductLineService:
             reconciled.append((line, link))
 
         existing_ids = set(existing_by_id)
-        removed_ids = existing_ids - claimed_ids
-        referenced_ids = await OrderProductLineService.supply_referenced_ids(session, existing_ids)
+        if remove_link_ids is None:
+            removed_ids = existing_ids - claimed_ids
+        else:
+            removed_ids = set(remove_link_ids)
+            if not removed_ids <= existing_ids or removed_ids & claimed_ids:
+                raise ValueError("Invalid product lines to remove from the selected proposal")
+        referenced_ids = await OrderProductLineService.supply_referenced_ids(
+            session, removed_ids | claimed_ids,
+        )
 
         if removed_ids & referenced_ids:
             raise ValueError(
@@ -105,7 +113,8 @@ class OrderProductLineService:
                 link.client_description = normalize_client_description(
                     line.get("client_description")
                 )
-            link.logistics_components = line.get("logistics_components")
+            if "logistics_components" in line or remove_link_ids is None:
+                link.logistics_components = line.get("logistics_components")
             session.add(link)
 
         for link_id in removed_ids:
