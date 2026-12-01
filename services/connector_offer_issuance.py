@@ -163,4 +163,8 @@ async def issue_connector_order_offer(
         idempotency_key=inputs.idempotency_key, payload=payload,
         response_model=ConnectorOfferIssued, operation=finalize,
     )
+    if outcome.replayed:
+        await ManagedDocumentService.get_document(
+            session, tenant_scope=scope, document_id=outcome.value.document_id,
+        )
     return ConnectorWriteResult(result=outcome.value, replayed=outcome.replayed)

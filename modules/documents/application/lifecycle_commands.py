@@ -106,7 +106,7 @@ async def execute_document_lifecycle_command(
             resource_type="order_document", resource_id=document_id,
         )
 
-    return await AuthenticatedCommandService.execute(
+    outcome = await AuthenticatedCommandService.execute(
         session, actor=actor, command_name=f"order_document.{action}",
         idempotency_key=idempotency_key,
         payload={
@@ -115,3 +115,8 @@ async def execute_document_lifecycle_command(
         },
         response_model=ManagedDocumentLifecycleReceipt, operation=apply,
     )
+    if outcome.replayed:
+        await ManagedDocumentService.get_document(
+            session, tenant_scope=scope, document_id=outcome.value.document_id,
+        )
+    return outcome
