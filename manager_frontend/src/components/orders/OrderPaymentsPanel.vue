@@ -2,7 +2,8 @@
 import OrderMoney from './OrderMoney.vue';
 import MoneyAmount from '../money/MoneyAmount.vue';
 import BynSymbol from '../money/BynSymbol.vue';
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
+import { ChevronDown, Landmark, LoaderCircle, ReceiptText, Trash2, Wallet } from 'lucide-vue-next';
 import type {
   BankReceiptResponse,
   FxRateResponse,
@@ -235,6 +236,13 @@ const openBankReceiptJournal = (payment: PaymentResponse) => {
   window.dispatchEvent(new PopStateEvent('popstate'));
 };
 
+const setDeleteConfirmation = async (paymentId: number | null, event: MouseEvent) => {
+  const actions = (event.currentTarget as HTMLButtonElement).parentElement;
+  deletingPaymentId.value = paymentId;
+  await nextTick();
+  actions?.querySelector('button')?.focus({ preventScroll: true });
+};
+
 const deletePayment = async (paymentId: number) => {
   try {
     const payments = await ManagerOrdersService.deleteManagerOrderPayment(
@@ -255,7 +263,7 @@ const deletePayment = async (paymentId: number) => {
     <component :is="workspace ? 'div' : 'button'" :type="workspace ? undefined : 'button'" class="flex w-full items-center justify-between gap-3 text-left" :class="workspace ? 'pb-3' : 'rounded-2xl px-4 py-3'" :aria-expanded="workspace ? undefined : expanded" @click="!workspace && (expandedModel = !expanded)">
       <div class="min-w-0">
         <h3 v-if="!workspace" class="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
-          <span class="material-icons-round text-[18px] text-brand-600 dark:text-brand-300" aria-hidden="true">account_balance_wallet</span>
+          <Wallet :size="18" class="shrink-0 text-brand-600 dark:text-brand-300" aria-hidden="true" />
           Оплаты
         </h3>
         <p class="relative mt-0.5 flex flex-wrap gap-x-1 text-xs text-slate-500 dark:text-slate-400" data-testid="payment-summary">
@@ -265,7 +273,7 @@ const deletePayment = async (paymentId: number) => {
           <span v-if="!demoReadOnly">· маржа <OrderMoney :value="margin" /></span>
         </p>
       </div>
-      <span v-if="!workspace" class="material-icons-round shrink-0 text-[20px] text-slate-500 dark:text-slate-400" aria-hidden="true">{{ expanded ? 'expand_less' : 'expand_more' }}</span>
+      <ChevronDown v-if="!workspace" :size="20" class="shrink-0 text-slate-500 dark:text-slate-400" :class="{ 'rotate-180': expanded }" aria-hidden="true" />
     </component>
     <div v-show="workspace || expanded" :class="workspace ? 'min-w-0' : 'border-t border-white/70 px-4 pb-4 pt-3 dark:border-slate-700'">
     <section
@@ -335,7 +343,7 @@ const deletePayment = async (paymentId: number) => {
             <p class="text-sm font-semibold text-amber-900">Банковские поступления по УНП</p>
             <p class="text-xs text-amber-700">Можно прикрепить поступление, которое требует ручной проверки.</p>
           </div>
-          <span v-if="bankReceiptsLoading" class="material-icons-round animate-spin text-amber-600">refresh</span>
+          <LoaderCircle v-if="bankReceiptsLoading" :size="18" class="shrink-0 animate-spin text-amber-600" aria-hidden="true" />
         </div>
         <div v-if="candidateBankReceipts.length" class="space-y-2">
           <div v-for="receipt in candidateBankReceipts" :key="receipt.id" class="rounded-lg border border-amber-100 bg-white p-3 text-xs shadow-sm">
@@ -366,7 +374,7 @@ const deletePayment = async (paymentId: number) => {
             <div class="flex flex-wrap items-center gap-2">
               <span class="text-slate-500">{{ new Date(payment.date).toLocaleDateString() }}</span>
               <span v-if="payment.bank_receipt" class="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-700">
-                <span class="material-icons-round text-[13px]">account_balance</span>
+                <Landmark :size="14" class="shrink-0" aria-hidden="true" />
                 Банк
               </span>
             </div>
@@ -375,13 +383,15 @@ const deletePayment = async (paymentId: number) => {
               <OrderMoney v-else :value="payment.amount" />
             </span>
             <span class="w-16 text-right text-slate-400">{{ formatPaymentType(payment.type) }}</span>
-            <div v-if="deletingPaymentId === payment.id" class="ml-2 flex items-center gap-2">
-              <button type="button" class="font-medium text-slate-500 hover:text-slate-800" @click="deletingPaymentId = null">Отмена</button>
-              <button type="button" :data-testid="`delete-payment-${payment.id}`" class="font-bold text-red-500 hover:text-red-700" @click="deletePayment(payment.id)">Да, удалить</button>
+            <div class="ml-2 flex items-center gap-2">
+              <template v-if="deletingPaymentId === payment.id">
+                <button type="button" class="min-h-11 rounded px-2 font-medium text-slate-500 hover:text-slate-800 focus-visible:ring-2 focus-visible:ring-brand-500" @click="setDeleteConfirmation(null, $event)">Отмена</button>
+                <button type="button" :data-testid="`delete-payment-${payment.id}`" class="min-h-11 rounded px-2 font-bold text-red-600 hover:text-red-700 focus-visible:ring-2 focus-visible:ring-brand-500" @click="deletePayment(payment.id)">Да, удалить</button>
+              </template>
+              <button v-else type="button" class="flex h-11 w-11 items-center justify-center rounded text-red-600 hover:bg-red-50 hover:text-red-700 focus-visible:ring-2 focus-visible:ring-brand-500" title="Удалить платёж" aria-label="Удалить платёж" @click="setDeleteConfirmation(payment.id, $event)">
+                <Trash2 :size="17" aria-hidden="true" />
+              </button>
             </div>
-            <button v-else type="button" class="ml-2 flex h-6 w-6 items-center justify-center rounded text-red-400 transition-colors hover:bg-red-50 hover:text-red-600" title="Удалить платеж" @click="deletingPaymentId = payment.id">
-              <span class="material-icons-round text-[14px]">delete</span>
-            </button>
           </div>
           <div v-if="payment.bank_receipt" class="mt-2 rounded-lg border border-emerald-100 bg-emerald-50/40 p-2 text-[11px] text-slate-600">
             <div class="flex flex-wrap items-center gap-2">
@@ -392,7 +402,7 @@ const deletePayment = async (paymentId: number) => {
             <p v-if="payment.bank_receipt.payer_name" class="mt-1 truncate font-medium text-slate-700">{{ payment.bank_receipt.payer_name }}</p>
             <p v-if="payment.bank_receipt.payment_purpose" class="mt-1 line-clamp-2 text-slate-500">{{ payment.bank_receipt.payment_purpose }}</p>
             <button type="button" class="mt-1 inline-flex items-center gap-1 font-semibold text-emerald-700 hover:text-emerald-900" @click="openBankReceiptJournal(payment)">
-              <span class="material-icons-round text-[13px]">receipt_long</span>
+              <ReceiptText :size="14" class="shrink-0" aria-hidden="true" />
               Открыть в журнале
             </button>
           </div>

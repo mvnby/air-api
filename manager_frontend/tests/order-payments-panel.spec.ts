@@ -288,7 +288,14 @@ describe('OrderPaymentsPanel', () => {
     const wrapper = mountPanel([payment]);
     await flushPromises();
 
-    await wrapper.get('button[title="Удалить платеж"]').trigger('click');
+    const remove = () => wrapper.get<HTMLButtonElement>('button[aria-label="Удалить платёж"]');
+    await remove().trigger('click');
+    const cancel = wrapper.findAll('button').find(button => button.text() === 'Отмена')!;
+    expect(document.activeElement).toBe(cancel.element);
+    await cancel.trigger('click');
+    expect(document.activeElement).toBe(remove().element);
+    expect(deletePaymentMock).not.toHaveBeenCalled();
+    await remove().trigger('click');
     expect(deletePaymentMock).not.toHaveBeenCalled();
     await wrapper.get(`[data-testid="delete-payment-${payment.id}"]`).trigger('click');
     await flushPromises();

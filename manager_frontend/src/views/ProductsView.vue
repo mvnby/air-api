@@ -1397,7 +1397,7 @@ watch(
             Назад
           </button>
           <h1 class="text-2xl font-bold text-gray-900 dark:text-white tracking-tight flex items-center gap-3 sm:pl-0" :class="pendingReturnTo ? 'pl-0' : 'pl-20'">
-            <span class="material-icons-round text-brand-600 dark:text-brand-400">inventory_2</span>
+            <Package :size="24" class="shrink-0 text-brand-600 dark:text-brand-400" aria-hidden="true" />
             Товары
           </h1>
 
@@ -1517,7 +1517,7 @@ watch(
             class="flex items-center gap-1.5 px-3 py-2 bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 hover:bg-gray-50 dark:hover:bg-slate-700 text-gray-700 dark:text-slate-200 rounded-lg text-sm font-medium transition-colors shadow-sm"
             title="Импорт товаров"
           >
-            <span class="material-icons-round text-base leading-none">cloud_download</span>
+            <Download :size="16" class="shrink-0" aria-hidden="true" />
             Импорт
           </button>
           <button

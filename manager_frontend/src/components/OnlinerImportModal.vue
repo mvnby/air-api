@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { ClipboardCheck, CloudDownload, RefreshCw, Upload, X } from 'lucide-vue-next';
+import { useDrawerFocusTrap } from '../composables/useDrawerFocusTrap';
 import { api, type CatalogImportJobStatusResponse, type MdvCatalogPreviewResponse } from '../api';
 import { getApiErrorMessage } from '../utils/api-errors';
 
@@ -213,6 +215,9 @@ const applyImportPreset = (preset: (typeof importPresets)[number]) => {
   mdvError.value = '';
 };
 
+const dialog = ref<HTMLElement | null>(null);
+const { captureFocus, focusContainer, trapFocus } = useDrawerFocusTrap(dialog);
+
 const handleClose = () => {
   emit('close');
 };
@@ -230,6 +235,8 @@ const restoreCurrentImportJob = async () => {
 };
 
 onMounted(() => {
+  captureFocus();
+  focusContainer();
   void restoreCurrentImportJob();
 });
 onBeforeUnmount(stopPolling);
@@ -245,19 +252,22 @@ onBeforeUnmount(stopPolling);
       >
         <div
           class="w-full max-w-2xl rounded-2xl bg-[#1e293b] border border-slate-700/60 shadow-2xl flex flex-col overflow-hidden"
+          ref="dialog" role="dialog" aria-modal="true" aria-labelledby="product-import-heading" tabindex="-1"
+          @keydown="trapFocus" @keydown.esc.stop.prevent="handleClose"
           style="max-height: 90vh"
         >
           <!-- Header -->
           <div class="flex items-center justify-between px-6 py-4 border-b border-slate-700/50">
             <div class="flex items-center gap-3">
-              <span class="material-icons-round text-brand-400 text-2xl">cloud_download</span>
-              <h2 class="text-lg font-bold text-white">Импорт товаров</h2>
+              <CloudDownload :size="24" class="shrink-0 text-brand-400" aria-hidden="true" />
+              <h2 id="product-import-heading" class="text-lg font-bold text-white">Импорт товаров</h2>
             </div>
             <button
               @click="handleClose"
-              class="text-slate-400 hover:text-white transition-colors"
+              type="button" :aria-label="loading ? 'Скрыть импорт' : 'Закрыть импорт'"
+              class="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-700 hover:text-white focus-visible:ring-2 focus-visible:ring-brand-400"
             >
-              <span class="material-icons-round text-xl">close</span>
+              <X :size="20" class="shrink-0" aria-hidden="true" />
             </button>
           </div>
 
@@ -278,7 +288,7 @@ onBeforeUnmount(stopPolling);
                     <span class="block text-sm font-semibold text-slate-100">{{ preset.label }}</span>
                     <span class="block text-xs text-slate-500 mt-0.5">{{ preset.source }}</span>
                   </span>
-                  <span class="material-icons-round text-brand-400 text-xl">sync</span>
+                  <RefreshCw :size="20" class="shrink-0 text-brand-400" aria-hidden="true" />
                 </button>
               </div>
             </div>
@@ -300,7 +310,7 @@ onBeforeUnmount(stopPolling);
                       v-if="mdvLoading"
                       class="h-3.5 w-3.5 rounded-full border-2 border-brand-100/30 border-t-brand-100 animate-spin"
                     />
-                    <span v-else class="material-icons-round text-base">fact_check</span>
+                    <ClipboardCheck v-else :size="16" class="shrink-0" aria-hidden="true" />
                     Проверить
                   </button>
                   <button
@@ -309,7 +319,7 @@ onBeforeUnmount(stopPolling);
                     @click="handleMdvImport"
                     class="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-3 py-2 text-xs font-semibold text-white hover:bg-brand-500 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
-                    <span class="material-icons-round text-base">sync</span>
+                    <RefreshCw :size="16" class="shrink-0" aria-hidden="true" />
                     Импорт
                   </button>
                 </div>
@@ -563,7 +573,7 @@ onBeforeUnmount(stopPolling);
                 v-if="loading"
                 class="w-4 h-4 rounded-full border-2 border-white/30 border-t-white animate-spin"
               />
-              <span class="material-icons-round text-base" v-else>upload</span>
+              <Upload v-else :size="16" class="shrink-0" aria-hidden="true" />
               {{ loading ? 'Импортируем...' : 'Запустить импорт' }}
             </button>
           </div>

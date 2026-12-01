@@ -1,5 +1,10 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
+import {
+  ArrowRight, ChevronDown, Info, LoaderCircle, Mail, Megaphone, Phone, Search,
+  UserRound, Wrench, X, Zap,
+} from 'lucide-vue-next';
+import { useDrawerFocusTrap } from '../../composables/useDrawerFocusTrap';
 import { api } from '../../api';
 import { ManagerLeadsService } from '../../client/services/ManagerLeadsService';
 import type { LeadsInboxItemResponse } from '../../api';
@@ -89,10 +94,23 @@ const { lookupCompany, lookupBank, invalidateLookups, isEgrLoading, isBankLoadin
   bankInput: () => companyIban.value,
   context: [() => props.lead, () => props.lead.id, () => customerType.value, () => existingCustomerId.value],
 });
+const dialog = ref<HTMLElement | null>(null);
+const { captureFocus, focusContainer, trapFocus } = useDrawerFocusTrap(dialog);
+onMounted(() => { captureFocus(); focusContainer(); });
+
 const close = () => {
   invalidateLookups();
   emit('close');
 };
+
+function closeOnEscape(event: KeyboardEvent) {
+  // Native selects and the address suggestion list consume Escape themselves.
+  if (event.defaultPrevented || (event.target instanceof Element
+    && event.target.closest('select, [role="combobox"][aria-expanded="true"]'))) return;
+  event.stopPropagation();
+  event.preventDefault();
+  close();
+}
 
 const searchTimeout = ref<number | null>(null);
 const searchStatus = ref<'idle' | 'searching' | 'found' | 'not_found'>('idle');
@@ -401,20 +419,23 @@ const submitQualify = async () => {
 
 <template>
   <div class="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4 font-sans text-slate-800 backdrop-blur-sm dark:text-slate-200">
-    <div class="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl dark:bg-slate-900">
+    <div ref="dialog" role="dialog" aria-modal="true" aria-labelledby="qualify-lead-heading" tabindex="-1"
+      @keydown="trapFocus" @keydown.esc="closeOnEscape"
+      class="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl dark:bg-slate-900">
       <div class="flex shrink-0 items-center justify-between border-b border-slate-100 bg-slate-50/70 px-6 py-4 dark:border-slate-800 dark:bg-slate-900/60">
         <div class="min-w-0">
-          <h2 class="flex items-center gap-2 text-lg font-bold">
-            <span class="material-icons-round text-brand-600 dark:text-brand-500">bolt</span>
+          <h2 id="qualify-lead-heading" class="flex items-center gap-2 text-lg font-bold">
+            <Zap :size="22" class="shrink-0 text-brand-600 dark:text-brand-500" aria-hidden="true" />
             Перевести в переговоры #{{ lead.id }}
           </h2>
           <p class="mt-1 text-xs text-slate-500">Минимум для сделки: тип клиента и суть задачи.</p>
         </div>
         <button
-          class="flex h-8 w-8 items-center justify-center rounded-full text-slate-500 transition-colors hover:bg-slate-200 dark:hover:bg-slate-700"
+          type="button" aria-label="Закрыть квалификацию"
+          class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-slate-500 focus-visible:ring-2 focus-visible:ring-brand-500 transition-colors hover:bg-slate-200 dark:hover:bg-slate-700"
           @click="close"
         >
-          <span class="material-icons-round text-[18px]">close</span>
+          <X :size="20" class="shrink-0" aria-hidden="true" />
         </button>
       </div>
 
@@ -428,15 +449,15 @@ const submitQualify = async () => {
               </p>
               <div class="mt-2 flex flex-wrap gap-2 text-xs text-slate-500 dark:text-slate-400">
                 <span v-if="customerPhone" class="inline-flex items-center gap-1">
-                  <span class="material-icons-round text-[14px]">call</span>
+                  <Phone :size="14" class="shrink-0" aria-hidden="true" />
                   {{ customerPhone }}
                 </span>
                 <span v-if="customerEmail" class="inline-flex items-center gap-1">
-                  <span class="material-icons-round text-[14px]">email</span>
+                  <Mail :size="14" class="shrink-0" aria-hidden="true" />
                   {{ customerEmail }}
                 </span>
                 <span v-if="lead.source" class="inline-flex items-center gap-1">
-                  <span class="material-icons-round text-[14px]">campaign</span>
+                  <Megaphone :size="14" class="shrink-0" aria-hidden="true" />
                   {{ lead.source }}
                 </span>
               </div>
@@ -445,7 +466,7 @@ const submitQualify = async () => {
               v-if="searchStatus === 'found'"
               class="inline-flex items-center gap-1 rounded-full bg-brand-100 px-3 py-1 text-xs font-bold text-brand-700 dark:bg-brand-500/10 dark:text-brand-300"
             >
-              <span class="material-icons-round text-[15px]">person_search</span>
+              <Search :size="15" class="shrink-0" aria-hidden="true" />
               Клиент найден
             </span>
           </div>
@@ -468,7 +489,7 @@ const submitQualify = async () => {
           <div>
             <div class="mb-2 flex items-center justify-between gap-3">
               <h3 class="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
-                <span class="material-icons-round text-[18px] text-brand-600 dark:text-brand-400">person</span>
+                <UserRound :size="18" class="shrink-0 text-brand-600 dark:text-brand-400" aria-hidden="true" />
                 Клиент
               </h3>
               <span v-if="attemptedSubmit && missingCustomerType" class="text-xs font-semibold text-red-500">Выберите тип клиента</span>
@@ -483,7 +504,7 @@ const submitQualify = async () => {
           <div>
             <div class="mb-2 flex items-center justify-between gap-3">
               <h3 class="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
-                <span class="material-icons-round text-[18px] text-brand-600 dark:text-brand-400">build</span>
+                <Wrench :size="18" class="shrink-0 text-brand-600 dark:text-brand-400" aria-hidden="true" />
                 Суть задачи
               </h3>
               <span v-if="attemptedSubmit && missingServiceType" class="text-xs font-semibold text-red-500">Выберите задачу</span>
@@ -493,7 +514,7 @@ const submitQualify = async () => {
         </section>
 
         <div v-if="searchStatus === 'found'" class="rounded-xl border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-800 dark:border-brand-800 dark:bg-brand-900/30 dark:text-brand-300">
-          <span class="material-icons-round mt-0.5 text-brand-500">info</span>
+          <Info :size="17" class="shrink-0 mt-0.5 text-brand-500" aria-hidden="true" />
           <div>
             <strong>{{ existingCustomerId ? `Выбран клиент: ${foundCustomerName}` : 'Возможные клиенты — выберите карточку или оставьте нового' }}</strong>
             <a
@@ -532,13 +553,14 @@ const submitQualify = async () => {
           <button
             type="button"
             class="flex w-full items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-left transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700/70"
+            :aria-expanded="optionalSections.contacts"
             @click="optionalSections.contacts = !optionalSections.contacts"
           >
             <span>
               <span class="block text-sm font-bold">Контакты и адрес</span>
               <span class="block text-xs text-slate-500">{{ sectionSummary('contacts') }}</span>
             </span>
-            <span class="material-icons-round text-slate-400">{{ optionalSections.contacts ? 'expand_less' : 'expand_more' }}</span>
+            <ChevronDown :size="18" class="shrink-0 text-slate-400" :class="{ 'rotate-180': optionalSections.contacts }" aria-hidden="true" />
           </button>
           <div v-if="optionalSections.contacts" class="grid grid-cols-1 gap-4 rounded-xl bg-slate-50 p-4 dark:bg-slate-800/60 md:grid-cols-2">
             <label class="block text-xs font-semibold text-slate-500">
@@ -566,13 +588,14 @@ const submitQualify = async () => {
             v-if="isBusinessCustomerType(customerType)"
             type="button"
             class="flex w-full items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-left transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700/70"
+            :aria-expanded="optionalSections.company"
             @click="optionalSections.company = !optionalSections.company"
           >
             <span>
               <span class="block text-sm font-bold">Реквизиты бизнеса</span>
               <span class="block text-xs text-slate-500">{{ sectionSummary('company') }}</span>
             </span>
-            <span class="material-icons-round text-slate-400">{{ optionalSections.company ? 'expand_less' : 'expand_more' }}</span>
+            <ChevronDown :size="18" class="shrink-0 text-slate-400" :class="{ 'rotate-180': optionalSections.company }" aria-hidden="true" />
           </button>
           <LeadBusinessRequisites
             v-if="isBusinessCustomerType(customerType) && optionalSections.company"
@@ -600,13 +623,14 @@ const submitQualify = async () => {
           <button
             type="button"
             class="flex w-full items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-left transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700/70"
+            :aria-expanded="optionalSections.branch"
             @click="optionalSections.branch = !optionalSections.branch"
           >
             <span>
               <span class="block text-sm font-bold">Филиал и объект</span>
               <span class="block text-xs text-slate-500">{{ sectionSummary('branch') }}</span>
             </span>
-            <span class="material-icons-round text-slate-400">{{ optionalSections.branch ? 'expand_less' : 'expand_more' }}</span>
+            <ChevronDown :size="18" class="shrink-0 text-slate-400" :class="{ 'rotate-180': optionalSections.branch }" aria-hidden="true" />
           </button>
           <div v-if="optionalSections.branch" class="grid grid-cols-1 gap-4 rounded-xl bg-slate-50 p-4 dark:bg-slate-800/60 md:grid-cols-2">
             <label v-if="existingCustomerId" class="block text-xs font-semibold text-slate-500 md:col-span-2">
@@ -662,13 +686,14 @@ const submitQualify = async () => {
           <button
             type="button"
             class="flex w-full items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-left transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700/70"
+            :aria-expanded="optionalSections.extra"
             @click="optionalSections.extra = !optionalSections.extra"
           >
             <span>
               <span class="block text-sm font-bold">Дополнительно</span>
               <span class="block text-xs text-slate-500">{{ sectionSummary('extra') }}</span>
             </span>
-            <span class="material-icons-round text-slate-400">{{ optionalSections.extra ? 'expand_less' : 'expand_more' }}</span>
+            <ChevronDown :size="18" class="shrink-0 text-slate-400" :class="{ 'rotate-180': optionalSections.extra }" aria-hidden="true" />
           </button>
           <div v-if="optionalSections.extra" class="grid grid-cols-1 gap-4 rounded-xl bg-slate-50 p-4 dark:bg-slate-800/60 md:grid-cols-2">
             <label class="block text-xs font-semibold text-slate-500">
@@ -714,8 +739,8 @@ const submitQualify = async () => {
           :disabled="isLoading"
           @click="submitQualify"
         >
-          <span v-if="isLoading" class="material-icons-round animate-spin">refresh</span>
-          <span v-else class="material-icons-round">arrow_forward</span>
+          <LoaderCircle v-if="isLoading" :size="18" class="shrink-0 animate-spin" aria-hidden="true" />
+          <ArrowRight v-else :size="18" class="shrink-0" aria-hidden="true" />
           В переговоры
         </button>
       </div>
