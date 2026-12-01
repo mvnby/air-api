@@ -44,7 +44,7 @@ async function scenario(width, height, theme) {
   page.setDefaultTimeout(11000);
   try {
     step='board';
-    await page.goto(base+'/manager/orders?company=999&site=minsk');
+    await page.goto(base+'/manager/orders?segment=b2b&company=999&site=minsk');
     const card = page.locator('[data-drop-column="negotiation"]');
     const number=card.getByRole('link',{name:'Открыть заказ №590',exact:true});
     await number.waitFor();
@@ -89,7 +89,9 @@ async function scenario(width, height, theme) {
     const download=page.waitForEvent('download');
     await dialog.getByRole('button',{name:'Скачать PDF для печати',exact:true}).click();
     assert.match((await download).suggestedFilename(),/^envelope-.+-541\.pdf$/);
+    await dialog.getByRole('button',{name:'Скачать PDF для печати',exact:true}).waitFor();
     if(await dialog.isVisible()) await page.keyboard.press('Escape');
+    if(before && await dialog.isVisible()) await dialog.getByRole('button',{name:'Закрыть печать конверта'}).click();
     await dialog.waitFor({state:'hidden'});
     if(!before) assert.ok(await trigger.evaluate(e=>document.activeElement===e),'Focus after envelope dialog');
     step='documents';
