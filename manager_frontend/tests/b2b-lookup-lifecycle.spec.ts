@@ -354,7 +354,7 @@ describe('current lookup behavior', () => {
     vi.mocked(api.getCompanyByUnp).mockReturnValueOnce(old.promise);
     const subject = await mountCaller('lead');
     await subject.companyInput().trigger('blur');
-    await button(subject.wrapper, 'close').trigger('click');
+    await subject.wrapper.get('button[aria-label="Закрыть квалификацию"]').trigger('click');
     old.resolve(companyResult('Old customer'));
     await flushPromises();
     expect(value(subject.companyOutput())).toBe('');
