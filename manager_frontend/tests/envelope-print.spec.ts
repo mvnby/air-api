@@ -192,6 +192,38 @@ describe('envelope preparation', () => {
     expect((w.get('#envelope-recipient-name').element as HTMLInputElement).value).toBe('Для бухгалтерии');
     expect(w.get('button[type="submit"]').attributes('disabled')).toBeUndefined();
   });
+  it.each(['download', 'error'])('keeps focus inside the dialog through a PDF %s and restores the opener on Escape', async outcome => {
+    let finish!: () => void;
+    vi.spyOn(printing, 'downloadEnvelope').mockImplementation(() => new Promise<Blob>((resolve, reject) => {
+      finish = () => outcome === 'download' ? resolve(new Blob(['%PDF-test'])) : reject(new Error('offline'));
+    }));
+    vi.stubGlobal('URL', { createObjectURL: vi.fn().mockReturnValue('blob:test'), revokeObjectURL: vi.fn() });
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const opener = document.body.appendChild(document.createElement('button'));
+    opener.focus();
+    const w = await open();
+    await w.get('#envelope-address').setValue('legal');
+    const submit = w.get<HTMLButtonElement>('button[type="submit"]');
+    submit.element.focus();
+    await w.get('form').trigger('submit');
+    expect(submit.element.disabled).toBe(true);
+    expect(document.activeElement).toBe(w.element);
+    await w.trigger('keydown', { key: 'Escape' });
+    expect(wrapper!.emitted('close')).toBeUndefined();
+
+    w.element.blur(); // Simulate browser focus loss while completing a download.
+    expect(document.activeElement).toBe(document.body);
+    finish();
+    await flushPromises();
+    expect(document.activeElement).toBe(submit.element);
+    await submit.trigger('keydown', { key: 'Tab' });
+    const close = w.get('[aria-label="Закрыть печать конверта"]');
+    expect(document.activeElement).toBe(close.element);
+    await close.trigger('keydown', { key: 'Escape' });
+    expect(wrapper!.emitted('close')).toHaveLength(1);
+    wrapper!.unmount(); wrapper = undefined;
+    expect(document.activeElement).toBe(opener);
+  });
   it('contains Escape within the print dialog', async () => {
     const w = await open();
     await w.trigger('keydown', { key: 'Escape' });

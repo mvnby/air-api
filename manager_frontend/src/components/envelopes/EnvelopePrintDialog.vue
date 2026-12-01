@@ -81,6 +81,10 @@ async function load() {
 }
 async function generate() {
   if (loading.value || busy.value || logoLoading.value || !customer.value || missing.value.length) return;
+  const active = document.activeElement;
+  const returnFocus = active instanceof HTMLElement && dialog.value?.contains(active) ? active : dialog.value;
+  // Disabling a focused form control sends keyboard input to the page in Chromium.
+  if (active === document.body || dialog.value?.contains(active)) dialog.value?.focus({ preventScroll: true });
   busy.value = true; error.value = '';
   const printFormat = format.value;
   try {
@@ -92,7 +96,15 @@ async function generate() {
     document.body.append(link); link.click(); link.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
   } catch (e) { if (alive) error.value = getApiErrorMessage(e); }
-  finally { if (alive) busy.value = false; }
+  finally {
+    if (alive) {
+      busy.value = false;
+      await nextTick();
+      if (dialog.value && (document.activeElement === dialog.value || document.activeElement === document.body)) {
+        returnFocus?.focus({ preventScroll: true });
+      }
+    }
+  }
 }
 watch(() => JSON.stringify([sender, recipient, missing.value]), () => {
   clearTimeout(previewTimer);
@@ -111,7 +123,7 @@ function close() { if (!busy.value) emit('close'); }
 function keydown(event: KeyboardEvent) {
   if (event.key === 'Escape') { event.stopPropagation(); event.preventDefault(); close(); }
   if (event.key !== 'Tab') return;
-  const elements = [...(dialog.value?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), a[href]') || [])];
+  const elements = [...(dialog.value?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), a[href], summary') || [])];
   const first = elements[0], last = elements[elements.length - 1];
   if (event.shiftKey && (document.activeElement === first || document.activeElement === dialog.value)) { event.preventDefault(); last?.focus(); }
   else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
