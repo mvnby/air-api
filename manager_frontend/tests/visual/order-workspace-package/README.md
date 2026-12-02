@@ -10,20 +10,22 @@ Run from the repository root with these environment variables:
 ```sh
 KITLANE_PLAYWRIGHT_MODULE=/absolute/path/to/playwright \
 KITLANE_BENCH_DIST=/absolute/path/to/frozen/dist \
-KITLANE_BENCH_LABEL=before \
-KITLANE_BENCH_CACHE_POLICY=no-store \
+KITLANE_BENCH_LABEL=after \
+KITLANE_BENCH_CACHE_POLICY=immutable \
 KITLANE_BENCH_PAIRS=5 \
-KITLANE_BENCH_ICON_FONT=/absolute/path/to/material-icons.woff2 \
 KITLANE_SCREENSHOTS=/absolute/path/to/results \
 node manager_frontend/tests/visual/order-workspace-package/capture.cjs
 ```
 
-Use the identical fixture, font file, browser version and settings for `after`.
-The optional font file is a frozen copy of the application's Material Icons Round
-font. The fixture server substitutes its external stylesheet URL with a local
-stylesheet and serves the same font for both builds. This makes screenshots
-reproducible without contacting external font services. All other served
-application assets come from the supplied production build.
+Use the same fixture and browser version for both builds. The benchmark's
+content security policy restricts font stylesheets and font files to local
+assets. Current builds use bundled SVG icons.
+
+To reproduce an older build that links the Material Icons Round stylesheet,
+set `KITLANE_BENCH_ICON_FONT=/absolute/path/to/material-icons.woff2` to its
+frozen WOFF2. For those builds the fixture replaces the original stylesheet
+URL in the served HTML, serves both resources locally, and records the font's
+SHA-256 in the results.
 
 The fixed profile is Chromium at 384 × 850, mobile/touch enabled, CPU slowdown
 4×, network latency 80 ms, download 200,000 bytes/s and upload 93,750 bytes/s.
@@ -34,8 +36,7 @@ provide five cold and five warm runs for each workflow. HTTP cache stays enabled
 the harness uses no browser request interception. Set `KITLANE_BENCH_CACHE_POLICY=no-store` for the published PR #1187
 baseline and `immutable` for the candidate. This mirrors the separately verified
 Manager JS/CSS response-header contract; it does not claim to measure production
-routing or server compression. API responses and HTML use `no-store`. Fonts remain
-identical and cacheable in both runs. Each warm run also performs a full reload
+routing or server compression. API responses and HTML use `no-store`. The frozen font for historical builds is cacheable. Each warm run also performs a full reload
 with cache enabled and records readiness, build transfer bytes and cache hits.
 
 `estimateVisibleMs` records the first observed visibility of the fixture service
@@ -65,11 +66,10 @@ server compression/cache policy. The fixture's populated line intentionally
 avoids optional product lookup and installation recommendation requests. Other
 regression harnesses own editing, save errors and navigation acceptance.
 
-For deterministic behavioral screenshots, the sibling
-`tests/visual/order-navigation/capture.cjs` accepts `KITLANE_ICON_FONT` pointing
-to the same frozen Material Icons Round WOFF2 file. It substitutes only the
-external font stylesheet/font responses; application assets and synthetic API
-flows are unchanged. This avoids screenshot timeouts waiting for Google Fonts.
+The sibling `tests/visual/order-navigation/capture.cjs` blocks external network
+requests. For historical screenshots, set `KITLANE_ICON_FONT` to the frozen
+WOFF2. The harness answers the old stylesheet request and its fixture font
+request from memory. Leave the variable unset when checking a current build.
 
 For native 200% browser zoom checks, run that behavioral harness with
 `KITLANE_NAV_CASES='nav labels' KITLANE_NATIVE_ZOOM=2`. It uses a temporary

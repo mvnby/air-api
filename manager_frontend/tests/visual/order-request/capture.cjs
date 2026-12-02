@@ -10,7 +10,7 @@ async function run(width,scenario,task){
  await fetch(`${base}/__request/reset?scenario=${scenario}`);
  const context=await browser.newContext({viewport:{width,height:width<768?844:1000},isMobile:width<768,hasTouch:width<768,serviceWorkers:'block'});
  const page=await context.newPage();page.setDefaultTimeout(12000);const errors=[];page.on('pageerror',error=>errors.push(error.message));
- await context.route('**/*',route=>{const url=new URL(route.request().url());return url.origin===base||['fonts.googleapis.com','fonts.gstatic.com'].includes(url.hostname)?route.continue():route.abort();});
+ await context.route('**/*',route=>{const url=new URL(route.request().url());return url.origin===base?route.continue():route.abort();});
  const shot=async name=>{await page.screenshot({path:path.join(output,`${width}-${scenario}-${name}.png`),animations:'disabled'});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width);};
  try{await task(page,shot);assert.deepEqual(errors,[]);checks.push({width,scenario,passed:true});console.log(width,scenario,'passed');}
  catch(error){await shot('FAILURE').catch(()=>{});console.error(await page.locator('body').innerText());throw error;}

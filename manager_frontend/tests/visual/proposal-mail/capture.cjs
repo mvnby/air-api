@@ -15,7 +15,7 @@ async function run(width,name,task,kind='service',options={}){
  const context=await browser.newContext({viewport:{width,height:width<768?844:1000},isMobile:width<768,hasTouch:width<768,serviceWorkers:'block'});
  const page=await context.newPage();page.setDefaultTimeout(10000);
  const errors=[];page.on('pageerror',error=>errors.push(error.message));
- await context.route('**/*',route=>{const url=new URL(route.request().url());return url.origin===base||['fonts.googleapis.com','fonts.gstatic.com'].includes(url.hostname)?route.continue():route.abort();});
+ await context.route('**/*',route=>{const url=new URL(route.request().url());return url.origin===base?route.continue():route.abort();});
  const screenshot=async state=>{await page.screenshot({path:path.join(output,`${width}-${name}-${state}.png`),animations:'disabled'});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width);};
  try{await task(page,screenshot);assert.deepEqual(errors,[]);checks.push({width,name,kind,passed:true});console.log(width,name,'passed');}
  catch(error){await page.screenshot({path:path.join(output,`${width}-${name}-FAILURE.png`)}).catch(()=>{});console.error(await page.locator('body').innerText());throw error;}

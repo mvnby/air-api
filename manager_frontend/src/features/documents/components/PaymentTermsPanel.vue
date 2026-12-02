@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Plus, Trash2 } from 'lucide-vue-next';
 import { computed } from 'vue';
 import type { BusinessDocumentTerms, PaymentScheduleItem } from '../model/business-document-terms';
 
@@ -80,10 +81,10 @@ const removeItem = (index: number) => update(
         <label class="business-field"><span>Дней</span><input :value="item.due_days ?? ''" class="business-input" type="number" min="1" max="3650" placeholder="Сразу" @input="updateNumber(index, 'due_days', $event)" /></label>
         <label class="business-field"><span>Вид дней</span><select :value="item.due_day_kind" class="business-input" @change="updateItem(index, { due_day_kind: ($event.target as HTMLSelectElement).value as PaymentScheduleItem['due_day_kind'] })"><option value="banking">Банковские</option><option value="calendar">Календарные</option><option value="working">Рабочие</option></select></label>
         <label class="business-field"><span>Пояснение</span><input :value="item.note || ''" class="business-input" placeholder="Необязательно" @input="updateItem(index, { note: ($event.target as HTMLInputElement).value.trim() || null })" /></label>
-        <button class="payment-remove" type="button" :aria-label="`Удалить платёж ${index + 1}`" :disabled="terms.payment_schedule.length === 1" @click="removeItem(index)"><span class="material-icons-round text-[18px]">delete</span></button>
+        <button class="payment-remove" type="button" :aria-label="`Удалить платёж ${index + 1}`" :disabled="terms.payment_schedule.length === 1" @click="removeItem(index)"><Trash2 class="inline-block shrink-0" :size="18" aria-hidden="true" /></button>
       </div>
     </div>
-    <button class="mt-3 inline-flex h-9 items-center gap-1 rounded-lg border border-slate-200 px-3 text-xs font-bold text-slate-700 hover:border-brand-400 hover:text-brand-700 dark:border-slate-700 dark:text-slate-200" type="button" @click="addItem"><span class="material-icons-round text-[17px]">add</span>Добавить этап</button>
+    <button class="mt-3 inline-flex h-9 items-center gap-1 rounded-lg border border-slate-200 px-3 text-xs font-bold text-slate-700 hover:border-brand-400 hover:text-brand-700 dark:border-slate-700 dark:text-slate-200" type="button" @click="addItem"><Plus class="inline-block shrink-0" :size="17" aria-hidden="true" />Добавить этап</button>
   </section>
 </template>
 

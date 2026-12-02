@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { RefreshCw } from 'lucide-vue-next';
 import AddressSuggestInput from '../ui/AddressSuggestInput.vue';
 import {
   customerPartyLabel,
@@ -82,7 +83,7 @@ const entrepreneurSigningPersonally = () => (
           <div class="relative">
             <input :value="customer.iban" type="text" placeholder="IBAN" :class="fieldClass('iban')" @input="update('iban', eventValue($event))" @blur="emit('ibanBlur')" />
             <div v-if="isBankLoading" class="absolute right-3 top-2">
-              <span class="material-icons-round animate-spin text-brand-500 text-sm">refresh</span>
+              <RefreshCw class="inline-block animate-spin text-brand-500 shrink-0" :size="14" aria-hidden="true" />
             </div>
           </div>
           <span v-if="ibanError" class="field-error">{{ ibanError }}</span>

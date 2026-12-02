@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import { ChevronDown, ChevronUp, type LucideIcon } from 'lucide-vue-next';
 defineProps<{
   title: string;
   summary?: string;
   expanded: boolean;
   flat?: boolean;
-  icon?: string;
+  icon?: LucideIcon;
   tone?: 'default' | 'blue' | 'amber' | 'emerald';
   hasError?: boolean;
 }>();
@@ -32,12 +33,12 @@ const toneClasses = {
     >
       <div class="min-w-0">
         <h3 class="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
-          <span v-if="icon" class="material-icons-round text-[18px] text-brand-600 dark:text-brand-300" aria-hidden="true">{{ icon }}</span>
+          <component :is="icon" v-if="icon" class="inline-block text-brand-600 dark:text-brand-300 shrink-0" aria-hidden="true" :size="18" />
           {{ title }}
         </h3>
         <p v-if="summary" class="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">{{ summary }}</p>
       </div>
-      <span class="material-icons-round shrink-0 text-[20px] text-slate-500 dark:text-slate-400" aria-hidden="true">{{ expanded ? 'expand_less' : 'expand_more' }}</span>
+      <component :is="expanded ? ChevronUp : ChevronDown" class="inline-block text-slate-500 dark:text-slate-400 shrink-0" aria-hidden="true" :size="20" />
     </button>
 
     <div v-show="flat || expanded" :class="flat ? 'min-w-0' : 'border-t border-white/70 px-4 pb-4 pt-3 dark:border-slate-700'">

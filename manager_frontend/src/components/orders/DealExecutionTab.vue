@@ -1,4 +1,15 @@
 <script setup lang="ts">
+import {
+  Check,
+  CircleCheck,
+  Clock,
+  Landmark,
+  ReceiptText,
+  RefreshCw,
+  Trash2,
+  Wrench,
+  X,
+} from 'lucide-vue-next';
 import { ref, computed, watch } from 'vue';
 import { ManagerOrdersService, ManagerMailService } from '../../client';
 import type { BankReceiptResponse, ManagerOrderDetailResponse } from '../../client';
@@ -225,7 +236,7 @@ watch(() => props.order.id, () => {
     <div class="space-y-4 relative before:absolute before:inset-0 before:ml-5 before:-translate-x-px md:before:mx-auto md:before:translate-x-0 before:h-full before:w-0.5 before:bg-gradient-to-b before:from-transparent before:via-slate-300 before:to-transparent">
         <div v-for="stage in order.work_stages" :key="stage.id" class="relative flex items-center justify-between md:justify-normal md:odd:flex-row-reverse group is-active">
             <div class="flex items-center justify-center w-10 h-10 rounded-full border border-white shrink-0 shadow z-10" :class="stage.status === 'canceled' ? 'bg-slate-400' : 'bg-brand-500'" >
-                <span class="material-icons-round text-[20px] text-white">{{ stage.status === 'completed' ? 'check' : (stage.status === 'canceled' ? 'close' : (stage.status === 'in_progress' ? 'build' : 'schedule')) }}</span>
+                <component :is="stage.status === 'completed' ? Check : (stage.status === 'canceled' ? X : (stage.status === 'in_progress' ? Wrench : Clock))" class="inline-block text-white shrink-0" :size="20" aria-hidden="true" />
             </div>
             
             <div class="w-[calc(100%-4rem)] md:w-[calc(50%-2.5rem)] p-4 rounded-xl border border-slate-200 bg-slate-50 shadow text-sm" :class="{ 'opacity-50': stage.status === 'canceled' }">
@@ -238,8 +249,8 @@ watch(() => props.order.id, () => {
                             <option value="completed">Выполнено</option>
                             <option value="canceled">Отменено</option>
                         </select>
-                        <button @click="deleteStage(stage.id, stage.name)" class="text-slate-400 hover:text-red-500 transition-colors p-0.5" title="Удалить выезд">
-                            <span class="material-icons-round text-[16px]">delete_outline</span>
+                        <button :aria-label="`Удалить выезд «${stage.name}»`" @click="deleteStage(stage.id, stage.name)" class="text-slate-400 hover:text-red-500 transition-colors p-0.5" title="Удалить выезд">
+                            <Trash2 class="inline-block shrink-0" :size="16" aria-hidden="true" />
                         </button>
                     </div>
                 </div>
@@ -301,7 +312,7 @@ watch(() => props.order.id, () => {
                 <p class="text-sm font-semibold text-amber-900">Поступления по УНП</p>
                 <p class="text-xs text-amber-700">Только платежи, которые требуют ручной проверки.</p>
               </div>
-              <span v-if="bankReceiptsLoading" class="material-icons-round animate-spin text-amber-600">refresh</span>
+              <RefreshCw v-if="bankReceiptsLoading" class="inline-block animate-spin text-amber-600 shrink-0" :size="24" aria-hidden="true" />
             </div>
             <div v-if="bankReceipts.length" class="space-y-2">
               <div v-for="receipt in bankReceipts" :key="receipt.id" class="rounded-lg border border-amber-100 bg-white p-3 text-xs shadow-sm">
@@ -335,7 +346,7 @@ watch(() => props.order.id, () => {
                         v-if="p.bank_receipt"
                         class="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-700"
                       >
-                        <span class="material-icons-round text-[13px]">account_balance</span>
+                        <Landmark class="inline-block shrink-0" :size="13" aria-hidden="true" />
                         Банк
                       </span>
                     </div>
@@ -354,7 +365,7 @@ watch(() => props.order.id, () => {
                     <p v-if="p.bank_receipt.payer_name" class="mt-1 truncate font-medium text-slate-700">{{ p.bank_receipt.payer_name }}</p>
                     <p v-if="p.bank_receipt.payment_purpose" class="mt-1 line-clamp-2 text-slate-500">{{ p.bank_receipt.payment_purpose }}</p>
                     <button class="mt-1 inline-flex items-center gap-1 font-semibold text-emerald-700 hover:text-emerald-900" @click="openBankReceiptJournal">
-                      <span class="material-icons-round text-[13px]">receipt_long</span>
+                      <ReceiptText class="inline-block shrink-0" :size="13" aria-hidden="true" />
                       Открыть в журнале
                     </button>
                   </div>
@@ -370,7 +381,7 @@ watch(() => props.order.id, () => {
       :title="(order.balance_due || 0) > 0 ? 'Нельзя закрыть при наличии долга' : 'Завершить сделку'"
       @click="closeDeal"
     >
-      <span class="material-icons-round text-[24px]">task_alt</span>
+      <CircleCheck class="inline-block shrink-0" :size="24" aria-hidden="true" />
       Завершить сделку
     </button>
     <p v-if="(order.balance_due || 0) > 0" class="mt-2 text-center text-xs font-medium text-red-400">Оплатите остаток для закрытия сделки</p>

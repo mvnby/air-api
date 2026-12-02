@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Copy, Hammer } from 'lucide-vue-next';
 import { computed } from 'vue';
 import type { ManagerOrderDetailResponse } from '../../client';
 import OrderDrawerSection from './OrderDrawerSection.vue';
@@ -91,7 +92,7 @@ const copy = (value: string | null | undefined, label: string) => {
           class="inline-flex items-center gap-1 rounded-lg bg-white px-3 py-2 text-xs font-medium text-gray-700 shadow-sm ring-1 ring-gray-200 transition hover:bg-gray-50"
           @click="copy(order.customer?.phone, 'Телефон')"
         >
-          <span class="material-icons-round text-[16px]">content_copy</span>
+          <Copy class="inline-block shrink-0" :size="16" aria-hidden="true" />
           Телефон
         </button>
         <button
@@ -99,7 +100,7 @@ const copy = (value: string | null | undefined, label: string) => {
           class="inline-flex items-center gap-1 rounded-lg bg-white px-3 py-2 text-xs font-medium text-gray-700 shadow-sm ring-1 ring-gray-200 transition hover:bg-gray-50"
           @click="copy(deliveryAddress, 'Адрес')"
         >
-          <span class="material-icons-round text-[16px]">content_copy</span>
+          <Copy class="inline-block shrink-0" :size="16" aria-hidden="true" />
           Адрес
         </button>
       </div>
@@ -137,7 +138,7 @@ const copy = (value: string | null | undefined, label: string) => {
                 <div class="mt-1 flex flex-wrap gap-2 text-xs text-gray-500">
                   <span>Кол-во: {{ line.quantity }}</span>
                   <span v-if="line.installationIncluded" class="inline-flex flex-wrap items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-blue-700">
-                    <span class="material-icons-round text-[14px]">construction</span>
+                    <Hammer class="inline-block shrink-0" :size="14" aria-hidden="true" />
                     Монтаж включен
                     <span v-if="line.installationPrice > 0">+ <OrderMoney class="relative" :value="line.installationPrice" /></span>
                   </span>

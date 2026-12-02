@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { X } from 'lucide-vue-next';
 import { computed, ref, watch } from 'vue';
 import { useDialogA11y } from '../../composables/useDialogA11y';
 import { ManagerCatalogDecisionService } from '../../client';
@@ -54,7 +55,7 @@ const submit = async () => {
       <section ref="dialogRef" role="dialog" aria-modal="true" aria-labelledby="quick-order-title" tabindex="-1" class="w-full rounded-t-2xl bg-white p-5 shadow-xl sm:max-w-lg sm:rounded-2xl">
         <div class="flex items-start justify-between gap-4">
           <div><h2 id="quick-order-title" class="text-lg font-bold text-gray-900">Новый быстрый заказ</h2><p class="mt-1 text-sm text-gray-500">Контакты и реквизиты можно заполнить позже.</p></div>
-          <button type="button" class="material-icons-round text-gray-400" aria-label="Закрыть" @click="close">close</button>
+          <button type="button" class="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 dark:text-slate-400 dark:hover:bg-slate-800 dark:focus-visible:outline-brand-300" aria-label="Закрыть" @click="close"><X :size="20" aria-hidden="true" /></button>
         </div>
         <p class="mt-5 text-sm font-medium text-gray-800">Кому готовим предложение?</p>
         <div class="mt-2 grid grid-cols-2 gap-2">

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { FileText, Plus, RefreshCw, X } from 'lucide-vue-next';
 import { DOCUMENT_ROLE_OPTIONS, DOCUMENT_TYPE_OPTIONS } from '../platform-settings-types';
 import { usePlatformSettingsContext } from '../platform-settings-context';
 const { activeSettingsTab, documentTemplates, templateFolderId, loadingTemplateFiles, loadTemplateFiles, filteredTemplateFiles, addDocumentTemplate, selectTemplateFile, savingTemplateKeys, deletingTemplateId, saveDocumentTemplate, deleteDocumentTemplate, customers, customerSearch, loadingCustomerSearch, loadCustomers, selectedCustomersForTemplate, customerLabel, addCustomerToTemplate, removeCustomerFromTemplate, contractDocumentTemplates, actDocumentTemplates } = usePlatformSettingsContext();
@@ -9,7 +10,7 @@ const { activeSettingsTab, documentTemplates, templateFolderId, loadingTemplateF
             <div class="flex flex-wrap items-start justify-between gap-4">
                 <div>
                     <h3 class="text-base font-semibold text-gray-900 dark:text-slate-200 mb-1 flex items-center gap-2">
-                        <span class="material-icons-round text-brand-500 text-[20px]">description</span>
+                        <FileText class="inline-block text-brand-500 shrink-0" :size="20" aria-hidden="true" />
                         Шаблоны документов
                     </h3>
                     <p class="text-xs text-gray-500 dark:text-slate-400">
@@ -25,7 +26,7 @@ const { activeSettingsTab, documentTemplates, templateFolderId, loadingTemplateF
                         :class="option.value === 'act' ? 'bg-slate-700 hover:bg-slate-600' : 'bg-brand-600 hover:bg-brand-500'"
                         @click="addDocumentTemplate(option.value)"
                     >
-                        <span class="material-icons-round text-[16px]">add</span>
+                        <Plus class="inline-block shrink-0" :size="16" aria-hidden="true" />
                         {{ option.addLabel }}
                     </button>
                 </div>
@@ -46,7 +47,7 @@ const { activeSettingsTab, documentTemplates, templateFolderId, loadingTemplateF
                         :disabled="loadingTemplateFiles"
                         @click="loadTemplateFiles"
                     >
-                        <span class="material-icons-round text-[18px]" :class="{ 'animate-spin': loadingTemplateFiles }">refresh</span>
+                        <RefreshCw class="inline-block shrink-0" :class="{ 'animate-spin': loadingTemplateFiles }" :size="18" aria-hidden="true" />
                         Обновить список
                     </button>
                 </div>
@@ -182,6 +183,7 @@ const { activeSettingsTab, documentTemplates, templateFolderId, loadingTemplateF
                                     </select>
                                     <div class="flex flex-wrap gap-2">
                                         <button
+                                            :aria-label="`Убрать «${customerLabel(customer)}» из списка клиентов шаблона`"
                                             v-for="customer in selectedCustomersForTemplate(template)"
                                             :key="customer.id"
                                             type="button"
@@ -189,7 +191,7 @@ const { activeSettingsTab, documentTemplates, templateFolderId, loadingTemplateF
                                             @click="removeCustomerFromTemplate(template, customer.id)"
                                         >
                                             {{ customerLabel(customer) }}
-                                            <span class="material-icons-round text-[14px]">close</span>
+                                            <X class="inline-block shrink-0" :size="14" aria-hidden="true" />
                                         </button>
                                     </div>
                                 </div>

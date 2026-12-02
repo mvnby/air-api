@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -20,4 +20,12 @@ const entry = html.match(/<script[^>]*src="\/manager\/assets\/([^"/]+\.js)"/)?.[
 assert(entry, 'Built Manager entry must use the production static mount');
 const bundle = await readFile(path.join(root, 'dist/assets', entry), 'utf8');
 assert(bundle.includes('/manager/assets/kitlane-mark.svg'), 'Platform mark must use the production static mount');
-console.log('Manager production brand assets passed');
+const iconFont = /\bmaterial[-+ ](?:icons|symbols)\b/i;
+assert.doesNotMatch(html, iconFont, 'Manager HTML must not load a Material icon font');
+const assetsDir = path.join(root, 'dist/assets');
+for (const asset of await readdir(assetsDir)) {
+  if (!/\.(?:css|js)$/.test(asset)) continue;
+  const content = await readFile(path.join(assetsDir, asset), 'utf8');
+  assert.doesNotMatch(content, iconFont, `Unexpected Material icon font reference in ${asset}`);
+}
+console.log('Manager production brand assets and local icons passed');

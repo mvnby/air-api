@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ChevronDown, ChevronUp } from 'lucide-vue-next';
 import { computed, ref } from 'vue';
 import type { Segment } from '../../api';
 import type { OrderRenderItem } from './order-utils';
@@ -106,7 +107,7 @@ const isGroupSelected = (item: OrderRenderItem) => {
               </td>
               <td class="px-3 py-3">
                 <button type="button" class="flex w-full min-w-0 items-center gap-2 text-left" @click="toggleGroup(item.group.id)">
-                  <span class="material-icons-round text-[18px] text-slate-500">{{ expandedGroupIds.includes(item.group.id) ? 'expand_less' : 'expand_more' }}</span>
+                  <component :is="expandedGroupIds.includes(item.group.id) ? ChevronUp : ChevronDown" class="inline-block text-slate-500 shrink-0" :size="18" aria-hidden="true" />
                   <div class="min-w-0">
                     <p class="max-w-[320px] truncate font-semibold text-gray-900 dark:text-white" :title="item.group.customerName">{{ item.group.customerName }}</p>
                     <p class="text-xs text-gray-500 dark:text-slate-400">{{ formatOrderCount(item.group.orders.length) }} · {{ groupStatusSummary(item) }}</p>

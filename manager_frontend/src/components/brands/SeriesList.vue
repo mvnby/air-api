@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ArrowUpRight, ChevronDown, ChevronUp, GripVertical, Pencil, Plus, Star, Trash2 } from 'lucide-vue-next';
 import { useCatalogAccess } from "../../composables/useCatalogAccess";
 const { canDeleteCatalog } = useCatalogAccess();
 import type { ManagerBrand, ManagerBrandSeries } from "../../api";
@@ -104,7 +105,7 @@ const productLabel = (count: number | undefined) => {
           class="inline-flex items-center justify-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white transition-all hover:bg-brand-500"
           @click.stop="emit('create')"
         >
-          <span class="material-icons-round text-[18px]">add</span>Новая серия
+          <Plus class="inline-block shrink-0" :size="18" aria-hidden="true" />Новая серия
         </button>
       </div>
     </div>
@@ -156,7 +157,7 @@ const productLabel = (count: number | undefined) => {
             aria-label="Изменить серию"
             @click.stop="emit('edit', series)"
           >
-            <span class="material-icons-round text-[18px]">edit</span></button
+            <Pencil class="inline-block shrink-0" :size="18" aria-hidden="true" /></button
           ><button
             type="button"
             class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-red-200 bg-white/85 text-red-500 shadow-sm backdrop-blur hover:bg-red-50 disabled:opacity-40 dark:border-red-900/60 dark:bg-slate-900/85 dark:hover:bg-red-950/30"
@@ -165,7 +166,7 @@ const productLabel = (count: number | undefined) => {
             aria-label="Удалить серию"
             v-if="canDeleteCatalog" @click.stop="emit('delete', series)"
           >
-            <span class="material-icons-round text-[18px]">delete</span>
+            <Trash2 class="inline-block shrink-0" :size="18" aria-hidden="true" />
           </button>
         </div>
         <div class="flex flex-col gap-2 lg:flex-row lg:items-center lg:gap-3">
@@ -182,9 +183,8 @@ const productLabel = (count: number | undefined) => {
               title="Перетащите серию выше или ниже"
               @click.stop
             >
-              <span class="material-icons-round text-[22px]"
-                >drag_indicator</span
-              ></button
+              <GripVertical class="inline-block shrink-0"
+                 :size="22" aria-hidden="true" /></button
             ><img
               v-if="series.hero_image"
               :src="series.hero_image"
@@ -227,12 +227,10 @@ const productLabel = (count: number | undefined) => {
                         ? 'Убрать из подборки'
                         : 'Добавить в подборку'
                   "
+                  :aria-pressed="series.is_featured"
                   @click.stop="emit('toggleFeatured', series)"
                 >
-                  <span class="material-icons-round text-[14px]">{{
-                    series.is_featured ? "star" : "star_border"
-                  }}</span
-                  >В подборке
+                  <Star :fill="series.is_featured ? 'currentColor' : 'none'" class="inline-block shrink-0" :size="14" aria-hidden="true" />В подборке
                 </button
                 ><button
                   type="button"
@@ -241,9 +239,8 @@ const productLabel = (count: number | undefined) => {
                   @click.stop="emit('openProducts', series)"
                 >
                   {{ productLabel(series.products_count)
-                  }}<span class="material-icons-round text-[14px]"
-                    >arrow_outward</span
-                  >
+                  }}<ArrowUpRight class="inline-block shrink-0"
+                     :size="14" aria-hidden="true" />
                 </button>
               </div>
               <p class="text-xs font-mono text-gray-500 dark:text-slate-400">
@@ -271,10 +268,7 @@ const productLabel = (count: number | undefined) => {
               :aria-expanded="isExpanded(series.id)"
               @click.stop="emit('toggleExpanded', series.id)"
             >
-              <span class="material-icons-round text-[16px]">{{
-                isExpanded(series.id) ? "expand_less" : "expand_more"
-              }}</span
-              >Детали</button
+              <component :is="isExpanded(series.id) ? ChevronUp : ChevronDown" class="inline-block shrink-0" :size="16" aria-hidden="true" />Детали</button
             ><button
               type="button"
               class="rounded border border-gray-200 px-2.5 py-1 text-xs font-semibold hover:bg-white dark:border-slate-700 dark:hover:bg-slate-800"

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Plus } from 'lucide-vue-next';
 import BrandEditorModal from "../components/brands/BrandEditorModal.vue";
 import BrandsList from "../components/brands/BrandsList.vue";
 import SeriesEditorModal from "../components/brands/SeriesEditorModal.vue";
@@ -94,7 +95,7 @@ const clearSeriesDropTarget = (seriesId: number) => {
         class="inline-flex items-center justify-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white transition-all hover:bg-brand-500"
         @click="openCreate"
       >
-        <span class="material-icons-round text-[18px]">add</span>
+        <Plus class="inline-block shrink-0" :size="18" aria-hidden="true" />
         Новый бренд
       </button>
     </div>

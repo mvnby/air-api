@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import { Hammer, ListChecks, Package, Paperclip, Repeat2, Settings2, Wrench } from 'lucide-vue-next';
 import { CONTRACT_SCENARIOS, type ContractScenario } from '../model/business-document-terms';
 
 const icon = (value: ContractScenario) => ({
-  supply: 'inventory_2', supply_installation: 'construction', installation: 'build',
-  services: 'miscellaneous_services', maintenance: 'settings_suggest', repair: 'handyman',
-  framework: 'repeat',
+  supply: Package, supply_installation: Hammer, installation: Wrench,
+  services: Settings2, maintenance: ListChecks, repair: Wrench,
+  framework: Repeat2,
 }[value]);
 
 defineProps<{ modelValue: ContractScenario | null }>();
@@ -17,7 +18,7 @@ const emit = defineEmits<{ 'update:modelValue': [value: ContractScenario]; attac
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h4 class="contract-heading">Сценарий договора</h4>
         <button type="button" class="inline-flex items-center gap-1 text-xs font-semibold text-indigo-700 hover:underline dark:text-indigo-300" data-testid="attach-customer-contract" @click="emit('attachContract')">
-          <span class="material-icons-round text-[16px]">attach_file</span>Прикрепить договор
+          <Paperclip class="inline-block shrink-0" :size="16" aria-hidden="true" />Прикрепить договор
         </button>
       </div>
       <p class="contract-help">Определяет условия и подходящий шаблон. Можно поменять для этого договора.</p>
@@ -33,7 +34,7 @@ const emit = defineEmits<{ 'update:modelValue': [value: ContractScenario]; attac
         :data-testid="`contract-scenario-${scenario.value}`"
         @click="emit('update:modelValue', scenario.value)"
       >
-        <span class="material-icons-round text-[21px]">{{ icon(scenario.value) }}</span>
+        <component :is="icon(scenario.value)" class="inline-block shrink-0" :size="21" aria-hidden="true" />
         <span class="block text-xs font-bold leading-tight">{{ scenario.label }}</span>
       </button>
     </div>

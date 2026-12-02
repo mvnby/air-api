@@ -1,3 +1,20 @@
+import {
+  Banknote,
+  CalendarCheck,
+  CalendarDays,
+  CircleCheck,
+  CircleX,
+  ClipboardCheck,
+  FilePenLine,
+  Hammer,
+  MapPin,
+  MessagesSquare,
+  Phone,
+  Send,
+  ShoppingCart,
+  Signature,
+  Truck,
+} from 'lucide-vue-next';
 import type { ManagerOrderListItemResponse } from '../../client';
 import type { Segment } from '../../api';
 
@@ -8,29 +25,29 @@ export const STATUS_ORDER = [
 ] as const;
 
 export const NEGOTIATION_STATUS_OPTIONS = [
-    { value: 'awaiting_offer', label: 'Ждет предложение', icon: 'rate_review', tone: 'sky' },
-    { value: 'awaiting_visit', label: 'Ждет выезд', icon: 'location_on', tone: 'violet' },
-    { value: 'proposal_sent', label: 'Ожидаем ответ', icon: 'send', tone: 'amber' },
-    { value: 'awaiting_signature', label: 'Ожидаем договор', icon: 'draw', tone: 'amber' },
-    { value: 'awaiting_payment', label: 'Ожидаем оплату', icon: 'payments', tone: 'emerald' },
-    { value: 'follow_up', label: 'Требуется уточнение', icon: 'contact_phone', tone: 'slate' },
+    { value: 'awaiting_offer', label: 'Ждет предложение', icon: FilePenLine, tone: 'sky' },
+    { value: 'awaiting_visit', label: 'Ждет выезд', icon: MapPin, tone: 'violet' },
+    { value: 'proposal_sent', label: 'Ожидаем ответ', icon: Send, tone: 'amber' },
+    { value: 'awaiting_signature', label: 'Ожидаем договор', icon: Signature, tone: 'amber' },
+    { value: 'awaiting_payment', label: 'Ожидаем оплату', icon: Banknote, tone: 'emerald' },
+    { value: 'follow_up', label: 'Требуется уточнение', icon: Phone, tone: 'slate' },
 ] as const;
 
 export const EXECUTION_STATUS_OPTIONS = [
-    { value: 'order_equipment', label: 'Заказать товар', icon: 'add_shopping_cart', tone: 'rose' },
-    { value: 'awaiting_equipment', label: 'Ждем оборудование', icon: 'local_shipping', tone: 'amber' },
-    { value: 'needs_schedule', label: 'Назначить работы', icon: 'event_available', tone: 'teal' },
-    { value: 'scheduled', label: 'Работы назначены', icon: 'event', tone: 'cyan' },
-    { value: 'work_done', label: 'Работы выполнены', icon: 'task_alt', tone: 'green' },
-    { value: 'awaiting_documents', label: 'Оформление документов', icon: 'fact_check', tone: 'indigo' },
-    { value: 'awaiting_payment', label: 'Ждет оплату', icon: 'payments', tone: 'emerald' },
+    { value: 'order_equipment', label: 'Заказать товар', icon: ShoppingCart, tone: 'rose' },
+    { value: 'awaiting_equipment', label: 'Ждем оборудование', icon: Truck, tone: 'amber' },
+    { value: 'needs_schedule', label: 'Назначить работы', icon: CalendarCheck, tone: 'teal' },
+    { value: 'scheduled', label: 'Работы назначены', icon: CalendarDays, tone: 'cyan' },
+    { value: 'work_done', label: 'Работы выполнены', icon: CircleCheck, tone: 'green' },
+    { value: 'awaiting_documents', label: 'Оформление документов', icon: ClipboardCheck, tone: 'indigo' },
+    { value: 'awaiting_payment', label: 'Ждет оплату', icon: Banknote, tone: 'emerald' },
 ] as const;
 
 export const BOARD_COLUMNS = [
-    { value: 'negotiation', label: 'Переговоры', icon: 'forum', tone: 'sky' },
-    { value: 'execution', label: 'Работы', icon: 'construction', tone: 'teal' },
-    { value: 'closed_won', label: 'Завершено', icon: 'check_circle', tone: 'green' },
-    { value: 'closed_lost', label: 'Отказники', icon: 'cancel', tone: 'rose' },
+    { value: 'negotiation', label: 'Переговоры', icon: MessagesSquare, tone: 'sky' },
+    { value: 'execution', label: 'Работы', icon: Hammer, tone: 'teal' },
+    { value: 'closed_won', label: 'Завершено', icon: CircleCheck, tone: 'green' },
+    { value: 'closed_lost', label: 'Отказники', icon: CircleX, tone: 'rose' },
 ] as const;
 
 export const STATUS_LABELS: Record<string, string> = {

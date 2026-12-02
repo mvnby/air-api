@@ -1,4 +1,19 @@
 <script setup lang="ts">
+import {
+  AudioLines,
+  ChevronLeft,
+  ChevronRight,
+  CircleAlert,
+  Download,
+  ExternalLink,
+  FileIcon,
+  FileType,
+  Info,
+  LoaderCircle,
+  Minus,
+  Plus,
+  X,
+} from 'lucide-vue-next';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useDialogA11y } from '../../composables/useDialogA11y';
 import { serviceAttachmentsApi } from './api';
@@ -55,9 +70,9 @@ const statusLabel = computed(() => {
 });
 
 const fileIcon = computed(() => {
-  if (isPdf.value) return 'picture_as_pdf';
-  if (isAudio.value) return 'graphic_eq';
-  return 'draft';
+  if (isPdf.value) return FileType;
+  if (isAudio.value) return AudioLines;
+  return FileIcon;
 });
 
 const close = () => {
@@ -216,13 +231,13 @@ onBeforeUnmount(() => {
 
         <div v-if="isImage" class="hidden items-center gap-1 rounded-lg bg-white/10 p-1 sm:flex">
           <button type="button" class="inline-flex h-8 w-8 items-center justify-center rounded-md hover:bg-white/10 disabled:opacity-40" :disabled="zoom <= 0.5" title="Уменьшить" aria-label="Уменьшить" @click="setZoom(zoom - 0.25)">
-            <span class="material-icons-round text-[19px]" aria-hidden="true">remove</span>
+            <Minus class="inline-block shrink-0" aria-hidden="true" :size="19" />
           </button>
           <button type="button" class="min-w-14 rounded-md px-2 py-1 text-xs font-semibold hover:bg-white/10" title="Сбросить масштаб" @click="setZoom(1)">
             {{ Math.round(zoom * 100) }}%
           </button>
           <button type="button" class="inline-flex h-8 w-8 items-center justify-center rounded-md hover:bg-white/10 disabled:opacity-40" :disabled="zoom >= 3" title="Увеличить" aria-label="Увеличить" @click="setZoom(zoom + 0.25)">
-            <span class="material-icons-round text-[19px]" aria-hidden="true">add</span>
+            <Plus class="inline-block shrink-0" aria-hidden="true" :size="19" />
           </button>
         </div>
 
@@ -235,24 +250,24 @@ onBeforeUnmount(() => {
           aria-label="Скачать оригинал"
           @click="downloadOriginal"
         >
-          <span class="material-icons-round text-[21px]" :class="{ 'animate-pulse': downloadLoading }" aria-hidden="true">download</span>
+          <Download class="inline-block shrink-0" :class="{ 'animate-pulse': downloadLoading }" aria-hidden="true" :size="21" />
         </button>
         <button ref="closeButtonRef" type="button" class="inline-flex h-11 w-11 items-center justify-center rounded-lg hover:bg-white/10 sm:h-9 sm:w-9" title="Закрыть" aria-label="Закрыть" @click="close">
-          <span class="material-icons-round text-[22px]" aria-hidden="true">close</span>
+          <X class="inline-block shrink-0" aria-hidden="true" :size="22" />
         </button>
       </header>
 
       <main class="relative min-h-0 flex-1 overflow-hidden">
         <div v-if="accessLoading" class="flex h-full items-center justify-center" aria-live="polite">
           <div class="text-center text-slate-300">
-            <span class="material-icons-round animate-spin text-[34px]" aria-hidden="true">progress_activity</span>
+            <LoaderCircle class="inline-block animate-spin shrink-0" aria-hidden="true" :size="34" />
             <p class="mt-2 text-sm">Открываем приватный файл...</p>
           </div>
         </div>
 
         <div v-else-if="accessError" class="flex h-full items-center justify-center p-6 text-center">
           <div class="max-w-md">
-            <span class="material-icons-round text-[40px] text-red-300" aria-hidden="true">error</span>
+            <CircleAlert class="inline-block text-red-300 shrink-0" aria-hidden="true" :size="40" />
             <p class="mt-2 text-sm font-semibold">Файл не открылся</p>
             <p class="mt-1 text-xs text-slate-300">{{ accessError }}</p>
             <button type="button" class="mt-4 rounded-lg bg-white px-3 py-2 text-sm font-semibold text-slate-900" @click="loadAccess">Повторить</button>
@@ -276,7 +291,7 @@ onBeforeUnmount(() => {
 
         <div v-else-if="accessUrl && isAudio" class="flex h-full items-center justify-center p-5">
           <div class="w-full max-w-2xl text-center">
-            <span class="material-icons-round text-[64px] text-brand-300" aria-hidden="true">graphic_eq</span>
+            <AudioLines class="inline-block text-brand-300 shrink-0" aria-hidden="true" :size="64" />
             <audio :src="accessUrl" controls preload="metadata" class="mt-5 w-full" />
             <div v-if="activeItem.transcript" class="mt-5 max-h-52 overflow-y-auto rounded-lg bg-white/10 p-4 text-left text-sm leading-6 text-slate-100">
               <p class="mb-1 text-xs font-semibold uppercase text-slate-300">Расшифровка</p>
@@ -287,11 +302,11 @@ onBeforeUnmount(() => {
 
         <div v-else-if="accessUrl" class="flex h-full items-center justify-center p-5 text-center">
           <div class="max-w-md">
-            <span class="material-icons-round text-[64px] text-slate-300" aria-hidden="true">{{ fileIcon }}</span>
+            <component :is="fileIcon" class="inline-block text-slate-300 shrink-0" aria-hidden="true" :size="64" />
             <p class="mt-3 truncate text-base font-semibold">{{ activeItem.filename }}</p>
             <p class="mt-1 text-sm text-slate-300">Предпросмотр этого формата недоступен.</p>
             <a :href="accessUrl" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" class="mt-5 inline-flex items-center gap-2 rounded-lg bg-white px-4 py-2 text-sm font-semibold text-slate-900">
-              <span class="material-icons-round text-[19px]" aria-hidden="true">open_in_new</span>
+              <ExternalLink class="inline-block shrink-0" aria-hidden="true" :size="19" />
               Открыть файл
             </a>
           </div>
@@ -305,7 +320,7 @@ onBeforeUnmount(() => {
           aria-label="Предыдущий файл"
           @click="showPrevious"
         >
-          <span class="material-icons-round text-[28px]" aria-hidden="true">chevron_left</span>
+          <ChevronLeft class="inline-block shrink-0" aria-hidden="true" :size="28" />
         </button>
         <button
           v-if="hasNext"
@@ -315,7 +330,7 @@ onBeforeUnmount(() => {
           aria-label="Следующий файл"
           @click="showNext"
         >
-          <span class="material-icons-round text-[28px]" aria-hidden="true">chevron_right</span>
+          <ChevronRight class="inline-block shrink-0" aria-hidden="true" :size="28" />
         </button>
       </main>
 
@@ -327,12 +342,12 @@ onBeforeUnmount(() => {
             <span v-if="formatAttachmentSize(activeItem.size_bytes)"> · {{ formatAttachmentSize(activeItem.size_bytes) }}</span>
           </p>
           <div v-if="isImage" class="flex items-center gap-1 sm:hidden">
-            <button type="button" class="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-white/10 disabled:opacity-40" :disabled="zoom <= 0.5" aria-label="Уменьшить" @click="setZoom(zoom - 0.25)"><span class="material-icons-round text-[18px]" aria-hidden="true">remove</span></button>
+            <button type="button" class="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-white/10 disabled:opacity-40" :disabled="zoom <= 0.5" aria-label="Уменьшить" @click="setZoom(zoom - 0.25)"><Minus class="inline-block shrink-0" aria-hidden="true" :size="18" /></button>
             <button type="button" class="min-w-12 text-xs font-semibold" @click="setZoom(1)">{{ Math.round(zoom * 100) }}%</button>
-            <button type="button" class="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-white/10 disabled:opacity-40" :disabled="zoom >= 3" aria-label="Увеличить" @click="setZoom(zoom + 0.25)"><span class="material-icons-round text-[18px]" aria-hidden="true">add</span></button>
+            <button type="button" class="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-white/10 disabled:opacity-40" :disabled="zoom >= 3" aria-label="Увеличить" @click="setZoom(zoom + 0.25)"><Plus class="inline-block shrink-0" aria-hidden="true" :size="18" /></button>
           </div>
           <button type="button" class="inline-flex h-10 w-10 items-center justify-center rounded-lg hover:bg-white/10" :aria-expanded="detailsOpen" title="Сведения о файле" aria-label="Сведения о файле" @click="detailsOpen = !detailsOpen">
-            <span class="material-icons-round text-[20px]" aria-hidden="true">info</span>
+            <Info class="inline-block shrink-0" aria-hidden="true" :size="20" />
           </button>
         </div>
         <div v-if="detailsOpen" class="mt-2 grid gap-x-6 gap-y-1 border-t border-white/10 pt-2 text-xs text-slate-300 sm:grid-cols-2">

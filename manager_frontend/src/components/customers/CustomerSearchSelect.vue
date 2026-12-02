@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { RefreshCw, Search } from 'lucide-vue-next';
 import { ref } from 'vue';
 import { useDebounceFn } from '@vueuse/core';
 import { api } from '../../api';
@@ -95,7 +96,7 @@ const select = (customer: ManagerCatalogCustomerItemResponse) => {
 
     <template v-else>
       <div class="relative">
-        <span class="material-icons-round absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">search</span>
+        <Search class="inline-block absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 shrink-0" :size="24" aria-hidden="true" />
         <input
           v-model="query"
           data-testid="customer-search"
@@ -105,7 +106,7 @@ const select = (customer: ManagerCatalogCustomerItemResponse) => {
           :disabled="props.disabled"
           @input="onInput"
         />
-        <span v-if="loading" class="material-icons-round absolute right-3 top-1/2 -translate-y-1/2 animate-spin text-brand-500">refresh</span>
+        <RefreshCw v-if="loading" class="inline-block absolute right-3 top-1/2 -translate-y-1/2 animate-spin text-brand-500 shrink-0" :size="24" aria-hidden="true" />
       </div>
       <p v-if="query.trim().length > 0 && query.trim().length < 3" class="mt-2 text-xs text-slate-500 dark:text-slate-400">Введите минимум 3 символа</p>
       <div v-else-if="failed" class="mt-2 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300" role="alert">

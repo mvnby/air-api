@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { MessageCircle } from 'lucide-vue-next';
 import { computed, nextTick, ref } from 'vue';
 import type { ManagedDocumentItem, ManagerOrderDetailResponse } from '../../client';
 import type { ProductLine } from './order-editor-types';
@@ -99,10 +100,10 @@ defineExpose({ openSend, openCreate, openNative, openOffer, openRepairDefectAct 
     <div v-if="order.status === 'negotiation' && order.customer?.type === 'individual'" class="mb-6">
       <div class="flex flex-wrap gap-2">
         <a :href="whatsappUrl" target="_blank" class="flex items-center gap-1 rounded-xl bg-[#25D366] px-4 py-2 text-sm font-medium text-white shadow hover:bg-[#20BE5A]">
-          <span class="material-icons-round text-[18px]">chat</span> Отправить в WhatsApp
+          <MessageCircle class="inline-block shrink-0" :size="18" aria-hidden="true" /> Отправить в WhatsApp
         </a>
-        <a :href="viberUrl" target="_blank" class="flex items-center gap-1 rounded-xl bg-[#7360f2] px-4 py-2 text-sm font-medium text-white shadow hover:bg-[#5e4cd1]">
-          <span class="material-icons-round text-[18px]">chat</span> Viber
+        <a aria-label="Отправить в Viber" :href="viberUrl" target="_blank" class="flex items-center gap-1 rounded-xl bg-[#7360f2] px-4 py-2 text-sm font-medium text-white shadow hover:bg-[#5e4cd1]">
+          <MessageCircle class="inline-block shrink-0" :size="18" aria-hidden="true" /> Viber
         </a>
       </div>
     </div>

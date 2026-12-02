@@ -1,4 +1,15 @@
 <script setup lang="ts">
+import {
+  ArrowRight,
+  ArrowUpToLine,
+  GitFork,
+  Grid2X2,
+  Hammer,
+  House,
+  LockKeyhole,
+  Pencil,
+  Wind,
+} from 'lucide-vue-next';
 import MoneyAmount from './money/MoneyAmount.vue';
 import { computed } from 'vue';
 import type { ManagerInstallationRateResponse } from '../client';
@@ -43,12 +54,12 @@ const iconClass = computed(() => {
 
 const categoryIcon = computed(() => {
   const normalized = props.rate.category.trim().toLowerCase();
-  if (normalized === 'wall') return 'home';
-  if (normalized === 'cassette') return 'grid_view';
-  if (normalized === 'duct') return 'air';
-  if (normalized === 'ceiling' || normalized === 'floor-ceiling') return 'vertical_align_top';
-  if (normalized === 'multisplit') return 'account_tree';
-  return 'construction';
+  if (normalized === 'wall') return House;
+  if (normalized === 'cassette') return Grid2X2;
+  if (normalized === 'duct') return Wind;
+  if (normalized === 'ceiling' || normalized === 'floor-ceiling') return ArrowUpToLine;
+  if (normalized === 'multisplit') return GitFork;
+  return Hammer;
 });
 
 const mappingTarget = computed(() => (
@@ -61,7 +72,7 @@ const mappingTarget = computed(() => (
     <div class="flex items-start justify-between gap-3">
       <div class="flex min-w-0 items-start gap-3">
         <div :class="iconClass" class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg">
-          <span class="material-icons-round">{{ categoryIcon }}</span>
+          <component :is="categoryIcon" class="inline-block shrink-0" :size="24" aria-hidden="true" />
         </div>
         <div class="min-w-0">
           <h3 class="font-semibold text-gray-900 dark:text-slate-100">{{ rate.title }}</h3>
@@ -74,15 +85,15 @@ const mappingTarget = computed(() => (
         title="Изменить цену"
         @click="emit('edit', rate)"
       >
-        <span class="material-icons-round text-lg">edit</span>
+        <Pencil class="inline-block shrink-0" :size="18" aria-hidden="true" />
       </button>
-      <span v-else class="material-icons-round p-2 text-lg text-slate-400" title="Редактирование отключено">lock</span>
+      <span v-else class="inline-flex p-2 text-slate-400" role="img" aria-label="Редактирование отключено" title="Редактирование отключено"><LockKeyhole :size="18" aria-hidden="true" /></span>
     </div>
 
     <div class="mt-4 rounded-lg border border-gray-100 bg-gray-50 p-3 dark:border-slate-700 dark:bg-slate-800/70">
       <div class="flex items-center gap-2 text-xs text-gray-500 dark:text-slate-400">
         <span>{{ rate.equipment_label }}</span>
-        <span class="material-icons-round text-sm text-brand-500">arrow_forward</span>
+        <ArrowRight class="inline-block text-brand-500 shrink-0" :size="14" aria-hidden="true" />
         <span class="font-medium text-gray-800 dark:text-slate-200">{{ mappingTarget }}</span>
       </div>
       <p v-if="!isAutomatic" class="mt-2 text-xs text-gray-500 dark:text-slate-400">{{ rate.selection_note }}</p>

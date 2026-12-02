@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { MailCheck, RefreshCw } from 'lucide-vue-next';
 import { onBeforeUnmount, ref } from 'vue';
 import { ManagerMailService, type EmailLeadImportJobResponse, type EmailLeadImportResponse } from '../../client';
 
@@ -109,7 +110,7 @@ onBeforeUnmount(() => { disposed = true; });
       :disabled="importing"
       @click="importEmailLeads"
     >
-      <span class="material-icons-round text-[18px]" :class="{ 'animate-spin': importing }">{{ importing ? 'refresh' : 'mark_email_read' }}</span>
+      <component :is="importing ? RefreshCw : MailCheck" class="inline-block shrink-0" :class="{ 'animate-spin': importing }" :size="18" aria-hidden="true" />
       {{ importing ? 'Проверяем…' : 'Проверить почту' }}
     </button>
     <details v-if="result" class="basis-full rounded-lg border border-slate-200 dark:border-slate-700">

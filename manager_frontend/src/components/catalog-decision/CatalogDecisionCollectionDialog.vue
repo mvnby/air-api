@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { X } from 'lucide-vue-next';
 import { computed, nextTick, ref, watch } from 'vue';
 import { useDialogA11y } from '../../composables/useDialogA11y';
 import { ManagerCatalogDecisionService } from '../../client';
@@ -50,7 +51,7 @@ const submit = async () => {
       <form ref="dialogRef" role="dialog" aria-modal="true" aria-labelledby="collection-title" tabindex="-1" class="w-full rounded-t-2xl bg-white p-5 shadow-xl sm:max-w-lg sm:rounded-2xl" @submit.prevent="submit">
         <div class="flex items-start justify-between gap-4">
           <div><h2 id="collection-title" class="text-lg font-bold text-gray-900">Создать подборку</h2><p class="mt-1 text-sm text-gray-500">В неё войдут {{ items.length }} выбранных моделей.</p></div>
-          <button type="button" class="material-icons-round text-gray-400" aria-label="Закрыть" @click="close">close</button>
+          <button type="button" class="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 dark:text-slate-400 dark:hover:bg-slate-800 dark:focus-visible:outline-brand-300" aria-label="Закрыть" @click="close"><X :size="20" aria-hidden="true" /></button>
         </div>
         <label class="mt-5 block text-sm font-medium text-gray-700">Название<input ref="titleInput" v-model="title" maxlength="180" class="mt-1 w-full rounded-xl border border-gray-300 px-3 py-2.5 outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-100" /></label>
         <p v-if="error" class="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{{ error }}</p>

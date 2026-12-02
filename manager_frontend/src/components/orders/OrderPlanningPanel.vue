@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { MapPinPlus } from 'lucide-vue-next';
 import { computed } from 'vue';
 import type { ManagerInstallerResponse } from '../../client';
 import DateTimeField from '../ui/DateTimeField.vue';
@@ -90,7 +91,7 @@ const detailsSummary = computed(() => {
         class="btn-mini-outline justify-center whitespace-nowrap text-xs"
         @click="measurementRequired = true"
       >
-        <span class="material-icons-round text-[15px]">add_location_alt</span>
+        <MapPinPlus class="inline-block shrink-0" :size="15" aria-hidden="true" />
         {{ isRepairWorkflow ? 'Назначить диагностику' : 'Назначить замер' }}
       </button>
       <label v-else class="inline-flex items-center gap-2 rounded-xl bg-white px-3 py-2 text-xs font-medium text-blue-900 ring-1 ring-blue-100 dark:bg-slate-900 dark:text-blue-100 dark:ring-blue-500/30">

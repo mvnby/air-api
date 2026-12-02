@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { AirVent } from 'lucide-vue-next';
 import { ref, toRef } from 'vue';
 import MaintenanceObservationsPanel from '../maintenance-observations/MaintenanceObservationsPanel.vue';
 import type { ManagerCatalogCustomerItemResponse } from '../../client';
@@ -17,7 +18,7 @@ const { equipment, includeArchivedEquipment, equipmentLoading, loadCustomerEquip
   </div>
           <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
             <h2 class="flex items-center gap-2 text-lg font-bold">
-              <span class="material-icons-round text-brand-500">precision_manufacturing</span>
+              <AirVent class="inline-block text-brand-500 shrink-0" :size="24" aria-hidden="true" />
               Оборудование клиента
               <span v-if="equipment.length" class="flex h-6 min-w-6 items-center justify-center rounded-full bg-brand-500/20 px-2 text-xs text-brand-400">{{ equipment.length }}</span>
             </h2>

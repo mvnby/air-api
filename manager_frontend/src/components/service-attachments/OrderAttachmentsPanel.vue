@@ -1,4 +1,25 @@
 <script setup lang="ts">
+import {
+  AudioLines,
+  ChevronDown,
+  ChevronUp,
+  CircleAlert,
+  CircleCheck,
+  ClipboardPaste,
+  FileIcon,
+  FileText,
+  FileType,
+  ImageIcon,
+  ImagePlus,
+  Images,
+  Pencil,
+  RefreshCw,
+  Save,
+  Trash2,
+  TriangleAlert,
+  Upload,
+  X,
+} from 'lucide-vue-next';
 import { computed, reactive, ref, watch } from 'vue';
 import { serviceAttachmentsApi } from './api';
 import ServiceAttachmentViewer from './ServiceAttachmentViewer.vue';
@@ -90,10 +111,10 @@ const attachmentKey = (item: ServiceAttachmentItem) => (
 );
 
 const iconForItem = (item: ServiceAttachmentItem) => {
-  if (isAudioAttachment(item)) return 'graphic_eq';
-  if (isPdfAttachment(item)) return 'picture_as_pdf';
-  if (item.mime_type.includes('word') || /\.docx?$/i.test(item.filename)) return 'description';
-  return 'draft';
+  if (isAudioAttachment(item)) return AudioLines;
+  if (isPdfAttachment(item)) return FileType;
+  if (item.mime_type.includes('word') || /\.docx?$/i.test(item.filename)) return FileText;
+  return FileIcon;
 };
 
 const statusLabel = (status: string) => {
@@ -415,7 +436,7 @@ defineExpose({ refresh, expand });
       :aria-expanded="expanded"
       @click="toggleExpanded"
     >
-      <span class="material-icons-round text-[21px] text-brand-700 dark:text-brand-300" aria-hidden="true">perm_media</span>
+      <Images class="inline-block text-brand-700 dark:text-brand-300 shrink-0" aria-hidden="true" :size="21" />
       <span class="min-w-0 flex-1">
         <span class="block text-sm font-semibold text-slate-900 dark:text-slate-100">Фото и файлы</span>
         <span class="block truncate text-xs text-slate-500 dark:text-slate-400">
@@ -425,7 +446,7 @@ defineExpose({ refresh, expand });
       <span class="inline-flex min-w-7 items-center justify-center rounded-full bg-slate-100 px-2 py-1 text-xs font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
         {{ visibleCount ?? '—' }}
       </span>
-      <span class="material-icons-round text-[21px] text-slate-500" aria-hidden="true">{{ expanded ? 'expand_less' : 'expand_more' }}</span>
+      <component :is="expanded ? ChevronUp : ChevronDown" class="inline-block text-slate-500 shrink-0" aria-hidden="true" :size="21" />
     </button>
 
     <div
@@ -435,7 +456,7 @@ defineExpose({ refresh, expand });
         : 'border-t border-slate-200 px-3 pb-4 pt-3 dark:border-slate-700 sm:px-4'"
     >
       <div v-if="loadError" class="flex items-start gap-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-200" role="alert">
-        <span class="material-icons-round mt-0.5 text-[18px]" aria-hidden="true">error</span>
+        <CircleAlert class="inline-block mt-0.5 shrink-0" aria-hidden="true" :size="18" />
         <span class="min-w-0 flex-1">{{ loadError }}</span>
         <button type="button" class="shrink-0 font-semibold underline" @click="loadAttachments(true)">Повторить</button>
       </div>
@@ -453,14 +474,14 @@ defineExpose({ refresh, expand });
         </label>
         <div class="flex items-center gap-2">
           <button type="button" class="btn-mini h-10 flex-1 justify-center whitespace-nowrap sm:flex-none" :disabled="uploading" @click="chooseFiles">
-            <span class="material-icons-round text-[19px]" aria-hidden="true">upload</span>
+            <Upload class="inline-block shrink-0" aria-hidden="true" :size="19" />
             <span>{{ uploading ? `Загрузка ${uploadingCount}` : 'Загрузить' }}</span>
           </button>
           <button type="button" class="btn-mini-outline h-10 w-10 justify-center p-0" :disabled="uploading" title="Вставить изображение из буфера" aria-label="Вставить изображение из буфера" @click="pasteFromClipboard">
-            <span class="material-icons-round text-[19px]" aria-hidden="true">content_paste</span>
+            <ClipboardPaste class="inline-block shrink-0" aria-hidden="true" :size="19" />
           </button>
           <button v-if="loaded" type="button" class="btn-mini-outline h-10 w-10 justify-center p-0" :disabled="loading" title="Обновить список" aria-label="Обновить список" @click="refresh">
-            <span class="material-icons-round text-[19px]" :class="loading ? 'animate-spin' : ''" aria-hidden="true">refresh</span>
+            <RefreshCw class="inline-block shrink-0" :class="loading ? 'animate-spin' : ''" aria-hidden="true" :size="19" />
           </button>
         </div>
         <input ref="fileInput" type="file" class="hidden" multiple accept="image/*,audio/*,application/pdf,.doc,.docx,.xls,.xlsx,.txt" @change="onFileChange" />
@@ -496,17 +517,17 @@ defineExpose({ refresh, expand });
           aria-label="Обновить фото и файлы"
           @click="refresh"
         >
-          <span class="material-icons-round text-[18px]" :class="loading ? 'animate-spin' : ''" aria-hidden="true">refresh</span>
+          <RefreshCw class="inline-block shrink-0" :class="loading ? 'animate-spin' : ''" aria-hidden="true" :size="18" />
           Обновить
         </button>
       </div>
 
       <div v-if="actionError" class="mt-3 flex items-start gap-2 text-sm text-red-600 dark:text-red-300" role="alert">
-        <span class="material-icons-round mt-0.5 text-[18px]" aria-hidden="true">warning</span>
+        <TriangleAlert class="inline-block mt-0.5 shrink-0" aria-hidden="true" :size="18" />
         <span>{{ actionError }}</span>
       </div>
       <div v-else-if="actionMessage" class="mt-3 flex items-center gap-2 text-sm text-emerald-700 dark:text-emerald-300" aria-live="polite">
-        <span class="material-icons-round text-[18px]" aria-hidden="true">check_circle</span>
+        <CircleCheck class="inline-block shrink-0" aria-hidden="true" :size="18" />
         <span>{{ actionMessage }}</span>
       </div>
 
@@ -520,7 +541,7 @@ defineExpose({ refresh, expand });
       </div>
 
       <div v-else-if="loaded && !items.length" class="mt-4 border-t border-dashed border-slate-300 py-8 text-center dark:border-slate-700">
-        <span class="material-icons-round text-[34px] text-slate-300 dark:text-slate-600" aria-hidden="true">add_photo_alternate</span>
+        <ImagePlus class="inline-block text-slate-300 dark:text-slate-600 shrink-0" aria-hidden="true" :size="34" />
         <p class="mt-1 text-sm font-semibold text-slate-800 dark:text-slate-200">Фото и документов пока нет</p>
         <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
           {{ readonly ? 'В этой заявке нет доступных вложений.' : 'Первый загруженный файл сразу появится здесь.' }}
@@ -539,7 +560,7 @@ defineExpose({ refresh, expand });
             >
               <span class="flex aspect-[4/3] items-center justify-center overflow-hidden bg-slate-100 dark:bg-slate-950">
                 <img v-if="previewUrls[attachmentKey(item)]" :src="previewUrls[attachmentKey(item)]" :alt="item.caption || item.filename" loading="lazy" referrerpolicy="no-referrer" class="h-full w-full object-cover" @error="delete previewUrls[attachmentKey(item)]" />
-                <span v-else class="material-icons-round text-[34px] text-slate-300 dark:text-slate-600" aria-hidden="true">image</span>
+                <ImageIcon v-else class="inline-block text-slate-300 dark:text-slate-600 shrink-0" aria-hidden="true" :size="34" />
               </span>
               <span class="block min-w-0 p-2">
                 <span class="block truncate text-xs font-semibold text-slate-800 dark:text-slate-100">{{ item.caption || item.filename }}</span>
@@ -548,7 +569,7 @@ defineExpose({ refresh, expand });
             </button>
             <span class="absolute left-1.5 top-1.5 rounded-md px-1.5 py-0.5 text-[10px] font-semibold shadow-sm" :class="statusClass(item.processing_status)">{{ statusLabel(item.processing_status) }}</span>
             <button v-if="!readonly && !item.legacy && item.id !== null" type="button" class="absolute right-1.5 top-1.5 inline-flex h-8 w-8 items-center justify-center rounded-lg bg-white/95 text-slate-600 shadow-sm hover:text-brand-700 dark:bg-slate-900/95 dark:text-slate-300" title="Изменить файл" aria-label="Изменить файл" @click.stop="beginEdit(item)">
-              <span class="material-icons-round text-[18px]" aria-hidden="true">edit</span>
+              <Pencil class="inline-block shrink-0" aria-hidden="true" :size="18" />
             </button>
             <p v-if="item.processing_error" class="border-t border-red-100 px-2 py-1.5 text-[11px] text-red-600 dark:border-red-900/40 dark:text-red-300">{{ item.processing_error }}</p>
           </article>
@@ -561,7 +582,7 @@ defineExpose({ refresh, expand });
           <article v-for="item in fileItems" :key="attachmentKey(item)" class="py-3">
             <div class="flex min-w-0 items-start gap-3">
               <button type="button" class="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600 hover:text-brand-700 dark:bg-slate-800 dark:text-slate-300" :title="`Открыть ${item.filename}`" :aria-label="`Открыть ${item.filename}`" @click="openViewer(item)">
-                <span class="material-icons-round text-[22px]" aria-hidden="true">{{ iconForItem(item) }}</span>
+                <component :is="iconForItem(item)" class="inline-block shrink-0" aria-hidden="true" :size="22" />
               </button>
               <button type="button" class="min-w-0 flex-1 text-left" @click="openViewer(item)">
                 <span class="block truncate text-sm font-semibold text-slate-800 dark:text-slate-100">{{ item.caption || item.filename }}</span>
@@ -571,7 +592,7 @@ defineExpose({ refresh, expand });
               </button>
               <span class="hidden shrink-0 rounded-md px-2 py-1 text-[11px] font-semibold sm:inline" :class="statusClass(item.processing_status)">{{ statusLabel(item.processing_status) }}</span>
               <button v-if="!readonly && !item.legacy && item.id !== null" type="button" class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-brand-700 dark:text-slate-400 dark:hover:bg-slate-800" title="Изменить файл" aria-label="Изменить файл" @click="beginEdit(item)">
-                <span class="material-icons-round text-[19px]" aria-hidden="true">edit</span>
+                <Pencil class="inline-block shrink-0" aria-hidden="true" :size="19" />
               </button>
             </div>
             <audio v-if="isAudioAttachment(item) && audioUrls[attachmentKey(item)]" :src="audioUrls[attachmentKey(item)]" controls preload="metadata" class="mt-2 h-9 w-full" />
@@ -585,7 +606,7 @@ defineExpose({ refresh, expand });
         <div class="mb-2 flex items-center justify-between gap-3">
           <p class="min-w-0 truncate text-sm font-semibold text-slate-800 dark:text-slate-100">{{ editingItem.filename }}</p>
           <button type="button" class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800" title="Закрыть редактирование" aria-label="Закрыть редактирование" @click="editingId = null">
-            <span class="material-icons-round text-[19px]" aria-hidden="true">close</span>
+            <X class="inline-block shrink-0" aria-hidden="true" :size="19" />
           </button>
         </div>
         <div class="grid gap-2 sm:grid-cols-2">
@@ -617,13 +638,13 @@ defineExpose({ refresh, expand });
         </div>
         <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
           <button type="button" class="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50 dark:text-red-300 dark:hover:bg-red-950/30" :disabled="deletingId === editingItem.id" @click="deleteAttachment(editingItem)">
-            <span class="material-icons-round text-[18px]" aria-hidden="true">delete</span>
+            <Trash2 class="inline-block shrink-0" aria-hidden="true" :size="18" />
             Архивировать
           </button>
           <div class="ml-auto flex items-center gap-2">
             <button type="button" class="btn-mini-outline" @click="editingId = null">Отмена</button>
             <button type="submit" class="btn-mini" :disabled="savingId === editingItem.id">
-              <span class="material-icons-round text-[18px]" aria-hidden="true">save</span>
+              <Save class="inline-block shrink-0" aria-hidden="true" :size="18" />
               {{ savingId === editingItem.id ? 'Сохраняем...' : 'Сохранить' }}
             </button>
           </div>

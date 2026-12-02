@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { defineManagerAsyncComponent } from '../../../services/manager-async-component';
 import { computed, nextTick, ref, watch } from 'vue';
-import { Archive, Ban, CheckCheck, ChevronDown, ClipboardCheck, Download, Ellipsis, Eye, FilePenLine, FilePlus2, FileText, Hammer, Handshake, House, LoaderCircle, PenLine, ReceiptText, Route, Send, SlidersHorizontal, Trash2, Truck, Wrench } from 'lucide-vue-next';
+import { Archive, Ban, CheckCheck, ChevronDown, Download, Ellipsis, Eye, FilePenLine, FilePlus2, FileText, LoaderCircle, PenLine, Send, SlidersHorizontal, Trash2 } from 'lucide-vue-next';
 import { DOCUMENT_ROLE_OPTIONS, EXTERNAL_CONTRACT_FILE_ACCEPT } from '../model/document-constants';
 import { ManagerDocsService, type ManagedDocumentItem, type ManagerOrderDetailResponse, type ManagerOrderDocumentItem } from '../../../client';
 import DocumentSendModal from '../../../components/orders/DocumentSendModal.vue';
@@ -54,6 +54,7 @@ import { checksCustomerTemplate, documentReplacementConflict, getCustomerDocumen
 import {
   hasInitialDocumentForm, BUSINESS_NATIVE_DOCUMENT_TYPES,
   CONSUMER_NATIVE_DOCUMENT_TYPES,
+  documentTypeIcon,
   documentTypeName,
   documentArtifactName,
   managedDocumentStatus,
@@ -226,12 +227,6 @@ const documentTypes = computed(() => {
   return isRepairOrder.value ? [REPAIR_DEFECT_DOCUMENT, ...byAudience] : byAudience;
 });
 const hasInitialTemplate = computed(() => hasInitialDocumentForm(workspace.documentType.value));
-const documentTypeIcon = (type: string) => ({
-  offer: FileText, invoice: ReceiptText, contract: Handshake, act: ClipboardCheck,
-  retail_receipt: ReceiptText, warranty_certificate: ClipboardCheck, repair_defect_act: Wrench, tn2: Truck, ttn1: Truck, b2c_supply_installation_act: House,
-  b2c_customer_equipment_installation_act: Hammer,
-  b2c_maintenance_repair_act: Wrench, b2c_route_laying_act: Route,
-}[type] || FileText);
 const setContractScenario = (scenario: ContractScenario) => {
   workspace.businessTerms.value = withContractScenario(
     workspace.businessTerms.value, scenario, workspace.selectedGoodsWarrantyDefault.value,

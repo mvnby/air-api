@@ -45,7 +45,7 @@ const summary = computed(() => (
           : 'border-brand-100 bg-white/70 text-slate-600 hover:border-brand-300 hover:text-brand-800'"
         @click="executionStatus = option.value"
       >
-        <span class="material-icons-round text-[15px]">{{ option.icon }}</span>
+        <component :is="option.icon" class="inline-block shrink-0" :size="15" aria-hidden="true" />
         <span class="truncate">{{ option.label }}</span>
       </button>
     </div>

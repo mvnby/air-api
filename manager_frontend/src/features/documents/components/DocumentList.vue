@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Download, ExternalLink, FileText, Paperclip, Plus, Trash2 } from 'lucide-vue-next';
 import type { ManagerOrderDocumentItem, OrderProposalResponse } from '../../../client';
 import { DOCUMENT_FILE_ACCEPT } from '../model/document-constants';
 import { documentScopeLabel, documentTypeLabel } from '../model/document-formatters';
@@ -40,7 +41,7 @@ const documentProposalName = (doc: ManagerOrderDocumentItem) => {
       >
         <div class="flex min-w-0 items-center gap-3">
           <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-100 text-brand-600 dark:bg-slate-800 dark:text-brand-400">
-            <span class="material-icons-round text-[19px]">description</span>
+            <FileText class="inline-block shrink-0" :size="19" aria-hidden="true" />
           </div>
           <div class="min-w-0">
             <p class="truncate text-sm font-medium text-slate-900 dark:text-white">{{ doc.number || documentTypeLabel(doc.doc_type) }}</p>
@@ -64,7 +65,7 @@ const documentProposalName = (doc: ManagerOrderDocumentItem) => {
             class="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-white"
             title="Открыть"
           >
-            <span class="material-icons-round text-[18px]">open_in_new</span>
+            <ExternalLink class="inline-block shrink-0" :size="18" aria-hidden="true" />
           </a>
           <button
             v-if="doc.is_downloadable"
@@ -73,24 +74,25 @@ const documentProposalName = (doc: ManagerOrderDocumentItem) => {
             title="Скачать файл"
             @click="emit('download', doc)"
           >
-            <span class="material-icons-round text-[18px]">download</span>
+            <Download class="inline-block shrink-0" :size="18" aria-hidden="true" />
           </button>
           <label
             v-else-if="canReplace"
             class="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-brand-600 hover:bg-brand-50 hover:text-brand-700 dark:text-brand-400 dark:hover:bg-brand-900/30 dark:hover:text-brand-300"
             title="Добавить файл"
           >
-            <span class="material-icons-round text-[18px]">attach_file</span>
+            <Paperclip class="inline-block shrink-0" :size="18" aria-hidden="true" />
             <input type="file" class="hidden" :accept="fileAccept || DOCUMENT_FILE_ACCEPT" :disabled="processingDocumentId === doc.id" @change="emit('attach', doc, $event)" />
           </label>
           <button
+            :aria-label="`Удалить документ № ${doc.number || doc.id}`"
             v-if="canDelete"
             class="flex h-8 w-8 items-center justify-center rounded-lg text-red-400 hover:bg-red-500/10 hover:text-red-500 disabled:opacity-50"
             :disabled="processingDocumentId === doc.id"
-            title="Удалить"
+            title="Удалить документ"
             @click="emit('delete', doc.id)"
           >
-            <span class="material-icons-round text-[18px]">delete</span>
+            <Trash2 class="inline-block shrink-0" :size="18" aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -98,7 +100,7 @@ const documentProposalName = (doc: ManagerOrderDocumentItem) => {
     <div v-else class="flex flex-col items-center gap-2 rounded-xl border border-dashed border-slate-300 px-4 py-5 text-center dark:border-slate-700">
       <p class="text-sm font-medium text-slate-700 dark:text-slate-200">Документов нет</p>
       <button v-if="canCreate" type="button" class="btn-mini h-8 text-xs" @click="emit('create')">
-        <span class="material-icons-round text-[15px]">add</span>
+        <Plus class="inline-block shrink-0" :size="15" aria-hidden="true" />
         Создать
       </button>
       <p v-else class="text-xs text-slate-500 dark:text-slate-400">{{ accessSummary }}</p>

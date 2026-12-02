@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ArrowRight, CircleCheck, ReceiptText, Wrench } from 'lucide-vue-next';
 import { computed, onMounted, ref } from 'vue';
 import { api } from '../api';
 import type { ManagerInstallationRateResponse } from '../client';
@@ -67,7 +68,7 @@ onMounted(loadRates);
         v-if="toast"
         class="fixed right-8 top-20 z-50 flex items-center gap-3 rounded-lg border border-brand-500 bg-brand-600 px-4 py-3 text-white shadow-xl shadow-brand-900/30"
       >
-        <span class="material-icons-round text-xl">check_circle</span>
+        <CircleCheck class="inline-block shrink-0" :size="20" aria-hidden="true" />
         <span class="text-sm font-medium">{{ toast }}</span>
       </div>
     </Transition>
@@ -75,7 +76,7 @@ onMounted(loadRates);
     <div class="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
       <div>
         <h1 class="flex items-center gap-3 text-2xl font-bold tracking-tight text-gray-900 dark:text-white">
-          <span class="material-icons-round text-brand-600 dark:text-brand-400">handyman</span>
+          <Wrench class="inline-block text-brand-600 dark:text-brand-400 shrink-0" :size="24" aria-hidden="true" />
           Публичный монтаж
         </h1>
         <p class="mt-1 text-sm text-gray-500 dark:text-slate-400">
@@ -86,7 +87,7 @@ onMounted(loadRates);
         href="/manager/tariffs"
         class="inline-flex items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
       >
-        <span class="material-icons-round text-base">receipt_long</span>
+        <ReceiptText class="inline-block shrink-0" :size="16" aria-hidden="true" />
         Тарифы смет
       </a>
     </div>
@@ -98,12 +99,12 @@ onMounted(loadRates);
           <span class="font-medium">Карточка товара</span>
           <span class="mt-0.5 block text-xs text-gray-500 dark:text-slate-400">Комплектная система и её форм-фактор</span>
         </div>
-        <span class="material-icons-round hidden text-brand-500 sm:block">arrow_forward</span>
+        <ArrowRight class="hidden text-brand-500 sm:block shrink-0" :size="24" aria-hidden="true" />
         <div class="rounded-lg bg-white px-3 py-2 text-gray-800 shadow-sm dark:bg-slate-800 dark:text-slate-100">
           <span class="font-medium">Точное совпадение</span>
           <span class="mt-0.5 block text-xs text-gray-500 dark:text-slate-400">Канальный → канальный, кассетный → кассетный</span>
         </div>
-        <span class="material-icons-round hidden text-brand-500 sm:block">arrow_forward</span>
+        <ArrowRight class="hidden text-brand-500 sm:block shrink-0" :size="24" aria-hidden="true" />
         <div class="rounded-lg bg-white px-3 py-2 text-gray-800 shadow-sm dark:bg-slate-800 dark:text-slate-100">
           <span class="font-medium">Цена или ручной расчёт</span>
           <span class="mt-0.5 block text-xs text-gray-500 dark:text-slate-400">Неизвестные товары не считаются как настенные</span>

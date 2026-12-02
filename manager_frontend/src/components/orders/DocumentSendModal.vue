@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { LoaderCircle, Send, X } from 'lucide-vue-next';
 import { computed, nextTick, ref, watch } from 'vue';
 import { ManagerDocumentSystemService, ManagerMailService } from '../../client';
 import type { ManagerOrderDetailResponse } from '../../client';
@@ -267,13 +268,14 @@ const sendEmail = async () => {
             <p class="text-sm text-slate-500 dark:text-slate-400">Заказ #{{ order.id }}</p>
           </div>
           <button
+            aria-label="Закрыть письмо по заказу"
             type="button"
             class="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
             :disabled="sending"
-            title="Закрыть"
+            title="Закрыть письмо по заказу"
             @click="close"
           >
-            <span class="material-icons-round text-[20px]">close</span>
+            <X class="inline-block shrink-0" :size="20" aria-hidden="true" />
           </button>
         </header>
 
@@ -370,9 +372,9 @@ const sendEmail = async () => {
             :disabled="sending || composing || (documentsRequired && !selectedDocumentIds.length && !registrationCertificateId)"
             @click="sendEmail"
           >
-            <span v-if="sending" class="material-icons-round animate-spin text-[18px]">loop</span>
-            <span v-else-if="composing" class="material-icons-round animate-spin text-[18px]">loop</span>
-            <span v-else class="material-icons-round text-[18px]">send</span>
+            <LoaderCircle v-if="sending" class="inline-block animate-spin shrink-0" :size="18" aria-hidden="true" />
+            <LoaderCircle v-else-if="composing" class="inline-block animate-spin shrink-0" :size="18" aria-hidden="true" />
+            <Send v-else class="inline-block shrink-0" :size="18" aria-hidden="true" />
             {{ sending ? 'Сохраняем...' : composing ? 'Готовим...' : 'Подготовить письмо' }}
           </button>
         </footer>

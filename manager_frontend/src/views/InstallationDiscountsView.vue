@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Tag } from 'lucide-vue-next';
 import BynSymbol from '../components/money/BynSymbol.vue';
 import MoneyAmount from '../components/money/MoneyAmount.vue';
 import { onMounted, ref } from 'vue';
@@ -161,7 +162,7 @@ onMounted(load);
 
     <header class="mb-6">
       <h1 class="flex items-center gap-3 text-2xl font-bold tracking-tight text-gray-900 dark:text-white">
-        <span class="material-icons-round text-brand-600 dark:text-brand-400">sell</span>
+        <Tag class="inline-block text-brand-600 dark:text-brand-400 shrink-0" :size="24" aria-hidden="true" />
         Скидки на монтаж
       </h1>
       <p class="mt-1 text-sm text-gray-500 dark:text-slate-400">

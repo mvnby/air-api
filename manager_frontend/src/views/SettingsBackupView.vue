@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { CircleAlert, CircleCheck, TriangleAlert } from 'lucide-vue-next';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 
 import { api } from '../api';
@@ -417,14 +418,14 @@ onBeforeUnmount(() => {
                 class="fixed top-20 right-8 z-50 px-4 py-3 rounded-lg shadow-xl flex items-center gap-3"
                 :class="toastType === 'success' ? 'bg-emerald-600 border border-emerald-500 text-white shadow-emerald-900/30' : 'bg-red-600 border border-red-500 text-white shadow-red-900/30'"
             >
-                <span class="material-icons-round text-xl">{{ toastType === 'success' ? 'check_circle' : 'error' }}</span>
+                <component :is="toastType === 'success' ? CircleCheck : CircleAlert" class="inline-block shrink-0" :size="20" aria-hidden="true" />
                 <span class="text-sm font-medium">{{ toast }}</span>
             </div>
         </Transition>
 
         <div class="mb-8">
             <h1 class="text-2xl font-bold text-gray-900 dark:text-white tracking-tight flex items-center gap-3">
-                <span class="material-icons-round text-red-500">warning</span>
+                <TriangleAlert class="inline-block text-red-500 shrink-0" :size="24" aria-hidden="true" />
                 DR / Восстановление из бэкапов
             </h1>
             <p class="mt-1 text-sm text-gray-500 dark:text-slate-400">

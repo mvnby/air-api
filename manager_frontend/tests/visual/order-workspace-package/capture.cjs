@@ -13,13 +13,17 @@ const output = path.resolve(process.env.KITLANE_SCREENSHOTS || '/tmp/order-works
 const label = process.env.KITLANE_BENCH_LABEL || 'baseline';
 const cachePolicy = process.env.KITLANE_BENCH_CACHE_POLICY || 'immutable';
 assert(['no-store','immutable'].includes(cachePolicy));
-const iconFont = process.env.KITLANE_BENCH_ICON_FONT;
+const legacyIconStylesheet = 'https://fonts.googleapis.com/icon?family=Material+Icons+Round';
+const frozenFontPath = process.env.KITLANE_BENCH_ICON_FONT;
+const iconFont = frozenFontPath && fs.readFileSync(path.join(dist, 'index.html'), 'utf8').includes(legacyIconStylesheet)
+  ? fs.readFileSync(frozenFontPath)
+  : null;
 const pairs = Number(process.env.KITLANE_BENCH_PAIRS || 5);
 const port = Number(process.env.KITLANE_BENCH_PORT || 5193);
 const base = `http://127.0.0.1:${port}`;
 const serviceTitle = 'Выездная диагностика кондиционеров на нескольких объектах с учётом транспортных расходов';
 const settings = { cpuSlowdown: 4, latencyMs: 80, downloadBytesPerSecond: 200000, uploadBytesPerSecond: 93750, viewport: { width: 384, height: 850 }, pairs,
-  cachePolicy, requestInterception: false, nodeVersion: process.version, iconFontSha256: iconFont ? crypto.createHash('sha256').update(fs.readFileSync(iconFont)).digest('hex') : null };
+  cachePolicy, requestInterception: false, nodeVersion: process.version, iconFontSha256: iconFont ? crypto.createHash('sha256').update(iconFont).digest('hex') : null };
 fs.mkdirSync(output, { recursive: true });
 let workflow = 'sales_installation';
 const makeOrder = () => {
@@ -50,7 +54,7 @@ const server = http.createServer((req, res) => {
   const url = new URL(req.url, base);
   if (iconFont && url.pathname === '/__fixture/icons.woff2') {
     res.writeHead(200, { 'Content-Type': 'font/woff2', 'Cache-Control': 'public, max-age=31536000, immutable' });
-    return res.end(fs.readFileSync(iconFont));
+    return res.end(iconFont);
   }
   if (iconFont && url.pathname === '/__fixture/icons.css') {
     res.writeHead(200, { 'Content-Type': 'text/css', 'Cache-Control': 'public, max-age=31536000, immutable' });
@@ -72,7 +76,7 @@ const server = http.createServer((req, res) => {
   if (!fs.existsSync(filename) || fs.statSync(filename).isDirectory()) filename = path.join(dist, 'index.html');
   if (!assetCache.has(filename)) {
     let body = fs.readFileSync(filename);
-    if (iconFont && filename.endsWith('index.html')) body = Buffer.from(body.toString().replace('https://fonts.googleapis.com/icon?family=Material+Icons+Round', '/__fixture/icons.css'));
+    if (iconFont && filename.endsWith('index.html')) body = Buffer.from(body.toString().replace(legacyIconStylesheet, '/__fixture/icons.css'));
     assetCache.set(filename, { raw: body, gzip: zlib.gzipSync(body, { level: 9 }) });
   }
   const asset = assetCache.get(filename), gzip = /gzip/.test(req.headers['accept-encoding'] || '') && /\.(js|css|html|svg)$/.test(filename);
