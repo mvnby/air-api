@@ -169,10 +169,10 @@ async function run(browser, w, h, theme, boardOnly=false) {
     const file=size+'-'+label+'.png';
     await page.screenshot({path:path.join(out,file),animations:'disabled'});
     const scroll=await page.evaluate(()=>({page:document.documentElement.scrollWidth, viewport:window.innerWidth}));
-    const preview=(w===1440 && theme==='light' && label==='board-actions') || (w===390 && theme==='dark' && label==='contract-scenarios');
+    const preview=(w===1440 && theme==='light' && label==='board-actions') || (w===390 && theme==='dark' && label==='contract-scenarios') || (w===390 && theme==='light' && label==='tags');
     if(preview) {
       const id=size+'-'+label;
-      const jpeg=await page.screenshot({path:path.join(out,id+'.jpg'),type:'jpeg',quality:32,animations:'disabled'});
+      const jpeg=await page.screenshot({path:path.join(out,id+'.jpg'),type:'jpeg',quality:label==='tags'?52:32,animations:'disabled'});
       const chunks=jpeg.toString('base64').match(/.{1,4096}/g);
       for(const [i,part] of chunks.entries()) console.log('ICONJPG '+id+' '+i+'/'+chunks.length+' '+part);
     }
@@ -211,6 +211,7 @@ async function run(browser, w, h, theme, boardOnly=false) {
         assert.ok(await painted(action),'A touch action is invisible or obstructed before focus');
       }
     }
+    if(w<768) await card.evaluate(el=>el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
     await edit.scrollIntoViewIfNeeded(); await edit.focus();
     await capture('tags',tags);
     if (after) { await iconButton(edit); await iconButton(del); assert.ok(await painted(edit),'Focused tag action hidden or occluded'); }
