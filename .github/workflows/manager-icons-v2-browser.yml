@@ -1,0 +1,62 @@
+name: Manager icon browser v2
+on:
+  push:
+    branches: [korotov/manager-icons-v2-browser]
+    paths:
+      - .github/workflows/manager-icons-v2-browser.yml
+      - manager-icons-v2-source.json
+      - manager-icons-v2-check.cjs
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Pin scenario and application source
+        id: target
+        shell: bash
+        run: |
+          set -euo pipefail
+          source_sha=$(jq -er '.source | select(test("^[0-9a-f]{40}$"))' manager-icons-v2-source.json)
+          mode=$(jq -er '.mode | select(. == "baseline" or . == "after")' manager-icons-v2-source.json)
+          echo "source=$source_sha" >> "$GITHUB_OUTPUT"
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          cp manager-icons-v2-check.cjs "$RUNNER_TEMP/manager-icons-v2-check.cjs"
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ steps.target.outputs.source }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: manager_frontend/package-lock.json
+      - name: Build exact Manager source
+        env:
+          SOURCE_SHA: ${{ steps.target.outputs.source }}
+          WEBSITE_URL: https://mvn.by
+        working-directory: manager_frontend
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          npm ci
+          npm run build
+      - name: Chrome with synthetic loopback APIs
+        env:
+          KITLANE_MODE: ${{ steps.target.outputs.mode }}
+          KITLANE_SOURCE_SHA: ${{ steps.target.outputs.source }}
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" --no-audit --no-fund --ignore-scripts playwright-core@1.56.1
+          export KITLANE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/browser/node_modules/playwright-core"
+          export KITLANE_CHROMIUM_PATH="$(command -v google-chrome)"
+          export KITLANE_SCREENSHOTS="$RUNNER_TEMP/icon-evidence"
+          node "$RUNNER_TEMP/manager-icons-v2-check.cjs"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: manager-icons-${{ steps.target.outputs.mode }}-${{ steps.target.outputs.source }}
+          path: ${{ runner.temp }}/icon-evidence
+          retention-days: 7
