@@ -95,6 +95,38 @@ async function measureBoard(page,w,h) {
     console.log('BOARD_GEOMETRY '+JSON.stringify(record));
     if(record.overlaps.length||record.rects.some(r=>!r.ownHit)||record.scrollWidth>record.viewport+1) bad.push(layout);
     await page.screenshot({path:path.join(out,'board-geometry-'+w+'-'+layout+'.png'),animations:'disabled'});
+    if(after && w===1280 && layout==='expanded') {
+      const history=controls[2], filters=controls[3];
+      const panel=page.getByRole('region',{name:'Поиск и настройки заказов',exact:true});
+      const field=page.getByRole('searchbox',{name:'Поиск заказов',exact:true});
+      const clickCenter=async (button)=>{
+        const box=await button.boundingBox();
+        assert.ok(box);
+        const point=[box.x+box.width/2,box.y+box.height/2];
+        await page.mouse.click(...point);
+        return point;
+      };
+      const historyPoint=await clickCenter(history);
+      await settle(page);
+      assert.equal(await history.getAttribute('aria-pressed'),'true');
+      assert.equal(await controls[0].getAttribute('aria-pressed'),'false');
+      assert.equal(await filters.getAttribute('aria-expanded'),'false');
+      assert.equal(await panel.isVisible(),false);
+      const openPoint=await clickCenter(filters);
+      await panel.waitFor(); await field.waitFor();
+      assert.equal(await filters.getAttribute('aria-expanded'),'true');
+      assert.ok(await field.evaluate(node=>document.activeElement===node),'Search field must receive focus');
+      const closePoint=await clickCenter(filters);
+      await panel.waitFor({state:'hidden'});
+      assert.equal(await filters.getAttribute('aria-expanded'),'false');
+      assert.ok(await filters.evaluate(node=>document.activeElement===node),'Focus must return to the search button');
+      assert.equal(await history.getAttribute('aria-pressed'),'true');
+      record.mouse={historyPoint,openPoint,closePoint,historySelected:true,closedAfterHistory:true,
+        searchFocusedOnOpen:true,toggleFocusedOnClose:true};
+      console.log('BOARD_POINTER '+JSON.stringify(record.mouse));
+      await clickCenter(controls[0]); await settle(page);
+      assert.equal(await controls[0].getAttribute('aria-pressed'),'true');
+    }
   }
   if(after) assert.deepEqual(bad,[],'Overlapping or obstructed board buttons at '+w+': '+bad.join(', '));
 }
