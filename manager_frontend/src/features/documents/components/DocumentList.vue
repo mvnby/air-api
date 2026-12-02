@@ -84,10 +84,11 @@ const documentProposalName = (doc: ManagerOrderDocumentItem) => {
             <input type="file" class="hidden" :accept="fileAccept || DOCUMENT_FILE_ACCEPT" :disabled="processingDocumentId === doc.id" @change="emit('attach', doc, $event)" />
           </label>
           <button
+            :aria-label="`Удалить документ № ${doc.number || doc.id}`"
             v-if="canDelete"
             class="flex h-8 w-8 items-center justify-center rounded-lg text-red-400 hover:bg-red-500/10 hover:text-red-500 disabled:opacity-50"
             :disabled="processingDocumentId === doc.id"
-            title="Удалить"
+            title="Удалить документ"
             @click="emit('delete', doc.id)"
           >
             <span class="material-icons-round text-[18px]">delete</span>

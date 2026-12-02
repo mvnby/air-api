@@ -182,6 +182,7 @@ const { activeSettingsTab, documentTemplates, templateFolderId, loadingTemplateF
                                     </select>
                                     <div class="flex flex-wrap gap-2">
                                         <button
+                                            :aria-label="`Убрать «${customerLabel(customer)}» из списка клиентов шаблона`"
                                             v-for="customer in selectedCustomersForTemplate(template)"
                                             :key="customer.id"
                                             type="button"

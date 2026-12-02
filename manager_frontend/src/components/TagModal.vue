@@ -84,7 +84,7 @@ const save = async () => {
     <div class="relative bg-white dark:bg-[#1e293b] w-full max-w-md rounded-2xl shadow-xl overflow-hidden border border-slate-200 dark:border-slate-700/50">
       <div class="p-6 border-b border-slate-100 dark:border-slate-700/50 flex justify-between items-center bg-slate-50 dark:bg-slate-800/50">
         <h3 class="text-xl font-bold text-slate-800 dark:text-white">{{ isEditing ? 'Редактировать тег' : 'Новый тег' }}</h3>
-        <button @click="close" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-colors">
+        <button aria-label="Закрыть форму тега" @click="close" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-colors">
           <span class="material-icons-round">close</span>
         </button>
       </div>

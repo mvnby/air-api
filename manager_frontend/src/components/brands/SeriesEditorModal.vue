@@ -304,6 +304,7 @@ const addGallery = (url = pendingGalleryImage.value) => {
                   class="text-xs font-bold uppercase tracking-[0.14em] text-gray-500 dark:text-slate-400"
                   >Секция {{ index + 1 }}</span
                 ><button
+                  :aria-label="`Удалить секцию ${index + 1}`" title="Удалить секцию"
                   type="button"
                   class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30"
                   @click="emit('removeContentBlock', index)"

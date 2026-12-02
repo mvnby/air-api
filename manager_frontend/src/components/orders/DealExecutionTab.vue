@@ -238,7 +238,7 @@ watch(() => props.order.id, () => {
                             <option value="completed">Выполнено</option>
                             <option value="canceled">Отменено</option>
                         </select>
-                        <button @click="deleteStage(stage.id, stage.name)" class="text-slate-400 hover:text-red-500 transition-colors p-0.5" title="Удалить выезд">
+                        <button :aria-label="`Удалить выезд «${stage.name}»`" @click="deleteStage(stage.id, stage.name)" class="text-slate-400 hover:text-red-500 transition-colors p-0.5" title="Удалить выезд">
                             <span class="material-icons-round text-[16px]">delete_outline</span>
                         </button>
                     </div>

@@ -152,7 +152,7 @@ watch(
             <h2 class="mt-1 truncate text-xl font-bold">{{ email?.subject || 'Письмо' }}</h2>
             <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">ID #{{ emailId || email?.id }}</p>
           </div>
-          <button type="button" class="rounded-xl p-2 text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800" @click="close">
+          <button aria-label="Закрыть просмотр письма" type="button" class="rounded-xl p-2 text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800" @click="close">
             <span class="material-icons-round text-[22px]">close</span>
           </button>
         </header>

@@ -239,9 +239,10 @@ const { activeSettingsTab, googleAuthStatus, googleAuthLoading, googleAuthBusy, 
                                 <span>Открытый</span>
                             </label>
                             <button
+                                :aria-label="template.name ? `Убрать шаблон «${template.name}» из списка` : `Убрать шаблон ${index + 1} из списка`"
                                 type="button"
                                 class="flex h-10 w-10 items-center justify-center rounded-lg text-red-500 transition-colors hover:bg-red-500/10"
-                                title="Удалить шаблон"
+                                title="Убрать шаблон из списка"
                                 :disabled="savingKeys.has(setting.key)"
                                 @click="removeContractTemplateRow(setting, index)"
                             >

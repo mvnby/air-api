@@ -272,6 +272,7 @@ const submit = async () => {
               {{ tariff ? 'Редактировать тариф сметы' : 'Новый тариф сметы' }}
             </h3>
             <button
+              aria-label="Закрыть форму тарифа"
               @click="close"
               class="text-gray-400 hover:text-gray-600 dark:text-slate-400 dark:hover:text-white transition-colors"
               :disabled="loading"

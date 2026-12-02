@@ -267,10 +267,11 @@ const sendEmail = async () => {
             <p class="text-sm text-slate-500 dark:text-slate-400">Заказ #{{ order.id }}</p>
           </div>
           <button
+            aria-label="Закрыть письмо по заказу"
             type="button"
             class="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
             :disabled="sending"
-            title="Закрыть"
+            title="Закрыть письмо по заказу"
             @click="close"
           >
             <span class="material-icons-round text-[20px]">close</span>

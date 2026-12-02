@@ -93,6 +93,7 @@ const submit = async () => {
               <p class="mt-0.5 text-xs text-gray-500 dark:text-slate-400">Публичная цена монтажа</p>
             </div>
             <button
+              aria-label="Закрыть редактор цены монтажа"
               class="text-gray-400 transition-colors hover:text-gray-600 dark:text-slate-400 dark:hover:text-white"
               :disabled="loading"
               @click="close"

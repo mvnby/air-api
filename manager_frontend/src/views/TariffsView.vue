@@ -414,9 +414,10 @@ onMounted(() => { void loadTariffs(); void loadComparison(); });
                     <span class="material-icons-round text-sm">edit</span>
                   </button>
                   <button
+                    :aria-label="`Удалить тариф «${tariffShortName(tariff)}»`"
                     @click="confirmDeleteTariff(tariff)"
                     class="p-2 text-red-500 hover:text-red-700 border border-red-200 hover:bg-red-50 rounded-lg transition-colors inline-flex items-center"
-                    title="Удалить"
+                    title="Удалить тариф"
                   >
                     <span class="material-icons-round text-sm">delete</span>
                   </button>
@@ -473,7 +474,7 @@ onMounted(() => { void loadTariffs(); void loadComparison(); });
                   <button class="p-1.5 rounded border border-gray-300 hover:bg-gray-100" title="Редактировать правило" @click="openEditRule(selectedTariff.id, rule)">
                     <span class="material-icons-round text-[15px]">edit</span>
                   </button>
-                  <button class="p-1.5 rounded border border-red-300 text-red-600 hover:bg-red-50" title="Удалить правило" @click="confirmDeleteRule(selectedTariff.id, rule)">
+                  <button :aria-label="`Удалить правило «${rule.name}»`" class="p-1.5 rounded border border-red-300 text-red-600 hover:bg-red-50" title="Удалить правило" @click="confirmDeleteRule(selectedTariff.id, rule)">
                     <span class="material-icons-round text-[15px]">delete</span>
                   </button>
                 </div>

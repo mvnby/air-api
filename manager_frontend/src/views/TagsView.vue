@@ -148,7 +148,7 @@ const deleteTag = async (tag: ManagerTagOptionResponse) => {
             </div>
             
             <div class="flex items-center opacity-0 group-hover:opacity-100 transition-opacity gap-1">
-              <button @click.stop="openEditGroup(group)" class="p-1.5 text-gray-400 hover:text-brand-600 dark:hover:text-brand-400 rounded-md hover:bg-gray-100 dark:hover:bg-slate-700 transition-colors" title="Редактировать">
+              <button :aria-label="`Редактировать группу тегов «${group.title}»`" @click.stop="openEditGroup(group)" class="p-1.5 text-gray-400 hover:text-brand-600 dark:hover:text-brand-400 rounded-md hover:bg-gray-100 dark:hover:bg-slate-700 transition-colors" title="Редактировать группу тегов">
                 <span class="material-icons-round text-[16px]">edit</span>
               </button>
             </div>
@@ -214,8 +214,8 @@ const deleteTag = async (tag: ManagerTagOptionResponse) => {
                  <div class="flex justify-between items-start mb-2">
                    <h4 class="font-medium text-gray-800 dark:text-gray-200 truncate pr-2" :title="tag.title">{{ tag.title }}</h4>
                    <div class="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                     <button @click="openEditTag(tag)" class="text-gray-400 hover:text-brand-600 dark:hover:text-brand-400"><span class="material-icons-round text-[16px]">edit</span></button>
-                     <button v-if="canDeleteCatalog" @click="deleteTag(tag)" class="text-gray-400 hover:text-red-500"><span class="material-icons-round text-[16px]">close</span></button>
+                     <button :aria-label="`Редактировать тег «${tag.title}»`" title="Редактировать тег" @click="openEditTag(tag)" class="text-gray-400 hover:text-brand-600 dark:hover:text-brand-400"><span class="material-icons-round text-[16px]">edit</span></button>
+                     <button :aria-label="`Удалить тег «${tag.title}»`" title="Удалить тег" v-if="canDeleteCatalog" @click="deleteTag(tag)" class="text-gray-400 hover:text-red-500"><span class="material-icons-round text-[16px]">close</span></button>
                    </div>
                  </div>
                  <div class="text-xs text-gray-500 dark:text-slate-400 font-mono mb-3 truncate">

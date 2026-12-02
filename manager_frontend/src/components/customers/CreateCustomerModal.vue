@@ -162,7 +162,7 @@ watch(
               <h2 class="text-lg font-bold text-white">Новый клиент</h2>
               <p class="mt-0.5 text-xs text-slate-400">Для начала достаточно названия или ФИО</p>
             </div>
-            <button type="button" class="text-slate-400 transition-colors hover:text-white" :disabled="saving" @click="handleClose">
+            <button aria-label="Закрыть форму нового клиента" type="button" class="text-slate-400 transition-colors hover:text-white" :disabled="saving" @click="handleClose">
               <span class="material-icons-round text-xl">close</span>
             </button>
           </header>

@@ -72,6 +72,7 @@ defineProps<{ lines: WaybillProductLine[] }>();
               @input="updateWaybillUnitPrice(line, componentIndex, ($event.target as HTMLInputElement).value)"
             />
             <button
+              :aria-label="component.title ? `Удалить позицию «${component.title}» из накладной` : `Удалить позицию ${componentIndex + 1} из накладной`" title="Удалить позицию из накладной"
               type="button"
               class="flex h-9 w-8 items-center justify-center rounded-lg text-red-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/30"
               @click="removeWaybillComponent(line, componentIndex)"

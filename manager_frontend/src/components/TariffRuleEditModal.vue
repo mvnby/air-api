@@ -363,7 +363,7 @@ const insertPlaceholder = async (token: string) => {
             <h3 class="text-lg font-semibold text-gray-900 dark:text-white">
               {{ rule ? 'Редактировать правило' : 'Новое правило' }}
             </h3>
-            <button @click="close" class="text-gray-400 hover:text-gray-600 dark:text-slate-400 dark:hover:text-white transition-colors" :disabled="loading">
+            <button aria-label="Закрыть форму правила тарифа" @click="close" class="text-gray-400 hover:text-gray-600 dark:text-slate-400 dark:hover:text-white transition-colors" :disabled="loading">
               <span class="material-icons-round text-xl">close</span>
             </button>
           </div>

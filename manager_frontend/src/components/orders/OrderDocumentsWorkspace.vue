@@ -101,7 +101,7 @@ defineExpose({ openSend, openCreate, openNative, openOffer, openRepairDefectAct 
         <a :href="whatsappUrl" target="_blank" class="flex items-center gap-1 rounded-xl bg-[#25D366] px-4 py-2 text-sm font-medium text-white shadow hover:bg-[#20BE5A]">
           <span class="material-icons-round text-[18px]">chat</span> Отправить в WhatsApp
         </a>
-        <a :href="viberUrl" target="_blank" class="flex items-center gap-1 rounded-xl bg-[#7360f2] px-4 py-2 text-sm font-medium text-white shadow hover:bg-[#5e4cd1]">
+        <a aria-label="Отправить в Viber" :href="viberUrl" target="_blank" class="flex items-center gap-1 rounded-xl bg-[#7360f2] px-4 py-2 text-sm font-medium text-white shadow hover:bg-[#5e4cd1]">
           <span class="material-icons-round text-[18px]">chat</span> Viber
         </a>
       </div>
