@@ -81,7 +81,7 @@ const select = (customer: ManagerCatalogCustomerItemResponse) => {
 </script>
 
 <template>
-  <div data-testid="customer-search-select">
+  <div data-testid="customer-search-select" :aria-busy="loading">
     <div v-if="selectedCustomer" class="flex items-center justify-between gap-3 rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 text-sm text-slate-800 dark:border-brand-700 dark:bg-brand-950/40 dark:text-slate-100">
       <div class="min-w-0">
         <p class="truncate font-medium">{{ customerLabel(selectedCustomer) }}</p>
