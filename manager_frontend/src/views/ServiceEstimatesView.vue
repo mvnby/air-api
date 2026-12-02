@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Calculator, CircleCheck, Eye, FileSpreadsheet, RefreshCw, Save, Trash2 } from 'lucide-vue-next';
 import MoneyAmount from '../components/money/MoneyAmount.vue';
 import BynSymbol from '../components/money/BynSymbol.vue';
 import { computed, onMounted, ref, watch } from 'vue';
@@ -365,14 +366,14 @@ onMounted(async () => {
         v-if="toast"
         class="fixed top-20 right-8 z-50 bg-brand-600 border border-brand-500 text-white px-4 py-3 rounded-lg shadow-xl shadow-brand-900/30 flex items-center gap-3"
       >
-        <span class="material-icons-round text-xl">check_circle</span>
+        <CircleCheck class="inline-block shrink-0" :size="20" aria-hidden="true" />
         <span class="text-sm font-medium">{{ toast }}</span>
       </div>
     </Transition>
 
     <div class="flex flex-col gap-2 mb-8">
       <h1 class="text-2xl font-bold text-gray-900 dark:text-white tracking-tight flex items-center gap-3">
-        <span class="material-icons-round text-brand-600 dark:text-brand-400">request_quote</span>
+        <FileSpreadsheet class="inline-block text-brand-600 dark:text-brand-400 shrink-0" :size="24" aria-hidden="true" />
         Сметы услуг
       </h1>
       <p class="text-sm text-gray-500 dark:text-slate-400">
@@ -520,7 +521,7 @@ onMounted(async () => {
             :disabled="calculating || !estimateForm.tariff_id"
             @click="calculateEstimate"
           >
-            <span class="material-icons-round text-[18px]">calculate</span>
+            <Calculator class="inline-block shrink-0" :size="18" aria-hidden="true" />
             {{ calculating ? 'Расчет...' : 'Рассчитать смету' }}
           </button>
           </div>
@@ -633,7 +634,7 @@ onMounted(async () => {
               :disabled="saving"
               @click="saveEstimate"
             >
-              <span class="material-icons-round text-[18px]">save</span>
+              <Save class="inline-block shrink-0" :size="18" aria-hidden="true" />
               {{ saving ? 'Сохраняю...' : 'Сохранить смету' }}
             </button>
           </div>
@@ -656,7 +657,7 @@ onMounted(async () => {
           :disabled="listLoading"
           @click="loadEstimates(listPage)"
         >
-          <span class="material-icons-round text-[18px]">refresh</span>
+          <RefreshCw class="inline-block shrink-0" :size="18" aria-hidden="true" />
           Обновить
         </button>
       </div>
@@ -690,7 +691,7 @@ onMounted(async () => {
                 class="inline-flex items-center gap-1 rounded-md border border-gray-300 px-2 py-1 text-xs hover:bg-gray-50 dark:border-slate-600 dark:hover:bg-slate-700"
                 @click="openEstimate(item.id)"
               >
-                <span class="material-icons-round text-[15px]">visibility</span>
+                <Eye class="inline-block shrink-0" :size="15" aria-hidden="true" />
                 Открыть
               </button>
               <button
@@ -698,7 +699,7 @@ onMounted(async () => {
                 :disabled="deletingEstimateId === item.id"
                 @click="deleteEstimate(item)"
               >
-                <span class="material-icons-round text-[15px]">delete</span>
+                <Trash2 class="inline-block shrink-0" :size="15" aria-hidden="true" />
                 Удалить
               </button>
             </div>
@@ -750,7 +751,7 @@ onMounted(async () => {
                     class="inline-flex items-center gap-1 rounded-md border border-gray-300 dark:border-slate-600 px-2 py-1 text-xs hover:bg-gray-50 dark:hover:bg-slate-700"
                     @click="openEstimate(item.id)"
                   >
-                    <span class="material-icons-round text-[15px]">visibility</span>
+                    <Eye class="inline-block shrink-0" :size="15" aria-hidden="true" />
                     Открыть
                   </button>
                   <button
@@ -758,7 +759,7 @@ onMounted(async () => {
                     :disabled="deletingEstimateId === item.id"
                     @click="deleteEstimate(item)"
                   >
-                    <span class="material-icons-round text-[15px]">delete</span>
+                    <Trash2 class="inline-block shrink-0" :size="15" aria-hidden="true" />
                     Удалить
                   </button>
                 </div>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { RefreshCw, X } from 'lucide-vue-next';
 import { ref, watch } from 'vue';
 import { api } from '../api';
 import type { ManagerTagOptionResponse } from '../client';
@@ -84,8 +85,8 @@ const save = async () => {
     <div class="relative bg-white dark:bg-[#1e293b] w-full max-w-md rounded-2xl shadow-xl overflow-hidden border border-slate-200 dark:border-slate-700/50">
       <div class="p-6 border-b border-slate-100 dark:border-slate-700/50 flex justify-between items-center bg-slate-50 dark:bg-slate-800/50">
         <h3 class="text-xl font-bold text-slate-800 dark:text-white">{{ isEditing ? 'Редактировать тег' : 'Новый тег' }}</h3>
-        <button @click="close" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-colors">
-          <span class="material-icons-round">close</span>
+        <button aria-label="Закрыть форму тега" @click="close" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-colors">
+          <X class="inline-block shrink-0" :size="24" aria-hidden="true" />
         </button>
       </div>
 
@@ -138,7 +139,7 @@ const save = async () => {
           :disabled="loading || !form.title"
           class="px-5 py-2.5 bg-brand-600 text-white font-medium rounded-lg hover:bg-brand-500 active:bg-brand-700 transition-colors disabled:opacity-50 flex items-center gap-2"
         >
-          <span v-if="loading" class="material-icons-round animate-spin text-sm">refresh</span>
+          <RefreshCw v-if="loading" class="inline-block animate-spin shrink-0" :size="14" aria-hidden="true" />
           Сохранить
         </button>
       </div>

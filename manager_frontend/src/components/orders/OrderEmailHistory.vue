@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { AlertTriangle, CheckCircle2, ChevronDown, Clock3, Copy, ExternalLink, RefreshCw, XCircle } from 'lucide-vue-next';
+import { AlertTriangle, CheckCircle2, ChevronDown, Clock3, Copy, ExternalLink, RefreshCw, Send, XCircle } from 'lucide-vue-next';
 import { ManagerMailService } from '../../client';
 import type { OutgoingEmailResponse } from '../../client';
 import { getApiErrorMessage } from '../../utils/api-errors';
@@ -114,7 +114,7 @@ watch(
     >
       <div class="min-w-0">
         <h4 class="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
-          <span class="material-icons-round text-[18px] text-brand-600">outgoing_mail</span>
+          <Send class="inline-block text-brand-600 shrink-0" :size="18" aria-hidden="true" />
           Письма
           <span v-if="emails.length" class="rounded-full bg-slate-200 px-2 py-0.5 text-xs font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">{{ emails.length }}</span>
           <span v-if="failedCount" class="rounded-full bg-red-100 px-2 py-0.5 text-xs font-bold text-red-700 dark:bg-red-500/10 dark:text-red-300">{{ failedCount }} ошибок</span>

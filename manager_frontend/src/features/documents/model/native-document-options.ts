@@ -1,5 +1,42 @@
+import {
+  BadgeCheck,
+  ClipboardCheck,
+  FilePenLine,
+  FileText,
+  Hammer,
+  Handshake,
+  House,
+  Package,
+  ReceiptText,
+  Route,
+  Truck,
+  Wrench,
+  type LucideIcon,
+} from 'lucide-vue-next';
 import { REPAIR_DEFECT_DOCUMENT } from './repair-defect';
 import type { ManagedDocumentItem } from '../../../client';
+
+const documentIcons = new Map<string, LucideIcon>([
+  ['offer', FileText],
+  ['participant_statement', FilePenLine],
+  ['invoice', ReceiptText],
+  ['contract', Handshake],
+  ['contract_amendment', FilePenLine],
+  ['act', ClipboardCheck],
+  ['retail_receipt', ReceiptText],
+  ['warranty_certificate', BadgeCheck],
+  ['technical_inspection_act', ClipboardCheck],
+  ['defect_act', Wrench],
+  ['repair_defect_act', Wrench],
+  ['tn2', Package],
+  ['ttn1', Truck],
+  ['b2c_supply_installation_act', House],
+  ['b2c_customer_equipment_installation_act', Hammer],
+  ['b2c_maintenance_repair_act', Wrench],
+  ['b2c_route_laying_act', Route],
+]);
+
+export const documentTypeIcon = (type: string) => documentIcons.get(type) ?? FileText;
 
 const warrantyCertificate = { value: 'warranty_certificate', label: 'Гарантийный талон' } as const;
 export const ORDER_TECHNICAL_DOCUMENT_TYPES = [

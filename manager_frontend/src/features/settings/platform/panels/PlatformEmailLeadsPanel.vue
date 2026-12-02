@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { MailCheck, RefreshCw, Save } from 'lucide-vue-next';
 import { usePlatformSettingsContext } from '../platform-settings-context';
 const { activeSettingsTab, emailLeadSettings, emailLeadSettingsSaving, saveEmailLeadSettings, formatDate } = usePlatformSettingsContext();
 </script>
@@ -8,7 +9,7 @@ const { activeSettingsTab, emailLeadSettings, emailLeadSettingsSaving, saveEmail
             <div class="flex flex-wrap items-start justify-between gap-4">
                 <div>
                     <h3 class="text-base font-semibold text-gray-900 dark:text-slate-200 mb-1 flex items-center gap-2">
-                        <span class="material-icons-round text-brand-500 text-[20px]">mark_email_read</span>
+                        <MailCheck class="inline-block text-brand-500 shrink-0" :size="20" aria-hidden="true" />
                         Email-лиды
                     </h3>
                     <p class="text-xs text-gray-500 dark:text-slate-400">
@@ -21,8 +22,8 @@ const { activeSettingsTab, emailLeadSettings, emailLeadSettingsSaving, saveEmail
                     :disabled="emailLeadSettingsSaving"
                     @click="saveEmailLeadSettings"
                 >
-                    <span v-if="emailLeadSettingsSaving" class="material-icons-round text-[18px] animate-spin">refresh</span>
-                    <span v-else class="material-icons-round text-[18px]">save</span>
+                    <RefreshCw v-if="emailLeadSettingsSaving" class="inline-block animate-spin shrink-0" :size="18" aria-hidden="true" />
+                    <Save v-else class="inline-block shrink-0" :size="18" aria-hidden="true" />
                     Сохранить
                 </button>
             </div>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ArrowRight, RefreshCw, Save, X } from 'lucide-vue-next';
 import BynSymbol from './money/BynSymbol.vue';
 import { computed, ref, watch } from 'vue';
 import { api } from '../api';
@@ -93,11 +94,12 @@ const submit = async () => {
               <p class="mt-0.5 text-xs text-gray-500 dark:text-slate-400">Публичная цена монтажа</p>
             </div>
             <button
+              aria-label="Закрыть редактор цены монтажа"
               class="text-gray-400 transition-colors hover:text-gray-600 dark:text-slate-400 dark:hover:text-white"
               :disabled="loading"
               @click="close"
             >
-              <span class="material-icons-round text-xl">close</span>
+              <X class="inline-block shrink-0" :size="20" aria-hidden="true" />
             </button>
           </div>
 
@@ -113,7 +115,7 @@ const submit = async () => {
               <div class="text-xs font-medium uppercase tracking-wide text-brand-700 dark:text-brand-300">Связка с товаром</div>
               <div class="mt-2 flex items-center gap-2 text-sm text-gray-900 dark:text-slate-100">
                 <span class="font-medium">{{ rate.equipment_label }}</span>
-                <span class="material-icons-round text-base text-brand-500">arrow_forward</span>
+                <ArrowRight class="inline-block text-brand-500 shrink-0" :size="16" aria-hidden="true" />
                 <span>{{ rate.title }}</span>
               </div>
               <div class="mt-2 text-xs text-brand-800/80 dark:text-brand-200/80">{{ rate.power_label }}</div>
@@ -194,8 +196,8 @@ const submit = async () => {
               :disabled="loading"
               @click="submit"
             >
-              <span v-if="loading" class="material-icons-round animate-spin text-sm">refresh</span>
-              <span v-else class="material-icons-round text-sm">save</span>
+              <RefreshCw v-if="loading" class="inline-block animate-spin shrink-0" :size="14" aria-hidden="true" />
+              <Save v-else class="inline-block shrink-0" :size="14" aria-hidden="true" />
               Сохранить цену
             </button>
           </div>

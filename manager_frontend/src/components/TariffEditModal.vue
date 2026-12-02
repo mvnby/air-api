@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { RefreshCw, Save, X } from 'lucide-vue-next';
 import BynSymbol from './money/BynSymbol.vue';
 import { computed, ref, watch } from 'vue';
 import { api } from '../api';
@@ -272,11 +273,12 @@ const submit = async () => {
               {{ tariff ? 'Редактировать тариф сметы' : 'Новый тариф сметы' }}
             </h3>
             <button
+              aria-label="Закрыть форму тарифа"
               @click="close"
               class="text-gray-400 hover:text-gray-600 dark:text-slate-400 dark:hover:text-white transition-colors"
               :disabled="loading"
             >
-              <span class="material-icons-round text-xl">close</span>
+              <X class="inline-block shrink-0" :size="20" aria-hidden="true" />
             </button>
           </div>
 
@@ -464,8 +466,8 @@ const submit = async () => {
               class="flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-brand-600 hover:bg-brand-500 active:bg-brand-700 transition-colors rounded-lg disabled:opacity-50 shadow-lg shadow-brand-900/30"
               :disabled="loading || !String(formData.short_name || '').trim()"
             >
-              <span v-if="loading" class="material-icons-round text-sm animate-spin">refresh</span>
-              <span v-else class="material-icons-round text-sm">save</span>
+              <RefreshCw v-if="loading" class="inline-block animate-spin shrink-0" :size="14" aria-hidden="true" />
+              <Save v-else class="inline-block shrink-0" :size="14" aria-hidden="true" />
               Сохранить
             </button>
           </div>

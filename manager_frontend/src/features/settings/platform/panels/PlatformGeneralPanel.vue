@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { CirclePlus, ExternalLink, GitFork, Plus, RefreshCw, Save, Trash2 } from 'lucide-vue-next';
 import AddressSuggestInput from '../../../../components/ui/AddressSuggestInput.vue';
 import { usePlatformSettingsContext } from '../platform-settings-context';
 const { activeSettingsTab, googleAuthStatus, googleAuthLoading, googleAuthBusy, loadGoogleAuthStatus, openGoogleAuth, showCreateForm, newKey, newValue, newDescription, creating, createSetting, loading, settings, companyRequisites, companyRequisitesSaving, saveCompanyRequisites, formatDate, savingKeys, DOCUMENT_ROLE_OPTIONS, ensureContractTemplateDraft, addContractTemplateRow, removeContractTemplateRow, saveContractTemplates, saveSetting } = usePlatformSettingsContext();
@@ -9,7 +10,7 @@ const { activeSettingsTab, googleAuthStatus, googleAuthLoading, googleAuthBusy, 
             <div class="flex items-start justify-between gap-4 flex-wrap">
                 <div>
                     <h3 class="text-base font-semibold text-gray-900 dark:text-slate-200 mb-1 flex items-center gap-2">
-                        <span class="material-icons-round text-brand-500 text-[20px]">account_tree</span>
+                        <GitFork class="inline-block text-brand-500 shrink-0" :size="20" aria-hidden="true" />
                         Google Integration
                     </h3>
                     <p class="text-xs text-gray-500 dark:text-slate-400">
@@ -21,7 +22,7 @@ const { activeSettingsTab, googleAuthStatus, googleAuthLoading, googleAuthBusy, 
                     class="flex items-center gap-2 bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-600 hover:bg-gray-50 dark:hover:bg-slate-700 active:bg-gray-100 dark:active:bg-slate-600 text-gray-700 dark:text-slate-300 font-medium py-2 px-3 rounded-lg shadow-sm transition-all text-xs"
                     :disabled="googleAuthLoading || googleAuthBusy"
                 >
-                    <span class="material-icons-round text-[16px]" :class="{ 'animate-spin': googleAuthLoading }">refresh</span>
+                    <RefreshCw class="inline-block shrink-0" :class="{ 'animate-spin': googleAuthLoading }" :size="16" aria-hidden="true" />
                     Проверить
                 </button>
             </div>
@@ -50,7 +51,7 @@ const { activeSettingsTab, googleAuthStatus, googleAuthLoading, googleAuthBusy, 
                     class="flex items-center justify-center gap-2 bg-brand-600 hover:bg-brand-500 active:bg-brand-700 text-white font-medium py-2 px-4 rounded-lg shadow-sm transition-all text-sm disabled:opacity-60"
                     :disabled="googleAuthBusy"
                 >
-                    <span class="material-icons-round text-[18px]">open_in_new</span>
+                    <ExternalLink class="inline-block shrink-0" :size="18" aria-hidden="true" />
                     Подключить Google
                 </button>
             </div>
@@ -59,7 +60,7 @@ const { activeSettingsTab, googleAuthStatus, googleAuthLoading, googleAuthBusy, 
 <Transition name="toast">
             <div v-if="activeSettingsTab === 'general' && showCreateForm" class="mb-6 bg-white dark:bg-[#1e293b] rounded-xl shadow-sm border-2 border-brand-500/50 p-6">
                 <h3 class="text-base font-semibold text-gray-900 dark:text-slate-200 mb-4 flex items-center gap-2">
-                    <span class="material-icons-round text-brand-500 text-[20px]">add_circle</span>
+                    <CirclePlus class="inline-block text-brand-500 shrink-0" :size="20" aria-hidden="true" />
                     Новый параметр
                 </h3>
                 <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -98,8 +99,8 @@ const { activeSettingsTab, googleAuthStatus, googleAuthLoading, googleAuthBusy, 
                                 class="flex items-center gap-1 px-4 py-2 text-sm font-medium text-white bg-brand-600 hover:bg-brand-500 active:bg-brand-700 transition-colors rounded-lg disabled:opacity-50 shadow-sm whitespace-nowrap"
                                 :disabled="creating || !newKey.trim() || !newValue.trim()"
                             >
-                                <span v-if="creating" class="material-icons-round text-sm animate-spin">refresh</span>
-                                <span v-else class="material-icons-round text-sm">save</span>
+                                <RefreshCw v-if="creating" class="inline-block animate-spin shrink-0" :size="14" aria-hidden="true" />
+                                <Save v-else class="inline-block shrink-0" :size="14" aria-hidden="true" />
                                 Создать
                             </button>
                         </div>
@@ -127,8 +128,8 @@ const { activeSettingsTab, googleAuthStatus, googleAuthLoading, googleAuthBusy, 
                         :disabled="companyRequisitesSaving"
                         @click="saveCompanyRequisites"
                     >
-                        <span v-if="companyRequisitesSaving" class="material-icons-round text-sm animate-spin">refresh</span>
-                        <span v-else class="material-icons-round text-sm">save</span>
+                        <RefreshCw v-if="companyRequisitesSaving" class="inline-block animate-spin shrink-0" :size="14" aria-hidden="true" />
+                        <Save v-else class="inline-block shrink-0" :size="14" aria-hidden="true" />
                         Сохранить реквизиты
                     </button>
                 </div>
@@ -196,7 +197,7 @@ const { activeSettingsTab, googleAuthStatus, googleAuthLoading, googleAuthBusy, 
                             class="flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-brand-700 bg-brand-50 hover:bg-brand-100 dark:bg-brand-500/10 dark:text-brand-300 dark:hover:bg-brand-500/20 rounded-lg"
                             @click="addContractTemplateRow(setting)"
                         >
-                            <span class="material-icons-round text-[16px]">add</span>
+                            <Plus class="inline-block shrink-0" :size="16" aria-hidden="true" />
                             Добавить шаблон
                         </button>
                     </div>
@@ -239,13 +240,14 @@ const { activeSettingsTab, googleAuthStatus, googleAuthLoading, googleAuthBusy, 
                                 <span>Открытый</span>
                             </label>
                             <button
+                                :aria-label="template.name ? `Убрать шаблон «${template.name}» из списка` : `Убрать шаблон ${index + 1} из списка`"
                                 type="button"
                                 class="flex h-10 w-10 items-center justify-center rounded-lg text-red-500 transition-colors hover:bg-red-500/10"
-                                title="Удалить шаблон"
+                                title="Убрать шаблон из списка"
                                 :disabled="savingKeys.has(setting.key)"
                                 @click="removeContractTemplateRow(setting, index)"
                             >
-                                <span class="material-icons-round text-[20px]">delete</span>
+                                <Trash2 class="inline-block shrink-0" :size="20" aria-hidden="true" />
                             </button>
                         </div>
                     </div>
@@ -281,8 +283,8 @@ const { activeSettingsTab, googleAuthStatus, googleAuthLoading, googleAuthBusy, 
                         class="w-full flex justify-center items-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-brand-600 hover:bg-brand-500 active:bg-brand-700 transition-colors rounded-lg disabled:opacity-50 shadow-sm"
                         :disabled="savingKeys.has(setting.key)"
                     >
-                        <span v-if="savingKeys.has(setting.key)" class="material-icons-round text-sm animate-spin">refresh</span>
-                        <span v-else class="material-icons-round text-sm">save</span>
+                        <RefreshCw v-if="savingKeys.has(setting.key)" class="inline-block animate-spin shrink-0" :size="14" aria-hidden="true" />
+                        <Save v-else class="inline-block shrink-0" :size="14" aria-hidden="true" />
                         Сохранить
                     </button>
                 </div>

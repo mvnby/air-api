@@ -1,4 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils';
+import { RefreshCw } from 'lucide-vue-next';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import CustomerSearchSelect from '../src/components/customers/CustomerSearchSelect.vue';
 
@@ -63,13 +64,15 @@ describe('CustomerSearchSelect', () => {
 
     await wrapper.get('[data-testid="customer-search"]').setValue('Анна');
     await vi.advanceTimersByTimeAsync(450);
-    expect(wrapper.text()).toContain('refresh');
+    expect(wrapper.attributes('aria-busy')).toBe('true');
+    expect(wrapper.findComponent(RefreshCw).exists()).toBe(true);
     await wrapper.get('[data-testid="customer-search"]').setValue('');
     await flushPromises();
     rejectSearch?.(new Error('offline'));
     await flushPromises();
 
-    expect(wrapper.text()).not.toContain('refresh');
+    expect(wrapper.attributes('aria-busy')).toBe('false');
+    expect(wrapper.findComponent(RefreshCw).exists()).toBe(false);
     expect(wrapper.find('[role="alert"]').exists()).toBe(false);
     wrapper.unmount();
   });

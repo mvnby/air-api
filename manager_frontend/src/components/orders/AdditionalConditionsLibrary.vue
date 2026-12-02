@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Check, ChevronDown, ChevronUp } from 'lucide-vue-next';
 import { computed, ref, watch } from 'vue';
 
 type ConditionMode = 'contract' | 'invoice';
@@ -282,9 +283,7 @@ watch(() => props.defaultMode, (mode) => {
               {{ selectedCountForGroup(group) }}
             </span>
           </span>
-          <span class="material-icons-round text-[18px] text-slate-500 md:hidden">
-            {{ isGroupExpanded(group.id) ? 'expand_less' : 'expand_more' }}
-          </span>
+          <component :is="isGroupExpanded(group.id) ? ChevronUp : ChevronDown" class="inline-block text-slate-500 md:hidden shrink-0" :size="18" aria-hidden="true" />
         </button>
         <div
           class="gap-2 md:grid md:grid-cols-2"
@@ -305,7 +304,7 @@ watch(() => props.defaultMode, (mode) => {
                 class="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[12px]"
                 :class="isSelected(preset) ? 'border-brand-500 bg-brand-500 text-white' : 'border-slate-300 bg-white dark:border-slate-600 dark:bg-slate-900'"
               >
-                <span v-if="isSelected(preset)" class="material-icons-round text-[12px]">check</span>
+                <Check v-if="isSelected(preset)" class="inline-block shrink-0" :size="12" aria-hidden="true" />
               </span>
               <span class="min-w-0">
                 <span class="block text-sm font-semibold leading-snug">{{ preset.title }}</span>

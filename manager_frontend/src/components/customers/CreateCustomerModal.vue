@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { RefreshCw, UserPlus, X } from 'lucide-vue-next';
 import { computed, ref, watch } from 'vue';
 import type { ManagerCatalogCustomerItemResponse } from '../../client';
 import { api } from '../../api';
@@ -162,8 +163,8 @@ watch(
               <h2 class="text-lg font-bold text-white">Новый клиент</h2>
               <p class="mt-0.5 text-xs text-slate-400">Для начала достаточно названия или ФИО</p>
             </div>
-            <button type="button" class="text-slate-400 transition-colors hover:text-white" :disabled="saving" @click="handleClose">
-              <span class="material-icons-round text-xl">close</span>
+            <button aria-label="Закрыть форму нового клиента" type="button" class="text-slate-400 transition-colors hover:text-white" :disabled="saving" @click="handleClose">
+              <X class="inline-block shrink-0" :size="20" aria-hidden="true" />
             </button>
           </header>
 
@@ -212,7 +213,7 @@ watch(
               <div class="relative">
                 <label class="mb-2 block text-sm font-medium text-slate-300">УНП <span class="font-normal text-slate-500">— подставим реквизиты автоматически</span></label>
                 <input v-model="form.inn" type="text" inputmode="numeric" maxlength="30" :disabled="saving" :class="inputClass('inn')" placeholder="123456789" @blur="handleInnBlur" />
-                <span v-if="isEgrLoading" class="material-icons-round absolute bottom-3 right-3 animate-spin text-sm text-brand-400">refresh</span>
+                <RefreshCw v-if="isEgrLoading" class="inline-block absolute bottom-3 right-3 animate-spin text-brand-400 shrink-0" :size="14" aria-hidden="true" />
                 <span v-if="serverErrors.inn" class="mt-1 block text-xs text-red-300">{{ serverErrors.inn }}</span>
                 <span v-else-if="egrError" class="mt-1 block text-xs text-amber-300">{{ egrError }}</span>
               </div>
@@ -253,7 +254,7 @@ watch(
               @click="handleCreate"
             >
               <span v-if="saving" class="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />
-              <span v-else class="material-icons-round text-base">person_add</span>
+              <UserPlus v-else class="inline-block shrink-0" :size="16" aria-hidden="true" />
               {{ saving ? 'Создаём…' : 'Создать и открыть карточку' }}
             </button>
           </footer>

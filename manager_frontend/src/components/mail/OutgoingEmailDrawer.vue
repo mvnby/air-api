@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { AlertTriangle, CheckCircle2, Clock3, Copy, RefreshCw, XCircle } from 'lucide-vue-next';
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, Clock3, Copy, RefreshCw, X, XCircle } from 'lucide-vue-next';
 import { ManagerMailService } from '../../client';
 import type { OutgoingEmailDetailResponse, OutgoingEmailResponse } from '../../client';
 import { getApiErrorMessage } from '../../utils/api-errors';
@@ -152,8 +152,8 @@ watch(
             <h2 class="mt-1 truncate text-xl font-bold">{{ email?.subject || 'Письмо' }}</h2>
             <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">ID #{{ emailId || email?.id }}</p>
           </div>
-          <button type="button" class="rounded-xl p-2 text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800" @click="close">
-            <span class="material-icons-round text-[22px]">close</span>
+          <button aria-label="Закрыть просмотр письма" type="button" class="rounded-xl p-2 text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800" @click="close">
+            <X class="inline-block shrink-0" :size="22" aria-hidden="true" />
           </button>
         </header>
 
@@ -216,7 +216,7 @@ watch(
             <section class="rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
               <button type="button" class="flex w-full items-center justify-between px-4 py-3 text-left font-semibold" @click="showBody = !showBody">
                 <span>Текст письма</span>
-                <span class="material-icons-round text-[20px]">{{ showBody ? 'expand_less' : 'expand_more' }}</span>
+                <component :is="showBody ? ChevronUp : ChevronDown" class="inline-block shrink-0" :size="20" aria-hidden="true" />
               </button>
               <pre v-if="showBody" class="max-h-72 overflow-auto border-t border-slate-100 whitespace-pre-wrap break-words px-4 py-3 text-sm leading-6 text-slate-700 dark:border-slate-800 dark:text-slate-200">{{ email.body_text || 'Текстовая версия не сохранена' }}</pre>
             </section>
@@ -224,7 +224,7 @@ watch(
             <section v-if="email.body_html" class="rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
               <button type="button" class="flex w-full items-center justify-between px-4 py-3 text-left font-semibold" @click="showHtml = !showHtml">
                 <span>HTML-версия</span>
-                <span class="material-icons-round text-[20px]">{{ showHtml ? 'expand_less' : 'expand_more' }}</span>
+                <component :is="showHtml ? ChevronUp : ChevronDown" class="inline-block shrink-0" :size="20" aria-hidden="true" />
               </button>
               <div v-if="showHtml" class="border-t border-slate-100 p-3 dark:border-slate-800">
                 <pre class="max-h-72 overflow-auto whitespace-pre-wrap break-words text-sm">{{ email.body_html }}</pre>
@@ -250,7 +250,7 @@ watch(
             <section class="rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
               <button type="button" class="flex w-full items-center justify-between px-4 py-3 text-left font-semibold" @click="showAttempts = !showAttempts">
                 <span>Попытки отправки</span>
-                <span class="material-icons-round text-[20px]">{{ showAttempts ? 'expand_less' : 'expand_more' }}</span>
+                <component :is="showAttempts ? ChevronUp : ChevronDown" class="inline-block shrink-0" :size="20" aria-hidden="true" />
               </button>
               <div v-if="showAttempts" class="space-y-2 border-t border-slate-100 p-4 dark:border-slate-800">
                 <div v-for="attempt in attempts" :key="attempt.id" class="rounded-xl border border-slate-200 p-3 text-sm dark:border-slate-800">

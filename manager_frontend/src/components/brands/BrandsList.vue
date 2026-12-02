@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { GripVertical, Pencil, Trash2 } from 'lucide-vue-next';
 import { useCatalogAccess } from "../../composables/useCatalogAccess";
 const { canDeleteCatalog } = useCatalogAccess();
 import type { ManagerBrand, ManagerBrandSeries } from "../../api";
@@ -148,9 +149,8 @@ const forwardSeriesDragOver = (event: DragEvent, series: ManagerBrandSeries) =>
                   title="Перетащите бренд выше или ниже"
                   @click.stop
                 >
-                  <span class="material-icons-round text-[20px]"
-                    >drag_indicator</span
-                  >
+                  <GripVertical class="inline-block shrink-0"
+                     :size="20" aria-hidden="true" />
                 </button>
               </td>
               <td class="py-2 pr-3">
@@ -202,9 +202,8 @@ const forwardSeriesDragOver = (event: DragEvent, series: ManagerBrandSeries) =>
                     aria-label="Изменить бренд"
                     @click.stop="emit('edit', brand)"
                   >
-                    <span class="material-icons-round text-[18px]"
-                      >edit</span
-                    ></button
+                    <Pencil class="inline-block shrink-0"
+                       :size="18" aria-hidden="true" /></button
                   ><button
                     type="button"
                     class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-red-200 text-red-500 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-red-900/50 dark:text-red-300 dark:hover:bg-red-950/30"
@@ -217,7 +216,7 @@ const forwardSeriesDragOver = (event: DragEvent, series: ManagerBrandSeries) =>
                     aria-label="Удалить бренд"
                     v-if="canDeleteCatalog" @click.stop="emit('delete', brand)"
                   >
-                    <span class="material-icons-round text-[18px]">delete</span>
+                    <Trash2 class="inline-block shrink-0" :size="18" aria-hidden="true" />
                   </button>
                 </div>
               </td>

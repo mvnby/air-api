@@ -46,8 +46,8 @@ async function fixture(width = 1440, height = 900) {
   page.on('request', request => { if(request.resourceType()==='script') scripts.push(request.url()); });
   await context.route('**/*', async route => {
     const url = new URL(route.request().url());
-    if (url.hostname === 'fonts.googleapis.com') return iconFont ? route.fulfill({contentType:'text/css',body:"@font-face{font-family:'Material Icons Round';font-style:normal;font-weight:400;src:url('https://fonts.gstatic.com/kitlane-fixture-icons.woff2') format('woff2')}.material-icons-round{font-family:'Material Icons Round';font-weight:normal;font-style:normal;font-size:24px;line-height:1;letter-spacing:normal;text-transform:none;display:inline-block;white-space:nowrap;word-wrap:normal;direction:ltr;-webkit-font-feature-settings:'liga';-webkit-font-smoothing:antialiased}"}) : route.continue();
-    if (url.hostname === 'fonts.gstatic.com') return iconFont ? route.fulfill({contentType:'font/woff2',body:iconFont}) : route.continue();
+    if (iconFont && url.href === 'https://fonts.googleapis.com/icon?family=Material+Icons+Round') return route.fulfill({contentType:'text/css',body:"@font-face{font-family:'Material Icons Round';font-style:normal;font-weight:400;src:url('https://fonts.gstatic.com/kitlane-fixture-icons.woff2') format('woff2')}.material-icons-round{font-family:'Material Icons Round';font-weight:normal;font-style:normal;font-size:24px;line-height:1;letter-spacing:normal;text-transform:none;display:inline-block;white-space:nowrap;word-wrap:normal;direction:ltr;-webkit-font-feature-settings:'liga';-webkit-font-smoothing:antialiased}"});
+    if (iconFont && url.href === 'https://fonts.gstatic.com/kitlane-fixture-icons.woff2') return route.fulfill({contentType:'font/woff2',body:iconFont});
     if (url.origin !== base) return route.abort();
     if (failWorkChunk && /OrderWorkWorkspace-[^/]+\.js$/.test(url.pathname)) { failWorkChunk=false;return route.abort('failed'); }
     if (!url.pathname.startsWith('/api') && !url.pathname.startsWith('/login')) return route.continue();

@@ -7,8 +7,8 @@ KITLANE_PLAYWRIGHT_MODULE=/path/to/existing/playwright node manager_frontend/tes
 ```
 
 Playwright comes from the verification environment, not Manager dependencies.
-Only a localhost server is allowed; API responses are synthetic. External
-requests are blocked except the existing Google Fonts icon stylesheet/font. `KITLANE_PREVIEW_URL` selects the server (default
+The fixture serves synthetic API responses and blocks requests outside the local
+preview origin, including font stylesheets and font files. `KITLANE_PREVIEW_URL` selects the server (default
 `http://127.0.0.1:5184`); `KITLANE_SCREENSHOTS` selects the output folder
 (default `.codex-tmp/order-page`).
 

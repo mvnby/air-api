@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Bot, Gauge, RefreshCw, RotateCcw, Save, SlidersHorizontal } from 'lucide-vue-next';
 import { usePlatformSettingsContext } from '../platform-settings-context';
 const { activeSettingsTab, botSelectionRulesSaving, resetBotSelectionRulesDraft, botSelectionRulesError, saveBotSelectionRules, botSelectionRulesText, botSelectionRulesUpdatedAt, formatDate, botSelectionPowerPreview, botSelectionTierPreview } = usePlatformSettingsContext();
 </script>
@@ -8,7 +9,7 @@ const { activeSettingsTab, botSelectionRulesSaving, resetBotSelectionRulesDraft,
             <div class="flex flex-wrap items-start justify-between gap-4">
                 <div>
                     <h3 class="text-base font-semibold text-gray-900 dark:text-slate-200 mb-1 flex items-center gap-2">
-                        <span class="material-icons-round text-brand-500 text-[20px]">smart_toy</span>
+                        <Bot class="inline-block text-brand-500 shrink-0" :size="20" aria-hidden="true" />
                         Подбор в Telegram-боте
                     </h3>
                     <p class="text-xs text-gray-500 dark:text-slate-400">
@@ -22,7 +23,7 @@ const { activeSettingsTab, botSelectionRulesSaving, resetBotSelectionRulesDraft,
                         :disabled="botSelectionRulesSaving"
                         @click="resetBotSelectionRulesDraft"
                     >
-                        <span class="material-icons-round text-[18px]">restart_alt</span>
+                        <RotateCcw class="inline-block shrink-0" :size="18" aria-hidden="true" />
                         Сбросить
                     </button>
                     <button
@@ -31,8 +32,8 @@ const { activeSettingsTab, botSelectionRulesSaving, resetBotSelectionRulesDraft,
                         :disabled="botSelectionRulesSaving || !!botSelectionRulesError"
                         @click="saveBotSelectionRules"
                     >
-                        <span v-if="botSelectionRulesSaving" class="material-icons-round text-[18px] animate-spin">refresh</span>
-                        <span v-else class="material-icons-round text-[18px]">save</span>
+                        <RefreshCw v-if="botSelectionRulesSaving" class="inline-block animate-spin shrink-0" :size="18" aria-hidden="true" />
+                        <Save v-else class="inline-block shrink-0" :size="18" aria-hidden="true" />
                         Сохранить
                     </button>
                 </div>
@@ -63,7 +64,7 @@ const { activeSettingsTab, botSelectionRulesSaving, resetBotSelectionRulesDraft,
                 <div class="space-y-4">
                     <div class="rounded-xl border border-gray-200 bg-gray-50 p-4 dark:border-slate-700 dark:bg-slate-900">
                         <div class="mb-3 flex items-center gap-2 text-sm font-semibold text-gray-900 dark:text-slate-100">
-                            <span class="material-icons-round text-[18px] text-brand-500">speed</span>
+                            <Gauge class="inline-block text-brand-500 shrink-0" :size="18" aria-hidden="true" />
                             Мощности
                         </div>
                         <div class="space-y-2">
@@ -81,7 +82,7 @@ const { activeSettingsTab, botSelectionRulesSaving, resetBotSelectionRulesDraft,
 
                     <div class="rounded-xl border border-gray-200 bg-gray-50 p-4 dark:border-slate-700 dark:bg-slate-900">
                         <div class="mb-3 flex items-center gap-2 text-sm font-semibold text-gray-900 dark:text-slate-100">
-                            <span class="material-icons-round text-[18px] text-brand-500">tune</span>
+                            <SlidersHorizontal class="inline-block text-brand-500 shrink-0" :size="18" aria-hidden="true" />
                             Режимы
                         </div>
                         <div class="space-y-2">

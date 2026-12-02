@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Plus, RefreshCw, Wrench } from 'lucide-vue-next';
 import { REPAIR_COMPLAINT_GROUP_OPTIONS } from '../platform-settings-types';
 import { usePlatformSettingsContext } from '../platform-settings-context';
 const { activeSettingsTab, repairComplaintSearch, repairComplaintGroupFilter, loadRepairComplaintPresets, loadingRepairComplaints, addRepairComplaintPreset, repairComplaintPresets, savingRepairComplaintKeys, deletingRepairComplaintId, saveRepairComplaintPreset, deleteRepairComplaintPreset } = usePlatformSettingsContext();
@@ -9,7 +10,7 @@ const { activeSettingsTab, repairComplaintSearch, repairComplaintGroupFilter, lo
             <div class="flex flex-wrap items-start justify-between gap-4">
                 <div>
                     <h3 class="text-base font-semibold text-gray-900 dark:text-slate-200 mb-1 flex items-center gap-2">
-                        <span class="material-icons-round text-brand-500 text-[20px]">build_circle</span>
+                        <Wrench class="inline-block text-brand-500 shrink-0" :size="20" aria-hidden="true" />
                         Жалобы и диагнозы для ремонта
                     </h3>
                     <p class="text-xs text-gray-500 dark:text-slate-400">
@@ -21,7 +22,7 @@ const { activeSettingsTab, repairComplaintSearch, repairComplaintGroupFilter, lo
                     class="flex items-center gap-1 rounded-lg bg-brand-600 px-3 py-2 text-xs font-medium text-white shadow-sm hover:bg-brand-500"
                     @click="addRepairComplaintPreset"
                 >
-                    <span class="material-icons-round text-[16px]">add</span>
+                    <Plus class="inline-block shrink-0" :size="16" aria-hidden="true" />
                     Добавить жалобу
                 </button>
             </div>
@@ -50,7 +51,7 @@ const { activeSettingsTab, repairComplaintSearch, repairComplaintGroupFilter, lo
                     :disabled="loadingRepairComplaints"
                     @click="loadRepairComplaintPresets"
                 >
-                    <span class="material-icons-round text-[18px]" :class="{ 'animate-spin': loadingRepairComplaints }">refresh</span>
+                    <RefreshCw class="inline-block shrink-0" :class="{ 'animate-spin': loadingRepairComplaints }" :size="18" aria-hidden="true" />
                     Обновить
                 </button>
             </div>

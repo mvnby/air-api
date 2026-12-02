@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { X } from 'lucide-vue-next';
 import { computed, onMounted, ref } from 'vue';
 import { api } from '../api';
 import type { ManagerCustomerBranchItemResponse } from '../client';
@@ -85,7 +86,7 @@ const handleClose = () => { if (!loading.value) emit('close'); };
               </p>
             </div>
             <button type="button" :disabled="loading" class="text-slate-400 hover:text-white" aria-label="Закрыть" @click="handleClose">
-              <span class="material-icons-round">close</span>
+              <X class="inline-block shrink-0" :size="24" aria-hidden="true" />
             </button>
           </div>
           <div class="space-y-5 overflow-y-auto px-6 py-5">

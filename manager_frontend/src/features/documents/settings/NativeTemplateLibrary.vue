@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Braces, ChevronDown, ChevronUp, Plus } from 'lucide-vue-next';
 import { computed, ref, watch } from 'vue';
 import {
   ManagerDocumentSystemService,
@@ -14,6 +15,7 @@ import {
   BUSINESS_NATIVE_DOCUMENT_TYPES,
   CONSUMER_NATIVE_DOCUMENT_TYPES,
   ORDER_TECHNICAL_DOCUMENT_TYPES,
+  documentTypeIcon,
   documentTypeName,
 } from '../model/native-document-options';
 import { REPAIR_DEFECT_DOCUMENT } from '../model/repair-defect';
@@ -63,18 +65,6 @@ const documentTypeGroups = [
   { label: 'Для частных клиентов', items: CONSUMER_NATIVE_DOCUMENT_TYPES },
   { label: 'Диагностика и ремонт', items: [...ORDER_TECHNICAL_DOCUMENT_TYPES, REPAIR_DEFECT_DOCUMENT] },
 ];
-const documentTypeIcon = (type: string) => ({
-  offer: 'description',
-  invoice: 'receipt_long',
-  contract: 'handshake',
-  act: 'fact_check',
-  tn2: 'inventory_2',
-  ttn1: 'local_shipping',
-  b2c_supply_installation_act: 'construction',
-  b2c_customer_equipment_installation_act: 'build',
-  b2c_maintenance_repair_act: 'handyman',
-  b2c_route_laying_act: 'route',
-}[type] || 'description');
 const groupedFields = computed(() => {
   const groups = new Map<string, NativePlaceholderDescriptorItem[]>();
   for (const item of catalog.value?.fields || []) {
@@ -347,7 +337,7 @@ const googleBusy = (version: NativeTemplateVersionItem) => {
         </p>
       </div>
       <button class="settings-button-primary shrink-0" type="button" :aria-expanded="showCreateTemplate" aria-controls="native-template-create" @click="showCreateTemplate = !showCreateTemplate">
-        <span class="material-icons-round text-[18px]" aria-hidden="true">add</span>
+        <Plus class="inline-block shrink-0" aria-hidden="true" :size="18" />
         Новый шаблон
       </button>
     </header>
@@ -366,7 +356,7 @@ const googleBusy = (version: NativeTemplateVersionItem) => {
               :aria-pressed="documentType === type.value"
               @click="documentType = type.value"
             >
-              <span class="material-icons-round text-[20px]" aria-hidden="true">{{ documentTypeIcon(type.value) }}</span>
+              <component :is="documentTypeIcon(type.value)" class="inline-block shrink-0" aria-hidden="true" :size="20" />
               <span>{{ type.label }}</span>
             </button>
           </div>
@@ -402,7 +392,7 @@ const googleBusy = (version: NativeTemplateVersionItem) => {
               :aria-pressed="template.id === selectedTemplateId"
               @click="selectedTemplateId = template.id"
             >
-              <span class="material-icons-round shrink-0 text-[20px]" aria-hidden="true">{{ documentTypeIcon(documentType) }}</span>
+              <component :is="documentTypeIcon(documentType)" class="inline-block shrink-0" aria-hidden="true" :size="20" />
               <span class="min-w-0 text-left">
                 <span class="block truncate font-semibold">{{ template.name }}</span>
                 <span v-if="template.contract_scenario || template.business_role || template.description" class="mt-0.5 block truncate text-xs font-normal opacity-75">
@@ -418,16 +408,16 @@ const googleBusy = (version: NativeTemplateVersionItem) => {
         <section v-if="selectedTemplate" class="min-w-0 border-t border-slate-200 pt-5 dark:border-slate-700 lg:border-l lg:border-t-0 lg:pl-5 lg:pt-0" aria-labelledby="selected-template-title">
           <div class="flex flex-wrap items-start justify-between gap-3">
             <div class="flex min-w-0 items-center gap-3">
-              <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-700 dark:bg-brand-950/40 dark:text-brand-300"><span class="material-icons-round text-[23px]" aria-hidden="true">{{ documentTypeIcon(documentType) }}</span></span>
+              <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-700 dark:bg-brand-950/40 dark:text-brand-300"><component :is="documentTypeIcon(documentType)" class="inline-block shrink-0" aria-hidden="true" :size="23" /></span>
               <div class="min-w-0">
                 <h3 id="selected-template-title" class="truncate font-semibold text-slate-900 dark:text-white">{{ selectedTemplate.name }}</h3>
                 <p class="mt-0.5 text-xs text-slate-500">{{ activeVersion ? `Активна версия ${activeVersion.version}` : 'DOCX ещё не загружен' }}</p>
               </div>
             </div>
             <button class="settings-button-secondary" type="button" :aria-expanded="showPlaceholderCatalog" aria-controls="native-placeholder-catalog" @click="showPlaceholderCatalog = !showPlaceholderCatalog">
-              <span class="material-icons-round text-[17px]" aria-hidden="true">data_object</span>
+              <Braces class="inline-block shrink-0" aria-hidden="true" :size="17" />
               Поля шаблона
-              <span class="material-icons-round text-[17px]" aria-hidden="true">{{ showPlaceholderCatalog ? 'expand_less' : 'expand_more' }}</span>
+              <component :is="showPlaceholderCatalog ? ChevronUp : ChevronDown" class="inline-block shrink-0" aria-hidden="true" :size="17" />
             </button>
           </div>
 
@@ -452,7 +442,7 @@ const googleBusy = (version: NativeTemplateVersionItem) => {
           <div class="mt-5 border-t border-slate-200 pt-5 dark:border-slate-700">
             <button class="flex w-full items-center justify-between gap-3 text-left font-semibold text-slate-900 dark:text-white" type="button" :aria-expanded="showVersionHistory" aria-controls="native-template-version-history" @click="showVersionHistory = !showVersionHistory">
               <span>История версий <span class="ml-1 text-sm font-normal text-slate-500">{{ versions.length }}</span></span>
-              <span class="material-icons-round text-[20px]" aria-hidden="true">{{ showVersionHistory ? 'expand_less' : 'expand_more' }}</span>
+              <component :is="showVersionHistory ? ChevronUp : ChevronDown" class="inline-block shrink-0" aria-hidden="true" :size="20" />
             </button>
             <p v-if="!showVersionHistory" class="mt-1 text-xs text-slate-500">Показывается по запросу, чтобы не перегружать библиотеку.</p>
             <div v-if="showVersionHistory" id="native-template-version-history" class="mt-4 space-y-3">

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { Check, ChevronDown } from 'lucide-vue-next';
+import { Check, ChevronDown, ListFilter, type LucideIcon } from 'lucide-vue-next';
 import type { Segment } from '../../api';
 import type { ManagerOrderListItemResponse } from '../../client';
 import type { OrderRenderItem } from './order-utils';
@@ -12,9 +12,9 @@ import { BOARD_COLUMN_TONE_CLASSES, createCustomerOrderGroup, getOrderExecutionS
 const props = defineProps<{
   status: string;
   label: string;
-  icon?: string;
+  icon?: LucideIcon;
   filterKind?: 'negotiation' | 'execution';
-  filterOptions?: ReadonlyArray<{ value: string; label: string; icon?: string }>;
+  filterOptions?: ReadonlyArray<{ value: string; label: string; icon?: LucideIcon }>;
   items: OrderRenderItem[];
   segment: Segment;
   movingOrderIds: number[];
@@ -132,7 +132,7 @@ const cardComponentForOrder = (order: ManagerOrderListItemResponse) => (
         :title="`Фильтр: ${activeFilterLabel}`"
         @click="filterOpen = !filterOpen"
       >
-        <span v-if="icon" class="material-icons-round text-[17px]">{{ icon }}</span>
+        <component :is="icon" v-if="icon" class="inline-block shrink-0" :size="17" aria-hidden="true" />
         <span class="truncate">{{ label }}</span>
         <span v-if="activeFilter" class="hidden rounded-full bg-white/70 px-1.5 py-0.5 text-[10px] normal-case tracking-normal text-current shadow-sm sm:inline">
           {{ activeFilterLabel }}
@@ -140,7 +140,7 @@ const cardComponentForOrder = (order: ManagerOrderListItemResponse) => (
         <ChevronDown class="h-3.5 w-3.5 shrink-0 transition" :class="filterOpen ? 'rotate-180' : ''" />
       </button>
       <h3 v-else class="inline-flex min-w-0 items-center gap-1.5 text-sm font-semibold uppercase tracking-wide" :class="BOARD_COLUMN_TONE_CLASSES[status]?.text || 'text-gray-600 dark:text-slate-400'">
-        <span v-if="icon" class="material-icons-round text-[17px]">{{ icon }}</span>
+        <component :is="icon" v-if="icon" class="inline-block shrink-0" :size="17" aria-hidden="true" />
         <span class="truncate">{{ label }}</span>
       </h3>
       <span class="rounded-full bg-gray-100 dark:bg-slate-700 px-2 py-0.5 text-xs text-gray-700 dark:text-slate-300">
@@ -156,7 +156,7 @@ const cardComponentForOrder = (order: ManagerOrderListItemResponse) => (
           @click="setFilter('')"
         >
           <span class="inline-flex items-center gap-2">
-            <span class="material-icons-round text-[16px]">{{ icon || 'filter_list' }}</span>
+            <component :is="icon || ListFilter" class="inline-block shrink-0" :size="16" aria-hidden="true" />
             Все
           </span>
           <span class="inline-flex items-center gap-2 text-xs text-slate-500">
@@ -172,7 +172,7 @@ const cardComponentForOrder = (order: ManagerOrderListItemResponse) => (
           @click="setFilter(option.value)"
         >
           <span class="inline-flex min-w-0 items-center gap-2">
-            <span v-if="option.icon" class="material-icons-round text-[16px]">{{ option.icon }}</span>
+            <component :is="option.icon" v-if="option.icon" class="inline-block shrink-0" :size="16" aria-hidden="true" />
             <span class="truncate">{{ option.label }}</span>
           </span>
           <span class="inline-flex items-center gap-2 text-xs text-slate-500">

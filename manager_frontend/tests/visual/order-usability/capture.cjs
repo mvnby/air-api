@@ -36,7 +36,7 @@ async function run(viewport, name, scenario) {
   await context.route('**/*', route => {
     const url = new URL(route.request().url());
     if (url.origin === base && url.pathname === '/api/manager/tariffs/quick-add') return route.fulfill({ json: { items: tariffs } });
-    if (url.origin === base || ['fonts.googleapis.com', 'fonts.gstatic.com'].includes(url.hostname)) return route.continue();
+    if (url.origin === base) return route.continue();
     return route.abort();
   });
   const page = await context.newPage();

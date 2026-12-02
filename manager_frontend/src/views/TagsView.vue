@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { PanelLeft, Pencil, Plus, RefreshCw, Tag, Trash2 } from 'lucide-vue-next';
 import { useCatalogAccess } from "../composables/useCatalogAccess";
 const { canDeleteCatalog } = useCatalogAccess();
 import { ref, computed, onMounted } from 'vue';
@@ -98,14 +99,14 @@ const deleteTag = async (tag: ManagerTagOptionResponse) => {
     <!-- Header -->
     <div class="flex items-center justify-between">
       <h1 class="text-2xl font-bold flex items-center gap-3 text-gray-900 dark:text-white tracking-tight">
-        <span class="material-icons-round text-brand-600 dark:text-brand-400">label</span>
+        <Tag class="inline-block text-brand-600 dark:text-brand-400 shrink-0" :size="24" aria-hidden="true" />
         Управление тегами
       </h1>
       <button 
         @click="openCreateGroup"
         class="inline-flex items-center justify-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/50 transition-all shadow-sm shadow-brand-600/20"
       >
-        <span class="material-icons-round text-[18px]">add</span>
+        <Plus class="inline-block shrink-0" :size="18" aria-hidden="true" />
         Новая группа
       </button>
     </div>
@@ -147,15 +148,15 @@ const deleteTag = async (tag: ManagerTagOptionResponse) => {
               </div>
             </div>
             
-            <div class="flex items-center opacity-0 group-hover:opacity-100 transition-opacity gap-1">
-              <button @click.stop="openEditGroup(group)" class="p-1.5 text-gray-400 hover:text-brand-600 dark:hover:text-brand-400 rounded-md hover:bg-gray-100 dark:hover:bg-slate-700 transition-colors" title="Редактировать">
-                <span class="material-icons-round text-[16px]">edit</span>
+            <div class="tag-row-actions flex shrink-0 items-center gap-1">
+              <button :aria-label="`Редактировать группу тегов «${group.title}»`" @click.stop="openEditGroup(group)" class="p-1.5 text-slate-500 dark:text-slate-400 hover:text-brand-600 dark:hover:text-brand-400 rounded-md hover:bg-gray-100 dark:hover:bg-slate-700 transition-colors" title="Редактировать группу тегов">
+                <Pencil class="inline-block shrink-0" :size="16" aria-hidden="true" />
               </button>
             </div>
           </div>
         </div>
         <div class="flex-1 flex items-center justify-center" v-else>
-          <span class="material-icons-round animate-spin text-brand-600">refresh</span>
+          <RefreshCw class="inline-block animate-spin text-brand-600 shrink-0" :size="24" aria-hidden="true" />
         </div>
       </div>
 
@@ -182,7 +183,7 @@ const deleteTag = async (tag: ManagerTagOptionResponse) => {
                 v-if="canDeleteCatalog" @click="deleteGroup(selectedGroup)"
                 class="inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-red-600 hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors"
               >
-                <span class="material-icons-round text-[18px]">delete</span>
+                <Trash2 class="inline-block shrink-0" :size="18" aria-hidden="true" />
                 Удалить группу
               </button>
 
@@ -190,7 +191,7 @@ const deleteTag = async (tag: ManagerTagOptionResponse) => {
                 @click="openCreateTag"
                 class="inline-flex items-center justify-center gap-1.5 rounded-lg bg-brand-50 dark:bg-brand-500/10 border border-brand-200 dark:border-brand-500/20 px-3 py-1.5 text-sm font-medium text-brand-700 dark:text-brand-400 hover:bg-brand-100 dark:hover:bg-brand-500/20 transition-colors"
               >
-                <span class="material-icons-round text-[18px]">add</span>
+                <Plus class="inline-block shrink-0" :size="18" aria-hidden="true" />
                 Добавить тег
               </button>
             </div>
@@ -199,7 +200,7 @@ const deleteTag = async (tag: ManagerTagOptionResponse) => {
           <!-- Tags Table/List -->
           <div class="flex-1 overflow-y-auto p-5">
             <div v-if="!selectedGroup.tags || selectedGroup.tags.length === 0" class="h-full flex flex-col items-center justify-center text-gray-400 dark:text-slate-500">
-              <span class="material-icons-round text-4xl mb-2 opacity-50">sell</span>
+              <Tag class="inline-block mb-2 opacity-50 shrink-0" :size="36" aria-hidden="true" />
               <p>В этой группе пока нет тегов</p>
               <button @click="openCreateTag" class="mt-4 text-brand-600 hover:text-brand-700 font-medium text-sm">Создать первый тег</button>
             </div>
@@ -213,9 +214,9 @@ const deleteTag = async (tag: ManagerTagOptionResponse) => {
                >
                  <div class="flex justify-between items-start mb-2">
                    <h4 class="font-medium text-gray-800 dark:text-gray-200 truncate pr-2" :title="tag.title">{{ tag.title }}</h4>
-                   <div class="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                     <button @click="openEditTag(tag)" class="text-gray-400 hover:text-brand-600 dark:hover:text-brand-400"><span class="material-icons-round text-[16px]">edit</span></button>
-                     <button v-if="canDeleteCatalog" @click="deleteTag(tag)" class="text-gray-400 hover:text-red-500"><span class="material-icons-round text-[16px]">close</span></button>
+                   <div class="tag-row-actions flex shrink-0 items-center gap-1">
+                     <button :aria-label="`Редактировать тег «${tag.title}»`" title="Редактировать тег" @click="openEditTag(tag)" class="text-slate-500 dark:text-slate-400 hover:text-brand-600 dark:hover:text-brand-400"><Pencil class="inline-block shrink-0" :size="16" aria-hidden="true" /></button>
+                     <button :aria-label="`Удалить тег «${tag.title}»`" title="Удалить тег" v-if="canDeleteCatalog" @click="deleteTag(tag)" class="text-slate-500 dark:text-slate-400 hover:text-red-500"><Trash2 class="inline-block shrink-0" :size="16" aria-hidden="true" /></button>
                    </div>
                  </div>
                  <div class="text-xs text-gray-500 dark:text-slate-400 font-mono mb-3 truncate">
@@ -236,7 +237,7 @@ const deleteTag = async (tag: ManagerTagOptionResponse) => {
         </div>
 
         <div v-else class="flex-1 flex flex-col items-center justify-center text-gray-400 dark:text-slate-500 p-8 text-center">
-            <span class="material-icons-round text-5xl mb-4 opacity-30">view_sidebar</span>
+            <PanelLeft class="inline-block mb-4 opacity-30 shrink-0" :size="48" aria-hidden="true" />
             <p class="text-lg font-medium text-gray-500 dark:text-slate-400">Выберите группу слева</p>
             <p class="text-sm mt-1 max-w-sm">Или создайте новую группу тегов для классификации товаров</p>
         </div>
@@ -259,3 +260,15 @@ const deleteTag = async (tag: ManagerTagOptionResponse) => {
 
   </div>
 </template>
+
+<style scoped>
+.tag-row-actions > button {
+  @apply inline-flex min-h-7 min-w-7 items-center justify-center rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 dark:focus-visible:outline-brand-300;
+}
+
+@media (any-pointer: coarse) {
+  .tag-row-actions > button {
+    @apply min-h-11 min-w-11;
+  }
+}
+</style>

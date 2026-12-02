@@ -401,8 +401,8 @@ onMounted(async () => {
         @select-all="selectAllVisible" @clear-selection="clearSelection"
       >
         <template #queues>
-          <nav class="grid grid-cols-3 gap-1 sm:flex sm:gap-2" aria-label="Очереди заказов">
-            <button v-for="(label, key) in queueLabels" :key="key" type="button" class="whitespace-nowrap rounded-lg border px-1 py-2 text-xs sm:px-3 sm:text-sm" :class="queue === key ? 'bg-brand-600 text-white' : 'bg-white dark:bg-slate-800'" :aria-pressed="queue === key" @click="queue = key; workFilter = 'all'">
+          <nav class="order-queues grid grid-cols-3 gap-1 sm:flex sm:flex-wrap" aria-label="Очереди заказов">
+            <button v-for="(label, key) in queueLabels" :key="key" type="button" class="whitespace-nowrap rounded-lg border px-1 py-2 text-xs" :class="queue === key ? 'bg-brand-600 text-white' : 'bg-white dark:bg-slate-800'" :aria-pressed="queue === key" @click="queue = key; workFilter = 'all'">
               {{ label }} <span v-if="!loading && !loadError && !queueData.stale.value && !queueData.refreshing.value">{{ queueCounts[key] || 0 }}</span>
             </button>
           </nav>
@@ -471,4 +471,10 @@ onMounted(async () => {
 <style scoped>
 .orders-queue-page { min-width:0; }
 .orders-queue-inner { min-width:0; }
+@media (min-width:640px) {
+  @container order-toolbar (min-width:26rem) {
+    .order-queues { @apply gap-2; }
+    .order-queues > button { @apply px-3 text-sm; }
+  }
+}
 </style>

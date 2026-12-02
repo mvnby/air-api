@@ -1,4 +1,19 @@
 <script setup lang="ts">
+import {
+  Bot,
+  CircleAlert,
+  CircleCheck,
+  CirclePlus,
+  FileText,
+  MailCheck,
+  Network,
+  RefreshCw,
+  Settings,
+  SlidersHorizontal,
+  TriangleAlert,
+  Wrench,
+  X,
+} from 'lucide-vue-next';
 import PlatformBotSelectionPanel from '../features/settings/platform/panels/PlatformBotSelectionPanel.vue';
 import PlatformDocumentTemplatesPanel from '../features/settings/platform/panels/PlatformDocumentTemplatesPanel.vue';
 import PlatformEmailLeadsPanel from '../features/settings/platform/panels/PlatformEmailLeadsPanel.vue';
@@ -18,7 +33,7 @@ const { activeSettingsTab, goToBackups, loadSettings, loading, showCreateForm, t
         <Transition name="toast">
             <div v-if="toast" class="fixed top-20 right-8 z-50 px-4 py-3 rounded-lg shadow-xl flex items-center gap-3"
                  :class="toastType === 'success' ? 'bg-emerald-600 border border-emerald-500 text-white shadow-emerald-900/30' : 'bg-red-600 border border-red-500 text-white shadow-red-900/30'">
-                <span class="material-icons-round text-xl">{{ toastType === 'success' ? 'check_circle' : 'error' }}</span>
+                <component :is="toastType === 'success' ? CircleCheck : CircleAlert" class="inline-block shrink-0" :size="20" aria-hidden="true" />
                 <span class="text-sm font-medium">{{ toast }}</span>
             </div>
         </Transition>
@@ -26,7 +41,7 @@ const { activeSettingsTab, goToBackups, loadSettings, loading, showCreateForm, t
         <div class="mb-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div class="pl-16 sm:pl-0">
                 <h1 class="text-2xl font-bold text-gray-900 dark:text-white tracking-tight flex items-center gap-3">
-                    <span class="material-icons-round text-brand-600 dark:text-brand-400">settings</span>
+                    <Settings class="inline-block text-brand-600 dark:text-brand-400 shrink-0" :size="24" aria-hidden="true" />
                     Настройки
                 </h1>
                 <p class="mt-1 text-sm text-gray-500 dark:text-slate-400">
@@ -39,14 +54,14 @@ const { activeSettingsTab, goToBackups, loadSettings, loading, showCreateForm, t
                     @click="goToBackups"
                     class="flex min-w-0 items-center justify-center gap-2 bg-red-600 hover:bg-red-500 active:bg-red-700 text-white font-medium py-2.5 px-3 sm:px-4 rounded-lg shadow-sm transition-all text-sm"
                 >
-                    <span class="material-icons-round text-[18px]">warning</span>
+                    <TriangleAlert class="inline-block shrink-0" :size="18" aria-hidden="true" />
                     <span class="min-w-0 leading-tight">DR / Бэкапы</span>
                 </button>
                 <button
                     @click="showCreateForm = !showCreateForm"
                     class="flex min-w-0 items-center justify-center gap-2 bg-brand-600 hover:bg-brand-500 active:bg-brand-700 text-white font-medium py-2.5 px-3 sm:px-4 rounded-lg shadow-sm transition-all text-sm"
                 >
-                    <span class="material-icons-round text-[18px]">{{ showCreateForm ? 'close' : 'add_circle' }}</span>
+                    <component :is="showCreateForm ? X : CirclePlus" class="inline-block shrink-0" :size="18" aria-hidden="true" />
                     <span class="min-w-0 leading-tight">{{ showCreateForm ? 'Отмена' : 'Добавить' }}</span>
                 </button>
                 <button
@@ -54,7 +69,7 @@ const { activeSettingsTab, goToBackups, loadSettings, loading, showCreateForm, t
                     class="flex min-w-0 items-center justify-center gap-2 bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-600 hover:bg-gray-50 dark:hover:bg-slate-700 active:bg-gray-100 dark:active:bg-slate-600 text-gray-700 dark:text-slate-300 font-medium py-2.5 px-3 sm:px-4 rounded-lg shadow-sm transition-all text-sm"
                     :disabled="loading"
                 >
-                    <span class="material-icons-round text-[18px]" :class="{'animate-spin': loading}">refresh</span>
+                    <RefreshCw class="inline-block shrink-0" :class="{'animate-spin': loading}" :size="18" aria-hidden="true" />
                     <span class="min-w-0 leading-tight">Обновить</span>
                 </button>
             </div>
@@ -67,7 +82,7 @@ const { activeSettingsTab, goToBackups, loadSettings, loading, showCreateForm, t
                 :class="activeSettingsTab === 'aiConnection' ? 'bg-brand-600 text-white shadow-sm' : 'text-gray-600 hover:bg-gray-100 dark:text-slate-300 dark:hover:bg-slate-800'"
                 @click="activeSettingsTab = 'aiConnection'"
             >
-                <span class="material-icons-round text-[18px]">hub</span>
+                <Network class="inline-block shrink-0" :size="18" aria-hidden="true" />
                 AI-подключение
             </button>
             <button
@@ -76,7 +91,7 @@ const { activeSettingsTab, goToBackups, loadSettings, loading, showCreateForm, t
                 :class="activeSettingsTab === 'general' ? 'bg-brand-600 text-white shadow-sm' : 'text-gray-600 hover:bg-gray-100 dark:text-slate-300 dark:hover:bg-slate-800'"
                 @click="activeSettingsTab = 'general'"
             >
-                <span class="material-icons-round text-[18px]">tune</span>
+                <SlidersHorizontal class="inline-block shrink-0" :size="18" aria-hidden="true" />
                 Основные
             </button>
             <button
@@ -85,7 +100,7 @@ const { activeSettingsTab, goToBackups, loadSettings, loading, showCreateForm, t
                 :class="activeSettingsTab === 'documentTemplates' ? 'bg-brand-600 text-white shadow-sm' : 'text-gray-600 hover:bg-gray-100 dark:text-slate-300 dark:hover:bg-slate-800'"
                 @click="activeSettingsTab = 'documentTemplates'"
             >
-                <span class="material-icons-round text-[18px]">description</span>
+                <FileText class="inline-block shrink-0" :size="18" aria-hidden="true" />
                 Шаблоны документов
             </button>
             <button
@@ -94,7 +109,7 @@ const { activeSettingsTab, goToBackups, loadSettings, loading, showCreateForm, t
                 :class="activeSettingsTab === 'repairComplaints' ? 'bg-brand-600 text-white shadow-sm' : 'text-gray-600 hover:bg-gray-100 dark:text-slate-300 dark:hover:bg-slate-800'"
                 @click="activeSettingsTab = 'repairComplaints'"
             >
-                <span class="material-icons-round text-[18px]">build_circle</span>
+                <Wrench class="inline-block shrink-0" :size="18" aria-hidden="true" />
                 Жалобы ремонта
             </button>
             <button
@@ -103,7 +118,7 @@ const { activeSettingsTab, goToBackups, loadSettings, loading, showCreateForm, t
                 :class="activeSettingsTab === 'emailLeads' ? 'bg-brand-600 text-white shadow-sm' : 'text-gray-600 hover:bg-gray-100 dark:text-slate-300 dark:hover:bg-slate-800'"
                 @click="activeSettingsTab = 'emailLeads'"
             >
-                <span class="material-icons-round text-[18px]">mark_email_read</span>
+                <MailCheck class="inline-block shrink-0" :size="18" aria-hidden="true" />
                 Email-лиды
             </button>
             <button
@@ -112,7 +127,7 @@ const { activeSettingsTab, goToBackups, loadSettings, loading, showCreateForm, t
                 :class="activeSettingsTab === 'botSelection' ? 'bg-brand-600 text-white shadow-sm' : 'text-gray-600 hover:bg-gray-100 dark:text-slate-300 dark:hover:bg-slate-800'"
                 @click="activeSettingsTab = 'botSelection'"
             >
-                <span class="material-icons-round text-[18px]">smart_toy</span>
+                <Bot class="inline-block shrink-0" :size="18" aria-hidden="true" />
                 Telegram-бот
             </button>
         </div>

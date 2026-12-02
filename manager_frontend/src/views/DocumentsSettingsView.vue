@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Building2, CircleCheck, FileText, Hash, Info } from 'lucide-vue-next';
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import {
   ManagerDocumentSystemService,
@@ -35,9 +36,9 @@ const runtimeLabel = computed(() => {
   return runtime.value.available ? 'PDF доступен' : 'PDF недоступен';
 });
 const settingsTabs = [
-  { id: 'templates', label: 'Шаблоны', icon: 'description' },
-  { id: 'requisites', label: 'Реквизиты', icon: 'business' },
-  { id: 'numbering', label: 'Нумерация', icon: 'tag' },
+  { id: 'templates', label: 'Шаблоны', icon: FileText },
+  { id: 'requisites', label: 'Реквизиты', icon: Building2 },
+  { id: 'numbering', label: 'Нумерация', icon: Hash },
 ] as const;
 
 const selectSettingsTab = (tab: typeof activeSettingsTab.value) => {
@@ -161,7 +162,7 @@ const savePolicy = async (documentType: string, payload: DocumentNumberPolicyPay
           <p class="mt-2 max-w-3xl text-sm leading-6 text-slate-500">Настройте документы для организации: шаблоны, реквизиты и нумерацию.</p>
         </div>
         <div class="inline-flex w-fit items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold" :class="runtime?.available ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-amber-200 bg-amber-50 text-amber-900'" :title="runtime?.available ? undefined : runtime?.detail || undefined">
-          <span class="material-icons-round text-[16px]" aria-hidden="true">{{ runtime?.available ? 'check_circle' : 'info' }}</span>
+          <component :is="runtime?.available ? CircleCheck : Info" class="inline-block shrink-0" aria-hidden="true" :size="16" />
           {{ runtimeLabel }}
           <span v-if="runtime && !runtime.available && runtime.detail" class="font-normal">· {{ runtime.detail }}</span>
         </div>
@@ -194,7 +195,7 @@ const savePolicy = async (documentType: string, payload: DocumentNumberPolicyPay
           @click="selectSettingsTab(tab.id)"
           @keydown="selectSettingsTabFromKey"
         >
-          <span class="material-icons-round hidden text-[18px] min-[420px]:block" aria-hidden="true">{{ tab.icon }}</span>
+          <component :is="tab.icon" class="hidden min-[420px]:block shrink-0" aria-hidden="true" :size="18" />
           {{ tab.label }}
         </button>
       </div>

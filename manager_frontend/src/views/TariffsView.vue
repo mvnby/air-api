@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Banknote, CircleCheck, CopyPlus, Info, Pencil, Plus, Trash2 } from 'lucide-vue-next';
 import MoneyAmount from '../components/money/MoneyAmount.vue';
 import { computed, onMounted, ref } from 'vue';
 import { api } from '../api';
@@ -292,7 +293,7 @@ onMounted(() => { void loadTariffs(); void loadComparison(); });
         v-if="toast"
         class="fixed top-20 right-8 z-50 bg-brand-600 border border-brand-500 text-white px-4 py-3 rounded-lg shadow-xl shadow-brand-900/30 flex items-center gap-3"
       >
-        <span class="material-icons-round text-xl">check_circle</span>
+        <CircleCheck class="inline-block shrink-0" :size="20" aria-hidden="true" />
         <span class="text-sm font-medium">{{ toast }}</span>
       </div>
     </Transition>
@@ -300,7 +301,7 @@ onMounted(() => { void loadTariffs(); void loadComparison(); });
     <div class="flex flex-wrap gap-3 items-end justify-between mb-6">
       <div>
         <h1 class="text-2xl font-bold text-gray-900 dark:text-white tracking-tight flex items-center gap-3">
-          <span class="material-icons-round text-brand-600 dark:text-brand-400">payments</span>
+          <Banknote class="inline-block text-brand-600 dark:text-brand-400 shrink-0" :size="24" aria-hidden="true" />
           Тарифы смет
         </h1>
         <p class="mt-1 text-sm text-gray-500 dark:text-slate-400">
@@ -328,7 +329,7 @@ onMounted(() => { void loadTariffs(); void loadComparison(); });
           @click="openAddTariff"
           class="flex items-center gap-2 bg-brand-600 hover:bg-brand-500 text-white font-medium py-2.5 px-4 rounded-lg shadow-lg shadow-brand-900/40 transition-all text-sm"
         >
-          <span class="material-icons-round text-[18px]">add</span>
+          <Plus class="inline-block shrink-0" :size="18" aria-hidden="true" />
           Добавить тариф
         </button>
       </div>
@@ -336,7 +337,7 @@ onMounted(() => { void loadTariffs(); void loadComparison(); });
 
     <div v-if="kindFilter === 'installation'" class="mb-6 flex flex-col gap-3 rounded-xl border border-blue-200 bg-blue-50 p-4 text-blue-950 dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-100 sm:flex-row sm:items-center sm:justify-between">
       <div class="flex items-start gap-3">
-        <span class="material-icons-round mt-0.5 text-blue-600 dark:text-blue-300">info</span>
+        <Info class="inline-block mt-0.5 text-blue-600 dark:text-blue-300 shrink-0" :size="24" aria-hidden="true" />
         <div>
           <div class="text-sm font-semibold">Книга монтажа: {{ comparisonStatus }}</div>
           <div class="mt-0.5 text-xs text-blue-800/80 dark:text-blue-200/80">
@@ -404,21 +405,22 @@ onMounted(() => { void loadTariffs(); void loadComparison(); });
                     class="p-2 text-brand-600 hover:text-brand-700 border border-brand-200 hover:bg-brand-50 rounded-lg transition-colors inline-flex items-center"
                     title="Добавить правило"
                   >
-                    <span class="material-icons-round text-sm">library_add</span>
+                    <CopyPlus class="inline-block shrink-0" :size="14" aria-hidden="true" />
                   </button>
                   <button
                     @click="openEditTariff(tariff)"
                     class="p-2 text-gray-500 hover:text-gray-900 border border-gray-200 hover:bg-gray-50 rounded-lg transition-colors inline-flex items-center"
                     title="Редактировать"
                   >
-                    <span class="material-icons-round text-sm">edit</span>
+                    <Pencil class="inline-block shrink-0" :size="14" aria-hidden="true" />
                   </button>
                   <button
+                    :aria-label="`Удалить тариф «${tariffShortName(tariff)}»`"
                     @click="confirmDeleteTariff(tariff)"
                     class="p-2 text-red-500 hover:text-red-700 border border-red-200 hover:bg-red-50 rounded-lg transition-colors inline-flex items-center"
-                    title="Удалить"
+                    title="Удалить тариф"
                   >
-                    <span class="material-icons-round text-sm">delete</span>
+                    <Trash2 class="inline-block shrink-0" :size="14" aria-hidden="true" />
                   </button>
                 </div>
               </td>
@@ -446,7 +448,7 @@ onMounted(() => { void loadTariffs(); void loadComparison(); });
               @click="openAddRule(selectedTariff.id)"
               class="inline-flex items-center gap-1 rounded-lg border border-brand-300 text-brand-700 px-2 py-1 text-xs font-medium hover:bg-brand-50"
             >
-              <span class="material-icons-round text-[15px]">add</span>
+              <Plus class="inline-block shrink-0" :size="15" aria-hidden="true" />
               Правило
             </button>
           </div>
@@ -471,10 +473,10 @@ onMounted(() => { void loadTariffs(); void loadComparison(); });
                 </div>
                 <div class="flex gap-1">
                   <button class="p-1.5 rounded border border-gray-300 hover:bg-gray-100" title="Редактировать правило" @click="openEditRule(selectedTariff.id, rule)">
-                    <span class="material-icons-round text-[15px]">edit</span>
+                    <Pencil class="inline-block shrink-0" :size="15" aria-hidden="true" />
                   </button>
-                  <button class="p-1.5 rounded border border-red-300 text-red-600 hover:bg-red-50" title="Удалить правило" @click="confirmDeleteRule(selectedTariff.id, rule)">
-                    <span class="material-icons-round text-[15px]">delete</span>
+                  <button :aria-label="`Удалить правило «${rule.name}»`" class="p-1.5 rounded border border-red-300 text-red-600 hover:bg-red-50" title="Удалить правило" @click="confirmDeleteRule(selectedTariff.id, rule)">
+                    <Trash2 class="inline-block shrink-0" :size="15" aria-hidden="true" />
                   </button>
                 </div>
               </div>

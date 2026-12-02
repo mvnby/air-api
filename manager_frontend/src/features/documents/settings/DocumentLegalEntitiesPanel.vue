@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { LoaderCircle, ToggleLeft, ToggleRight } from 'lucide-vue-next';
 import { computed, ref, watch } from 'vue';
 import './documents-settings.css';
 import RegistrationCertificatePanel from './RegistrationCertificatePanel.vue';
@@ -248,7 +249,7 @@ const uploadFacsimile = async (kind: 'signature' | 'seal', event: Event) => {
         <h2 class="settings-title">Организации и ИП</h2>
         <p class="settings-help">Реквизиты продавца фиксируются в снимке при создании черновика.</p>
       </div>
-      <span v-if="loading" class="material-icons-round animate-spin text-brand-600">progress_activity</span>
+      <LoaderCircle v-if="loading" class="inline-block animate-spin text-brand-600 shrink-0" :size="24" aria-hidden="true" />
     </div>
 
     <div class="mt-5 grid gap-5 lg:grid-cols-[280px_minmax(0,1fr)]">
@@ -316,7 +317,7 @@ const uploadFacsimile = async (kind: 'signature' | 'seal', event: Event) => {
           <span>УНП</span>
           <span class="relative">
             <input v-model="unp" data-testid="seller-unp" class="settings-input pr-10" inputmode="numeric" maxlength="30" @input="onUnpInput" @blur="onUnpBlur" />
-            <span v-if="isEgrLoading" class="material-icons-round absolute right-3 top-2.5 animate-spin text-[18px] text-brand-600">progress_activity</span>
+            <LoaderCircle v-if="isEgrLoading" class="inline-block absolute right-3 top-2.5 animate-spin text-brand-600 shrink-0" :size="18" aria-hidden="true" />
           </span>
           <span v-if="egrError" class="font-normal text-red-600">{{ egrError }}</span>
           <span v-else-if="egrLookupSucceeded" class="font-normal text-emerald-700">Наименование и адрес найдены в ЕГР</span>
@@ -328,7 +329,7 @@ const uploadFacsimile = async (kind: 'signature' | 'seal', event: Event) => {
           @click="isVatPayer = !isVatPayer"
         >
           <span>Плательщик НДС</span>
-          <span class="material-icons-round text-[20px]">{{ isVatPayer ? 'toggle_on' : 'toggle_off' }}</span>
+          <component :is="isVatPayer ? ToggleRight : ToggleLeft" class="inline-block shrink-0" :size="20" aria-hidden="true" />
         </button>
         <label class="settings-field">
           <span>Рабочий телефон</span>
@@ -368,7 +369,7 @@ const uploadFacsimile = async (kind: 'signature' | 'seal', event: Event) => {
           <span>IBAN</span>
           <span class="relative">
             <input v-model="iban" data-testid="seller-iban" class="settings-input pr-10" autocomplete="off" @input="onIbanInput" @blur="onIbanBlur" />
-            <span v-if="isBankLoading" class="material-icons-round absolute right-3 top-2.5 animate-spin text-[18px] text-brand-600">progress_activity</span>
+            <LoaderCircle v-if="isBankLoading" class="inline-block absolute right-3 top-2.5 animate-spin text-brand-600 shrink-0" :size="18" aria-hidden="true" />
           </span>
           <span v-if="bankError" class="font-normal text-red-600">{{ bankError }}</span>
           <span v-else-if="bankLookupSucceeded" class="font-normal text-emerald-700">Банк и BIC определены по IBAN</span>
