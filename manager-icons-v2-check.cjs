@@ -21,7 +21,7 @@ const feature = {id:97004, slug:'qa-silent', name:'Синтетический т
   short_description:'Проверка сохранённой иконки', icon_caption:'Тихая работа', icon, category,
   is_active:true, sort_order:1, created_at:today, updated_at:today};
 const refused = 'Тестовый сервер отклонил удаление без изменения данных';
-const report = {mode, source:process.env.KITLANE_SOURCE_SHA, profiles:[]};
+const report = {mode, source:process.env.KITLANE_SOURCE_SHA, profiles:[], boardGeometry:[]};
 
 async function enter(page, el) {
   await el.waitFor();
@@ -52,7 +52,54 @@ async function settle(page) {
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
 
-async function run(browser, w, h, theme) {
+async function measureBoard(page,w,h) {
+  await page.goto(origin+'/manager/orders'+scope+'&segment=b2b');
+  await page.locator('[data-drop-column="negotiation"]').getByRole('link',{name:'Открыть заказ №590',exact:true}).waitFor();
+  const nav=page.getByRole('navigation',{name:'Очереди заказов'});
+  const controls=[nav.getByRole('button',{name:/^Активные/}),nav.getByRole('button',{name:/^Ожидание/}),
+    nav.getByRole('button',{name:/^История/}),page.getByRole('button',{name:'Поиск и фильтры',exact:true})];
+  await Promise.all(controls.map(el=>el.waitFor()));
+  const sidebar=page.locator('.kitlane-sidebar');
+  const collapsed=page.getByRole('button',{name:'Развернуть меню',exact:true});
+  const expanded=page.getByRole('button',{name:'Свернуть меню',exact:true});
+  const modes=w>=768?['expanded','collapsed']:['mobile'];
+  const bad=[];
+  for(const layout of modes) {
+    if (layout==='expanded' && await collapsed.isVisible()) await collapsed.click();
+    if (layout==='collapsed' && await expanded.isVisible()) await expanded.click();
+    if(layout==='expanded') await expanded.waitFor();
+    if(layout==='collapsed') await collapsed.waitFor();
+    await settle(page);
+    const handles=await Promise.all(controls.map(el=>el.elementHandle()));
+    const sample=await page.evaluate(nodes=>{
+      const round=n=>Math.round(n*100)/100;
+      const name=node=>node?.getAttribute('aria-label')||node?.innerText.trim().replace(/\s+/g,' ')||node?.tagName||null;
+      const bounds=nodes.map(el=>el.getBoundingClientRect());
+      const rects=nodes.map((node,i)=>{
+        const b=bounds[i],x=b.x+b.width/2,y=b.y+b.height/2;
+        const hit=document.elementFromPoint(x,y), owner=hit?.closest('button,a,[role="button"]');
+        return {name:name(node),x:round(b.x),y:round(b.y),w:round(b.width),h:round(b.height),center:[round(x),round(y)],
+          top:name(owner||hit),ownHit:node.contains(hit)};
+      });
+      const overlaps=[];
+      for(let i=0;i<bounds.length;i++) for(let j=i+1;j<bounds.length;j++){
+        const a=bounds[i], b=bounds[j];
+        const w=Math.min(a.right,b.right)-Math.max(a.left,b.left), h=Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top);
+        if(w>0.01 && h>0.01) overlaps.push({a:rects[i].name,b:rects[j].name,w:round(w),h:round(h)});
+      }
+      return {rects,overlaps,viewport:window.innerWidth,scrollWidth:document.documentElement.scrollWidth};
+    },handles);
+    for(const handle of handles) await handle.dispose();
+    const record={width:w,height:h,layout,sidebarWidth:await sidebar.isVisible()?Math.round((await sidebar.boundingBox()).width):0,...sample};
+    report.boardGeometry.push(record);
+    console.log('BOARD_GEOMETRY '+JSON.stringify(record));
+    if(record.overlaps.length||record.rects.some(r=>!r.ownHit)||record.scrollWidth>record.viewport+1) bad.push(layout);
+    await page.screenshot({path:path.join(out,'board-geometry-'+w+'-'+layout+'.png'),animations:'disabled'});
+  }
+  if(after) assert.deepEqual(bad,[],'Overlapping or obstructed board buttons at '+w+': '+bad.join(', '));
+}
+
+async function run(browser, w, h, theme, boardOnly=false) {
   const size = w+'x'+h+'-'+theme;
   const state = fixture.reset();
   const context = await browser.newContext({viewport:{width:w,height:h}, isMobile:w<768,hasTouch:w<768,
@@ -61,7 +108,7 @@ async function run(browser, w, h, theme) {
   page.setDefaultTimeout(10000);
   const rec = {size, stage:'start', blockedFonts:0, blockedExternal:0, attemptedWrites:[], simulatedDeletes:0,
     previews:0, errors:[], evidence:[], passed:false};
-  report.profiles.push(rec);
+  if (!boardOnly) report.profiles.push(rec);
   page.on('pageerror', e => rec.errors.push(e.message));
   let allowOneInterceptedDelete = false;
   await context.route('**/*', async route => {
@@ -139,6 +186,7 @@ async function run(browser, w, h, theme) {
     }
   };
   try {
+    if(boardOnly) { rec.stage='board header geometry'; await measureBoard(page,w,h); assert.deepEqual(rec.attemptedWrites,[]); return; }
     rec.stage='tags';
     await page.goto(origin+'/manager/tags'+scope);
     const tagHeading=page.getByRole('heading',{name:tag.title,exact:true});
@@ -296,7 +344,7 @@ async function run(browser, w, h, theme) {
     rec.stage='complete'; rec.passed=true;
   } catch(e) {
     rec.error=e.message;
-    await page.screenshot({path:path.join(out,size+'-FAIL.png'),animations:'disabled'}).catch(()=>{});
+    await page.screenshot({path:path.join(out,size+(boardOnly?'-board-geometry':'')+'-FAIL.png'),animations:'disabled'}).catch(()=>{});
     console.error(size,rec.stage,e.message,rec.attemptedWrites,rec.errors,page.url(),(await page.locator('body').innerText()).slice(-1800));
     throw e;
   } finally { await context.close(); }
@@ -310,6 +358,9 @@ async function run(browser, w, h, theme) {
     browser=await chromium.launch({executablePath:process.env.KITLANE_CHROMIUM_PATH,headless:true});
     for(const [w,h] of [[1440,900],[390,844]]) for(const theme of ['light','dark']) {
       try { await run(browser,w,h,theme); } catch { process.exitCode=1; }
+    }
+    for (const [w,h] of [[1440,900],[1280,800],[1024,768],[390,844]]) {
+      try { await run(browser,w,h,'light',true); } catch { process.exitCode=1; }
     }
   } finally {
     await fs.writeFile(path.join(out,'results.json'),JSON.stringify(report,null,2));
