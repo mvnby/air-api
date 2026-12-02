@@ -85,8 +85,13 @@ async function run(browser, w, h, theme) {
     if (p==='/api/manager/me') return route.fulfill({json:{
       username:'icons-qa',display_name:'Синтетический менеджер',status:'authenticated',role:'owner',
       tenant_id:999,storefront_id:999,staff_user_id:999,is_system_tenant:true,demo_read_only:false,
-      capabilities:['crm.manage','catalog.master.read','catalog.master.edit','catalog.master.delete','platform.manage'],
+      capabilities:['crm.manage','catalog.master.read','catalog.master.edit','catalog.master.delete','platform.manage','documents.manage'],
     }});
+    if (p==='/api/manager/orders/board') {
+      const items=url.searchParams.get('column')==='negotiation' ? [state.order] : [];
+      return route.fulfill({json:{items, groups:[], total:items.length, total_orders:items.length, page:1,
+        limit:25, has_more:false, queue_counts:{active:1, waiting:0, history:0},work_counts:{}}});
+    }
     if (p==='/api/manager/tags/groups') return route.fulfill({json:[group]});
     if (p==='/api/manager/feature-categories') return route.fulfill({json:[category]});
     if (p==='/api/manager/features') return route.fulfill({json:{items:[feature],total:1}});
@@ -106,7 +111,7 @@ async function run(browser, w, h, theme) {
       const candidates = [...root.querySelectorAll('[class*="material-icons"], [class*="material-symbols"]')];
       const ligatures = candidates.filter(rendered).map(x=>x.textContent.trim()).filter(Boolean);
       const leaked = [];
-      const names = new Set(['label','add','edit','close','delete','refresh','send','loop','sell','view_sidebar','expand_more','expand_less']);
+      const names = new Set(['label','add','edit','close','delete','refresh','send','loop','sell','view_sidebar','expand_more','expand_less','check_circle','info','description','business','pin','attach_file','inventory_2','handyman','build','settings','assignment','construction','repeat']);
       const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
       while(walker.nextNode()) {
         const node=walker.currentNode, value=node.nodeValue.trim();
@@ -116,7 +121,18 @@ async function run(browser, w, h, theme) {
     });
     const file=size+'-'+label+'.png';
     await page.screenshot({path:path.join(out,file),animations:'disabled'});
-    rec.evidence.push({label,file,...evidence});
+    const scroll=await page.evaluate(()=>({page:document.documentElement.scrollWidth, viewport:window.innerWidth}));
+    const preview=(w===1440 && theme==='light' && label==='board-actions') || (w===390 && theme==='dark' && label==='contract-scenarios');
+    if(preview) {
+      const id=size+'-'+label;
+      const jpeg=await page.screenshot({path:path.join(out,id+'.jpg'),type:'jpeg',quality:32,animations:'disabled'});
+      const chunks=jpeg.toString('base64').match(/.{1,4096}/g);
+      for(const [i,part] of chunks.entries()) console.log('ICONJPG '+id+' '+i+'/'+chunks.length+' '+part);
+    }
+    rec.evidence.push({label,file,scroll,...evidence});
+    if (after && w<768 && ['document-settings','contract-scenarios','board-actions'].includes(label)) {
+      assert.ok(scroll.page<=scroll.viewport+1,label+' overflows the page: '+JSON.stringify(scroll));
+    }
     if (after) {
       assert.deepEqual(evidence.ligatures, [], label+' still renders a font-dependent icon');
       assert.deepEqual(evidence.leaked, [], label+' still renders an English icon token');
@@ -198,8 +214,64 @@ async function run(browser, w, h, theme) {
     await enter(page,picker.locator('summary'));
     await quiet.waitFor({state:'hidden'});
 
-    rec.stage='order document email';
+    rec.stage='document settings';
+    await page.goto(origin+'/manager/settings/documents'+scope);
+    const settings=page.getByRole('heading',{name:'Шаблоны и реквизиты',exact:true}).locator('xpath=ancestor::main[1]');
+    const tabs=settings.getByRole('tablist',{name:'Настройки документов'});
+    const templates=tabs.getByRole('tab',{name:'Шаблоны',exact:true});
+    const numbering=tabs.getByRole('tab',{name:'Нумерация',exact:true});
+    await templates.focus(); await page.keyboard.press('End');
+    await settings.getByRole('tabpanel',{name:'Нумерация'}).getByRole('heading',{name:'Официальная нумерация'}).waitFor();
+    assert.equal(await numbering.getAttribute('aria-selected'),'true');
+    assert.ok(await numbering.evaluate(node=>document.activeElement===node));
+    if (after && w>=420) await iconButton(numbering);
+    await page.keyboard.press('ArrowLeft');
+    const requisites=tabs.getByRole('tab',{name:'Реквизиты',exact:true});
+    assert.equal(await requisites.getAttribute('aria-selected'),'true');
+    await settings.getByRole('tabpanel',{name:'Реквизиты'}).getByRole('heading',{name:'Организации и ИП'}).waitFor();
+    const runtime=settings.locator('header').getByText(/PDF доступен/).first();
+    await runtime.waitFor();
+    if(after) await iconButton(runtime);
+    await capture('document-settings',settings);
+    await page.keyboard.press('Home');
+    assert.equal(await templates.getAttribute('aria-selected'),'true');
+
+    rec.stage='order board action menu';
+    await page.goto(origin+'/manager/orders'+scope+'&segment=b2b');
+    const column=page.locator('[data-drop-column="negotiation"]');
+    await column.getByRole('link',{name:'Открыть заказ №590',exact:true}).waitFor();
+    const trigger=column.getByRole('button',{name:'Действия с заказом',exact:true});
+    await enter(page,trigger);
+    const actions=column.getByRole('group',{name:'Действия с заказом №590',exact:true});
+    const move=actions.getByRole('button',{name:'Перенести в работы',exact:true});
+    const won=actions.getByRole('button',{name:'Завершить успешно',exact:true});
+    await move.waitFor(); await page.keyboard.press('Tab');
+    assert.ok(await move.evaluate(node=>document.activeElement===node));
+    if(after) { await iconButton(move); await iconButton(won); }
+    await capture('board-actions',actions);
+    await page.keyboard.press('Escape'); await actions.waitFor({state:'hidden'});
+    assert.ok(await trigger.evaluate(node=>document.activeElement===node));
+    assert.equal(state.order.status,'negotiation');
+
+    rec.stage='contract scenarios';
     await page.goto(origin+'/manager/orders/590'+scope+'&proposalId=586&section=documents');
+    const contract=page.getByTestId('native-document-type-contract');
+    await enter(page,contract);
+    const chooser=page.getByTestId('contract-scenario-chooser');
+    const supply=chooser.getByTestId('contract-scenario-supply');
+    const work=chooser.getByTestId('contract-scenario-installation');
+    if(after) {
+      await iconButton(chooser.getByRole('button',{name:'Поставка оборудования',exact:true}));
+      await iconButton(chooser.getByRole('button',{name:'Монтаж',exact:true}));
+      await iconButton(chooser.getByRole('button',{name:'Прикрепить договор',exact:true}));
+    }
+    await enter(page,supply); assert.equal(await supply.getAttribute('aria-pressed'),'true');
+    await enter(page,work); assert.equal(await work.getAttribute('aria-pressed'),'true');
+    assert.equal(await supply.getAttribute('aria-pressed'),'false');
+    await work.scrollIntoViewIfNeeded(); await capture('contract-scenarios',chooser);
+    assert.deepEqual(rec.attemptedWrites,[]);
+
+    rec.stage='order document email';
     const email=page.getByTestId('native-document-email');
     await enter(page,email);
     const mailTitle=page.getByRole('heading',{name:'Письмо по заказу',exact:true});
