@@ -72,7 +72,7 @@ onBeforeUnmount(() => document.removeEventListener('click', outside, true));
       <OrderDropTargets v-if="drag?.source.value" :drag="drag" @move="emit('move', $event)" />
       <div v-else class="min-w-0 flex-1"><slot name="queues" /></div>
       <button ref="toggleButton" type="button" class="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-gray-200 px-2 text-sm text-gray-700 dark:border-slate-600 dark:text-slate-200"
-        aria-label="Поиск и фильтры" :aria-expanded="filtersOpen" aria-controls="orders-options" @click="filtersOpen ? closeFilters() : openFilters()">
+        title="Поиск и фильтры" aria-label="Поиск и фильтры" :aria-expanded="filtersOpen" aria-controls="orders-options" @click="filtersOpen ? closeFilters() : openFilters()">
         <X v-if="filtersOpen" class="h-4 w-4" /><Search v-else class="h-4 w-4" /><span class="orders-search-label">{{ filtersOpen ? 'Закрыть' : 'Поиск и фильтры' }}</span>
       </button>
     </div>
@@ -123,12 +123,16 @@ onBeforeUnmount(() => document.removeEventListener('click', outside, true));
 </template>
 
 <style scoped>
-.orders-toolbar { position:relative; min-width:0; }
+.orders-toolbar { position:relative; min-width:0; container:order-toolbar / inline-size; }
 .orders-primary-controls { display:flex; align-items:center; gap:0.5rem; min-width:0; }
 .orders-secondary-controls { display:flex; align-items:center; gap:0.5rem; min-width:0; margin-top:0.25rem; font-size:0.75rem; color:var(--kitlane-muted); }
 .orders-filter-panel { position:absolute; top:calc(100% + 0.5rem); left:0; z-index:45; width:min(640px, 100%); max-height:calc(100dvh - var(--kitlane-sticky-header-height, var(--kitlane-header-height)) - 24px); overflow-y:auto; padding:0.75rem; border:1px solid var(--kitlane-border); border-radius:0.75rem; background:var(--kitlane-surface); box-shadow:0 16px 40px rgb(15 23 42 / 0.2); color:var(--kitlane-text); }
 .orders-search-label { display:none; }
-@media (min-width:1440px) { .orders-search-label { display:inline; } }
+@media (min-width:1440px) {
+  @container order-toolbar (min-width:36rem) {
+    .orders-search-label { display:inline; }
+  }
+}
 @media (max-width:767px) {
   .orders-secondary-controls { gap:0.375rem; }
 }
