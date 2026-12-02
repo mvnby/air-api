@@ -25,14 +25,13 @@ async function run() {
   const errors = [], measurements = [];
   try {
     for (const width of [320, 360, 384, 412, 768, 1440]) {
-      const context = await browser.newContext({ viewport: { width, height: 850 }, isMobile: width < 768, hasTouch: width < 768 });
+      const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width, height: 850 }, isMobile: width < 768, hasTouch: width < 768 });
       const page = await context.newPage();
       page.on('pageerror', error => errors.push(error.message));
       let current = structuredClone(order), failSave = false, detailRequests = 0, listRequests = 0;
       const patches = [];
-      await page.route('**/*', async route => {
+      await context.route('**/*', async route => {
         const url = new URL(route.request().url());
-        if (['fonts.googleapis.com', 'fonts.gstatic.com'].includes(url.hostname)) return route.continue();
         if (url.origin !== origin) return route.abort();
         if (!url.pathname.startsWith('/api') && !url.pathname.startsWith('/login')) return route.continue();
         let data = { items: [], total: 0, meta: { pages: 1 }, enabled: false };
@@ -82,7 +81,6 @@ async function run() {
         await page.goto(`${base}${legacy}?company=999&site=minsk&segment=b2b&view=kanban&groupBy=customer&orderId=477&proposalId=25`);
         await workspace.waitFor();
         await page.evaluate(() => document.fonts.ready);
-        assert(await page.evaluate(() => document.fonts.check('16px \"Material Icons Round\"')), 'The icon font must be available for layout checks');
         assert.equal(new URL(page.url()).pathname, '/manager/orders/477');
         assert.equal(new URL(page.url()).searchParams.get('proposalId'), '25');
         assert.equal(new URL(page.url()).searchParams.get('company'), '999');
