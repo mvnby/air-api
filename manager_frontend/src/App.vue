@@ -437,7 +437,7 @@ watch(currentPath, enforceAuthorizedLocation);
   <div
     v-if="isAuthenticated && !recoveryRequired && !isInvitationRoute && !contextError"
     data-testid="manager-root"
-    class="manager-root min-h-screen flex"
+    class="manager-root flex"
   >
     <KitlaneShell :workspace="authorizedView === 'orders' && Boolean(orderPage)" :name="partnerName" :logo-url="partnerLogoUrl" :compact-logo-url="partnerCompactLogoUrl" :context-key="partnerContextKey" v-model:collapsed="isDesktopNavCollapsed" v-model:mobile-open="isMobileNavOpen" :theme="theme" @toggle-theme="toggleTheme" @home="navigate('/manager')">
       <template #navigation>

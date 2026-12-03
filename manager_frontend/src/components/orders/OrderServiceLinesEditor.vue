@@ -189,7 +189,7 @@ const updatePreferredMode = (mode: ServiceDescriptionMode) => {
               <OrderServiceInstallationCalculator v-if="calculatingLine === line" class="col-span-full" :initial-tariff="line.installation_standard" :quantity="line.quantity" @close="calculatingLine = null" @apply="applyCalculation(line, $event)" />
             </div>
             <OrderLineEditorActions
-                class="-mx-3 -mb-3 mt-3"
+                inline-inset
                 :commit-label="line.editor?.original === null && !line.editor?.group ? 'Добавить услугу' : 'Применить'"
                 :remove-label="!line.editor?.group && line.editor?.original !== null ? `Удалить услугу #${index + 1}` : undefined"
                 remove-usage="order_service_remove"
@@ -248,7 +248,7 @@ const updatePreferredMode = (mode: ServiceDescriptionMode) => {
           <OrderServiceInstallationCalculator v-if="calculatingLine === line" class="col-span-full" :initial-tariff="line.installation_standard" :quantity="line.quantity" @close="calculatingLine = null" @apply="applyCalculation(line, $event)" />
         </div>
         <OrderLineEditorActions
-                class="-mx-3 -mb-3 mt-3"
+                inline-inset
                 :commit-label="line.editor?.original === null && !line.editor?.group ? 'Добавить услугу' : 'Применить'"
                 :remove-label="!line.editor?.group && line.editor?.original !== null ? `Удалить услугу #${index + 1}` : undefined"
                 remove-usage="order_service_remove"

@@ -109,7 +109,9 @@ and [after](screenshots/unified-after-973.png), expanded proposals at
 [save failure with direct retry at 320 px](screenshots/unified-save-error-320.png).
 
 The six keyboard scenarios keep the layout viewport fixed at 390×844 or 320×684
-while modelling only `visualViewport.height` (500/360 px) and `offsetTop` (0/80 px).
+while varying `visualViewport.height` and `offsetTop`. An existing product case
+also switches to the description, pans the document and closes the keyboard with
+the editor still open.
 They use actual Chromium touch events and hit tests with synthetic catalog and
 service suggestions. Run with the same Playwright/browser overrides:
 
@@ -123,6 +125,8 @@ suite. Coverage is bounded to four new-line Add/Cancel outcomes and two existing
 row Cancel/revert outcomes. It checks long titles, price/quantity/upward scroll,
 real suggestion selection, invalid Apply, first-touch command delivery and totals,
 action geometry through focusout up to click, and release after viewport restore.
+The active action bar must meet the visible viewport edge during layout and visual
+viewport scrolling, including while the user scrolls past the active fields.
 Manual mode must produce no order PATCH requests. No second tap is used.
 Automatic focus, input, resize and validation must reveal the active field above
 the actions. Intentional manual scrolling remains free to move that field out of

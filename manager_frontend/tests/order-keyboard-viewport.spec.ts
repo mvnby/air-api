@@ -68,6 +68,21 @@ describe('order keyboard viewport lifecycle', () => {
     expect(state.keyboardStyle.value['--order-line-field-max-height']).toBeUndefined();
   });
 
+  it('keeps the workspace bottom at the visual viewport edge when the page scrolls', async () => {
+    await start();
+    let workspaceTop = 0;
+    vi.spyOn(wrapper.get('aside').element, 'getBoundingClientRect')
+      .mockImplementation(() => rect(workspaceTop, workspaceTop + 844));
+    line().focus();
+    await resize(448, 80);
+    expect(state.keyboardStyle.value.maxHeight).toBe('528px');
+
+    workspaceTop = -90;
+    window.dispatchEvent(new Event('scroll'));
+    await settle();
+    expect(state.keyboardStyle.value.maxHeight).toBe('618px');
+  });
+
   it('ignores reduced viewport without an editable session and clears on scale/real resize', async () => {
     await start(); await resize(500); expect(state.keyboardOpen.value).toBe(false);
     line().focus(); await settle(); expect(state.keyboardOpen.value).toBe(true);
