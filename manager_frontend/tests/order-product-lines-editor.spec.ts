@@ -77,11 +77,40 @@ describe('OrderProductLinesEditor compact mode', () => {
     const price = wrapper.find('input[type="number"]');
     await price.setValue('1800');
     expect(first.price).toBe(1800);
+    await wrapper.get('[name="quantity"]').setValue('3');
+    const description = 'Инвертор, до 35 м².\nМонтаж согласован.';
+    await wrapper.get('[name="client_description"]').setValue(description);
 
     await wrapper.get('[data-testid="select-product-502"]').trigger('click');
     expect(wrapper.emitted('select')).toEqual([[{ index: 0, option }]]);
     await wrapper.get('[aria-label="Применить: товар #1"]').trigger('click');
     expect(wrapper.findAll('textarea')).toHaveLength(0);
+    expect(committedLines(wrapper.props('lines'))[0]).toMatchObject({
+      price: 1800, quantity: 3, client_description: description,
+    });
+  });
+
+  it.each([
+    ['Изменить цену', 'price', 'numeric'],
+    ['Изменить количество', 'quantity', 'numeric'],
+    ['Изменить описание', 'client_description', 'text'],
+  ])('opens the saved value directly in its own field: %s', async (action, name, inputMode) => {
+    const wrapper = mount(OrderProductLinesEditor, {
+      attachTo: document.body,
+      props: props([line(), line({ link_id: 42 })]),
+    });
+    try {
+      const [first, second] = wrapper.findAll('[data-testid="product-line-row"]');
+      await second!.get(`button[title="${action}"]`).trigger('click');
+      await flushPromises();
+      const field = second!.get(`[name="${name}"]`);
+      expect(document.activeElement).toBe(field.element);
+      expect(field.attributes('inputmode')).toBe(inputMode);
+      expect(first!.find('input, textarea').exists()).toBe(false);
+      expect(wrapper.emitted('focus')).toBeUndefined();
+    } finally {
+      wrapper.unmount();
+    }
   });
 
   it('marks catalog discounts and markups only on collapsed rows with accessible reference details', async () => {
@@ -310,12 +339,15 @@ describe('proposal product draft lifecycle', () => {
 
   it('keeps committed values during editing and restores them on cancel', async () => {
     const saved = line();
+    const original = { price: saved.price, quantity: saved.quantity, client_description: saved.client_description };
     const wrapper = mount(OrderProductLinesEditor, { props: props([saved, line({ link_id: 42, product_query: 'Соседний товар' })]) });
     await wrapper.get('[aria-label="Редактировать товар #1"]').trigger('click');
-    await wrapper.find('input[type="number"]').setValue(9999);
-    expect(committedLines(wrapper.props('lines'))[0]!.price).toBe(1500);
+    await wrapper.get('[name="price"]').setValue(9999);
+    await wrapper.get('[name="quantity"]').setValue(5);
+    await wrapper.get('[name="client_description"]').setValue('Черновик.\nВторая строка.');
+    expect(committedLines(wrapper.props('lines'))[0]).toMatchObject(original);
     await wrapper.get('[aria-label="Отмена: товар #1"]').trigger('click');
-    expect(saved.price).toBe(1500);
+    expect(saved).toMatchObject(original);
     expect(wrapper.props('lines')[1]!.product_query).toBe('Соседний товар');
     expect(wrapper.findAll('textarea')).toHaveLength(0);
     wrapper.unmount();

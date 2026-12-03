@@ -12,6 +12,7 @@ import { managerSession } from '../../services/manager-session';
 import { useDemoReadOnly } from '../../services/manager-demo';
 
 type SupplyBadge = { label: string; requestId: number; status: string } | null;
+type ProductEditField = 'price' | 'quantity' | 'client_description';
 
 const props = defineProps<{
   productOptions: ProductOption[];
@@ -76,7 +77,10 @@ const clearRevealedCost = (line: ProductLine) => {
   next.delete(lineKey(line));
   revealedCostRows.value = next;
 };
-const focusEditor = async (line: ProductLine) => { await nextTick(); await focusLineEditor(rows.get(lineKey(line))); };
+const focusEditor = async (line: ProductLine, field?: ProductEditField) => {
+  await nextTick();
+  focusLineEditor(rows.get(lineKey(line)), field);
+};
 const focusInvalidEditor = (line: ProductLine) => focusInvalidLineEditor(rows.get(lineKey(line)));
 const visibleCosts = computed(() => Boolean(props.showCosts && !demoReadOnly.value));
 
@@ -102,10 +106,10 @@ watch(
   { flush: 'sync' },
 );
 
-const editLine = (line: ProductLine) => {
+const editLine = (line: ProductLine, field?: ProductEditField) => {
   beginLineEdit(line);
   editingLine.value = line;
-  void focusEditor(line);
+  void focusEditor(line, field);
 };
 const finishEditing = (line: ProductLine) => {
   prepareValidation(line);
@@ -257,12 +261,12 @@ const lineTotal = (line: ProductLine) => Number(line.quantity || 0) * Number(lin
           </label>
           <label class="col-span-3 min-w-0 space-y-1">
             <span class="flex h-auto items-center px-1 text-xs font-medium text-gray-500 md:h-6">Цена</span>
-            <input v-model.number="line.price" type="number" min="0" class="field-input w-full min-w-0 px-2 text-sm" placeholder="0" :aria-invalid="Boolean(fieldError(line, 'price'))" @blur="touch(line, 'price')" />
+            <input v-model.number="line.price" name="price" type="number" inputmode="numeric" min="0" class="field-input w-full min-w-0 px-2 text-sm" placeholder="0" :aria-invalid="Boolean(fieldError(line, 'price'))" @blur="touch(line, 'price')" />
             <p v-if="fieldError(line, 'price')" class="text-xs text-red-600" role="alert">{{ fieldError(line, 'price') }}</p>
           </label>
           <label class="col-span-3 min-w-0 space-y-1">
             <span class="flex h-auto items-center whitespace-nowrap px-1 text-xs font-medium text-gray-500 md:h-6 md:text-[11px]">Кол-во</span>
-            <input v-model.number="line.quantity" type="number" min="1" class="field-input w-full min-w-0 px-2 text-sm" placeholder="1" :aria-invalid="Boolean(fieldError(line, 'quantity'))" @blur="touch(line, 'quantity')" />
+            <input v-model.number="line.quantity" name="quantity" type="number" inputmode="numeric" min="1" class="field-input w-full min-w-0 px-2 text-sm" placeholder="1" :aria-invalid="Boolean(fieldError(line, 'quantity'))" @blur="touch(line, 'quantity')" />
             <p v-if="fieldError(line, 'quantity')" class="text-xs text-red-600" role="alert">{{ fieldError(line, 'quantity') }}</p>
           </label>
           <label v-if="!demoReadOnly && (!compact || visibleCosts || revealedCostRows.has(lineKey(line)))" class="col-span-3 min-w-0 space-y-1">
@@ -289,6 +293,9 @@ const lineTotal = (line: ProductLine) => Number(line.quantity || 0) * Number(lin
             </span>
             <textarea
               v-model="line.client_description"
+              name="client_description"
+              inputmode="text"
+              enterkeyhint="enter"
               :aria-invalid="Boolean(fieldError(line, 'description'))" @blur="touch(line, 'description')"
               data-order-usage="order_product_description"
               class="field-input min-h-[64px] w-full min-w-0 resize-y text-sm leading-snug"
@@ -324,10 +331,21 @@ const lineTotal = (line: ProductLine) => Number(line.quantity || 0) * Number(lin
           <div class="order-line-name min-w-0">
             <p class="break-words text-sm font-semibold text-gray-900 dark:text-slate-100"><LineFormattedText :text="line.product_query || 'Новый товар'" /></p>
             <p v-if="!line.product_id" role="note" class="mt-1 text-xs leading-relaxed text-amber-700 dark:text-amber-300">Товар не связан с каталогом; наличие и цена не подтверждены</p>
-            <p v-if="line.client_description" class="mt-0.5 whitespace-pre-wrap break-words text-xs font-normal leading-relaxed text-gray-500 dark:text-slate-400"><LineFormattedText :text="line.client_description" /></p>
+            <button v-if="line.client_description" type="button" title="Изменить описание" class="order-line-edit-value mt-0.5 block max-w-full break-words text-left text-xs font-normal leading-relaxed text-gray-500 dark:text-slate-400" @click="editLine(line, 'client_description')">
+              <span class="sr-only">Изменить описание товара #{{ index + 1 }}, </span><LineFormattedText :text="line.client_description" />
+            </button>
           </div>
-          <p class="order-line-quantity flex flex-col gap-1"><span class="order-line-mobile-label text-xs text-gray-500">Кол-во</span><span class="font-medium text-gray-700 dark:text-slate-300">{{ line.quantity }}</span></p>
-          <p class="flex flex-col gap-1"><span class="order-line-mobile-label text-xs text-gray-500">Цена</span><span class="font-medium text-gray-700 dark:text-slate-300"><OrderMoney :value="line.price" /></span>
+          <button type="button" title="Изменить количество" class="order-line-edit-value order-line-quantity flex flex-col justify-center gap-1" @click="editLine(line, 'quantity')">
+            <span class="sr-only">Изменить количество товара #{{ index + 1 }}, </span>
+            <span aria-hidden="true" class="order-line-mobile-label text-xs text-gray-500">Кол-во</span>
+            <span class="font-medium text-gray-700 dark:text-slate-300">{{ line.quantity }}</span>
+          </button>
+          <div class="flex flex-col gap-1">
+            <button type="button" title="Изменить цену" class="order-line-edit-value flex flex-col justify-center gap-1 [text-align:inherit]" @click="editLine(line, 'price')">
+              <span class="sr-only">Изменить цену товара #{{ index + 1 }}, </span>
+              <span aria-hidden="true" class="order-line-mobile-label text-xs text-gray-500">Цена</span>
+              <span class="font-medium text-gray-700 dark:text-slate-300"><OrderMoney :value="line.price" /></span>
+            </button>
             <span
               v-if="priceAdjustment(line)"
               data-testid="product-price-adjustment"
@@ -337,7 +355,7 @@ const lineTotal = (line: ProductLine) => Number(line.quantity || 0) * Number(lin
               :aria-label="priceAdjustment(line)?.details"
               :title="priceAdjustment(line)?.details"
             >{{ priceAdjustment(line)?.direction === 'discount' ? '↓' : '↑' }} {{ priceAdjustment(line)?.description }} {{ priceAdjustment(line)?.percentLabel }}</span>
-          </p>
+          </div>
           <p class="flex flex-col gap-1"><span class="order-line-mobile-label text-xs text-gray-500">Итого</span><span class="font-semibold text-gray-900 dark:text-slate-100"><OrderMoney :value="lineTotal(line)" /></span></p>
           <p v-if="visibleCosts" class="order-line-cost flex flex-col gap-1"><span class="order-line-mobile-label text-xs text-gray-500">Себест.</span><span class="font-medium text-gray-700 dark:text-slate-300"><OrderMoney :value="line.cost" /></span></p>
           <div class="order-line-actions flex items-center justify-end gap-2">
@@ -359,6 +377,11 @@ const lineTotal = (line: ProductLine) => Number(line.quantity || 0) * Number(lin
 .order-line-row > .order-line-quantity { text-align: var(--line-quantity-align, left); }
 .order-line-cost { grid-column: var(--line-cost-column, span 2 / span 2); }
 .order-line-mobile-label { display: var(--line-label-display, block); }
+.order-line-edit-value { text-decoration: underline dotted; text-underline-offset: 0.2em; }
+.order-line-edit-value:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+@media (pointer: coarse) {
+  .order-line-edit-value { min-height: 44px; }
+}
 .order-line-actions { grid-column: var(--line-actions-column, span 3 / span 3); flex-direction: var(--line-actions-direction, row); }
 .has-costs .order-line-actions { grid-column: var(--line-actions-column, auto); }
 @container (min-width: 650px) {

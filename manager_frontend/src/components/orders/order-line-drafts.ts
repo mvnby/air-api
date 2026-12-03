@@ -50,15 +50,16 @@ export const lineKey = (line: object) => {
   return keys.get(line)!;
 };
 
-export async function focusLineEditor(row: HTMLElement | null | undefined) {
-  await nextTick();
-  const field = row?.querySelector<HTMLTextAreaElement>('textarea');
+export function focusLineEditor(row: HTMLElement | null | undefined, fieldName?: string) {
+  if (!row) return;
+  const field = row.querySelector<HTMLInputElement | HTMLTextAreaElement>(fieldName ? `[name="${fieldName}"]` : 'textarea');
   if (!field) return;
   field.focus({ preventScroll: true });
   // Scroll only this order's workspace, never the page or a neighbouring card.
   const container = field.closest<HTMLElement>('[data-order-scroll]');
   if (container) {
-    const top = row!.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop;
+    const anchor = fieldName ? field.closest('label') ?? field : row;
+    const top = anchor.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop;
     container.scrollTo({ top: Math.max(0, top - 12), behavior: 'instant' });
   }
 }
