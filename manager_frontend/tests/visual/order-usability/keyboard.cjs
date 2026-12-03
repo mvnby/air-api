@@ -21,6 +21,7 @@ const scenarios = [
 const results = [];
 const settle = page => page.waitForTimeout(450);
 const box = async locator => { const value = await locator.boundingBox(); assert(value); return value; };
+const keyboardActions = '[data-order-keyboard-actions] [data-line-editor-actions]';
 async function viewport(page, height, offset = 0) {
   await page.evaluate(({ height, offset }) => {
     window.__keyboardViewport = { height, offset };
@@ -32,28 +33,33 @@ async function viewport(page, height, offset = 0) {
     window.visualViewport.dispatchEvent(new Event('scroll'));
   }, { height, offset });
 }
-async function measure(page, field, row) {
-  return page.evaluate(({ field, row }) => {
+async function measure(page, field) {
+  return page.evaluate(({ field, keyboardActions }) => {
     const vv = visualViewport, top = vv.offsetTop, bottom = top + vv.height;
     const rect = element => { const b = element.getBoundingClientRect(); return { x:b.x, y:b.y, width:b.width, height:b.height, bottom:b.bottom }; };
     const target = element => {
       const b = rect(element), hit = document.elementFromPoint(b.x+b.width/2, b.y+b.height/2);
       return { ...b, visible:b.y >= top-1 && b.bottom <= bottom+1, hit:hit === element || element.contains(hit) };
     };
-    const actions = row.querySelector('[data-line-editor-actions]'), buttons = actions.querySelectorAll('button');
+    const actions = document.querySelector(keyboardActions), buttons = actions.querySelectorAll('button');
+    const remove = actions.querySelector('button[aria-label^="Удалить"]');
     const scroll = document.querySelector('[data-order-scroll]'), area = rect(scroll);
-    return { field:target(field), commit:target(buttons[buttons.length-1]), cancel:target(buttons[buttons.length-2]), actions:rect(actions),
-      header:rect(document.querySelector('.order-header-unified')), innerHeight,
+    return { field:target(field), commit:target(buttons[buttons.length-1]), cancel:target(buttons[buttons.length-2]),
+      remove:remove && target(remove), actions:rect(actions),
+      header:rect(document.querySelector('.order-header-unified')), innerHeight, viewportBottom:bottom, pageScroll:scrollY,
       useful:Math.min(bottom, area.bottom, actions.getBoundingClientRect().top) - Math.max(top, area.y),
       footerHidden:getComputedStyle(document.querySelector('[data-testid="proposal-totals-bar"]')).display === 'none',
     };
-  }, { field:await field.elementHandle(), row:await row.elementHandle() });
+  }, { field:await field.elementHandle(), keyboardActions });
 }
 function accessible(state, cfg, label, checkField = true) {
   assert.equal(state.innerHeight, cfg.height, `${label}: layout viewport is unchanged`);
+  assert(Math.abs(state.viewportBottom - state.actions.bottom) <= 1,
+    `${label}: actions must reach the visible edge: ${JSON.stringify(state)}`);
   assert(state.header.height < 1 && state.footerHidden, `${label}: line keyboard session stays compact`);
   assert(state.useful >= (cfg.visible === 360 ? 200 : 300), `${label}: useful space ${state.useful}`);
   for (const key of checkField ? ['field','commit','cancel'] : ['commit','cancel']) assert(state[key].visible && state[key].hit, `${label}: ${key} is visible and hit-testable: ${JSON.stringify(state)}`);
+  if (cfg.existing) assert(state.remove?.visible && state.remove.hit, `${label}: remove is visible and hit-testable`);
 }
 async function tap(page, locator) {
   const b = await box(locator);
@@ -62,7 +68,7 @@ async function tap(page, locator) {
 async function chooseSuggestion(page, option, row, cfg) {
   const menu = row.locator('[data-line-suggestions]'); await option.waitFor();
   for (let attempt = 0; attempt < 6; attempt++) {
-    const bounds = await box(option), menuBox = await box(menu), actions = await box(row.locator('[data-line-editor-actions]'));
+    const bounds = await box(option), menuBox = await box(menu), actions = await box(page.locator(keyboardActions));
     const center = bounds.y+bounds.height/2;
     const hit = await option.evaluate(el => { const b=el.getBoundingClientRect(), h=document.elementFromPoint(b.x+b.width/2,b.y+b.height/2); return h===el || el.contains(h); });
     if (hit && center >= cfg.offset && center < cfg.offset+cfg.visible) { await tap(page, option); return; }
@@ -124,6 +130,8 @@ let browser;
         await page.getByTestId('add-service-line').waitFor();
         const autosave = page.getByRole('switch', { name:'Автосохранение заказа' });
         if (await autosave.getAttribute('aria-checked') === 'true') await autosave.click();
+        const workspace = page.getByRole('region', { name:'Рабочая область заказа' });
+        const workspaceHeight = (await box(workspace)).height;
         const total = () => page.getByTestId('proposal-grand-total').textContent().then(text => Number(text.replace(/[^\d.,-]/g,'').replace(',','.')));
         const beforeTotal = await total();
         const originalTitle = cfg.kind === 'product' ? fixture.getState().order.product_lines[0].product_title : fixture.getState().order.service_lines[0].service_title;
@@ -139,31 +147,63 @@ let browser;
           await chooseSuggestion(page, option, row, cfg); await settle(page);
         }
         const price = row.getByRole('spinbutton', { name:/^Цена/ }), quantity = row.getByRole('spinbutton', { name:/Кол-во/ });
-        await price.fill('650'); await price.focus(); await settle(page); accessible(await measure(page, price, row), cfg, 'price');
-        await quantity.fill('2'); await quantity.focus(); await settle(page); accessible(await measure(page, quantity, row), cfg, 'quantity');
+        await price.fill('650'); await price.focus(); await settle(page); accessible(await measure(page, price), cfg, 'price');
+        await quantity.fill('2'); await quantity.focus(); await settle(page); accessible(await measure(page, quantity), cfg, 'quantity');
         await page.locator('[data-order-scroll]').evaluate(el => { el.scrollTop = Math.max(0, el.scrollTop-70); }); await settle(page);
         // Intentional scrolling may move the old focus outside view; it must
         // not expand chrome or lose the action row. Refocusing reveals it again.
-        accessible(await measure(page, quantity, row), cfg, 'upward scroll', false);
+        accessible(await measure(page, quantity), cfg, 'upward scroll', false);
         await quantity.evaluate(el => el.blur()); await quantity.focus(); await settle(page);
-        accessible(await measure(page, quantity, row), cfg, 'refocused quantity');
-        const actions = row.locator('[data-line-editor-actions]'), buttons = actions.locator('button');
+        accessible(await measure(page, quantity), cfg, 'refocused quantity');
+        if (cfg.kind === 'product' && cfg.existing) {
+          const description = row.getByRole('textbox', { name:/Описание для клиента/ });
+          await description.focus();
+          const textKeyboard = { ...cfg, visible:cfg.visible - 52 };
+          await viewport(page, textKeyboard.visible, textKeyboard.offset); await settle(page);
+          // Model the browser moving the layout viewport after the keyboard resize.
+          // Only the document scrolls here; the visual viewport offset is unchanged.
+          await page.evaluate(() => {
+            document.body.style.minHeight = `${innerHeight + 90}px`;
+            window.scrollTo(0, 90);
+          });
+          await settle(page);
+          const panned = await measure(page, description);
+          assert.equal(panned.pageScroll, 90);
+          accessible(panned, textKeyboard, 'text keyboard after document scroll');
+          const scrollDistance = await page.locator('[data-order-scroll]').evaluate(el => {
+            const before = el.scrollTop;
+            el.scrollTop = el.scrollHeight;
+            return el.scrollTop - before;
+          });
+          assert(scrollDistance > 0, 'Order content still scrolls with the text keyboard open');
+          await settle(page);
+          accessible(await measure(page, description), textKeyboard, 'scroll to the end of the card', false);
+          await page.evaluate(() => {
+            window.scrollTo(0, 0);
+            document.body.style.removeProperty('min-height');
+          });
+          await viewport(page, cfg.height); await settle(page);
+          assert(await description.evaluate(el => el === document.activeElement), 'Closing the keyboard keeps the field focused');
+          assert.equal(await row.locator('[data-line-editor-actions]').count(), 1, 'Actions return to the still-open row');
+          assert(await page.getByTestId('proposal-totals-bar').isVisible(), 'Normal footer returns while editing');
+          await viewport(page, cfg.visible, cfg.offset); await settle(page);
+        }
+        const actions = page.locator(keyboardActions), buttons = actions.locator('button');
         const commit = buttons.last(), cancel = buttons.nth((await buttons.count())-2);
         if (cfg.action === 'commit') {
           await quantity.fill('0'); await tap(page, commit); await page.waitForTimeout(100);
           assert.equal(await quantity.evaluate(el => el === document.activeElement), true, 'Invalid quantity receives focus without dismissing keyboard');
-          accessible(await measure(page, quantity, row), cfg, 'invalid quantity');
+          accessible(await measure(page, quantity), cfg, 'invalid quantity');
           await quantity.fill('2');
         }
         if (cfg.focus === 'title') { await title.focus(); await settle(page); }
         const focused = cfg.focus === 'title' ? title : quantity;
-        const before = await measure(page, focused, row); accessible(before, cfg, 'before first touch');
+        const before = await measure(page, focused); accessible(before, cfg, 'before first touch');
         await shot('before'); const expectedTitle = await title.inputValue();
-        await row.evaluate(el => {
+        await actions.evaluate(action => {
           window.__keyboardEvents=[];
           for (const type of ['touchstart','mousedown','focusout','focusin','mouseup','click']) document.addEventListener(type, event => {
-            const action=el.querySelector('[data-line-editor-actions]');
-            window.__keyboardEvents.push({ type, y:action?.getBoundingClientRect().y, target:event.target.getAttribute?.('aria-label') || event.target.textContent?.slice(0,80), height:visualViewport.height });
+            window.__keyboardEvents.push({ type, y:action.getBoundingClientRect().y, target:event.target.getAttribute?.('aria-label') || event.target.textContent?.slice(0,80), height:visualViewport.height });
           }, true);
         });
         await tap(page, cfg.action === 'commit' ? commit : cancel); await page.waitForTimeout(100);
@@ -181,6 +221,7 @@ let browser;
         await shot('after-first-touch');
         await viewport(page, cfg.height); await settle(page);
         assert.equal(await page.locator('[data-order-keyboard-line]').count(), 0, 'Keyboard restore releases line layout');
+        assert.equal((await box(workspace)).height, workspaceHeight, 'Order workspace restores its original height');
         assert(await page.getByTestId('proposal-totals-bar').isVisible(), 'Normal footer returns');
         assert.equal(fixture.getState().patches.length, 0, 'Manual-mode touch checks never save the order');
         assert.deepEqual(errors, []); results.push({ name, cfg, before, events, beforeTotal, afterTotal:await total() });

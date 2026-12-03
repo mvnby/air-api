@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { ChevronDown, FileText, UsersRound } from 'lucide-vue-next';
 import { hasLineEdits } from './order-line-drafts';
-import { useOrderKeyboardViewport } from '../../composables/useOrderKeyboardViewport';
+import { orderLineKeyboardFooterKey, useOrderKeyboardViewport } from '../../composables/useOrderKeyboardViewport';
 import { defineManagerAsyncComponent } from '../../services/manager-async-component';
 import { readOrderProposalContext } from '../../services/order-navigation';
 import { replaceManagerLocation } from '../../services/manager-navigation-history';
-import { computed, nextTick, onScopeDispose, ref, toRaw, watch } from 'vue';
+import { computed, nextTick, onScopeDispose, provide, ref, toRaw, watch } from 'vue';
 import OrderResponsiblePanel from './OrderResponsiblePanel.vue';
 import { useOrderResponsibility } from '../../composables/useOrderResponsibility';
 import type { OrderWithResponsibility } from '../../services/order-responsibility';
@@ -77,9 +77,11 @@ const emit = defineEmits<{
 }>();
 
 const drawerScrollContainer = ref<HTMLElement | null>(null);
-const { keyboardOpen, lineKeyboardOpen, keyboardStyle } = useOrderKeyboardViewport(
+const { keyboardOpen, lineKeyboardOpen, activeForm, keyboardStyle } = useOrderKeyboardViewport(
   drawerScrollContainer, () => props.modelValue ? props.order?.id : null,
 );
+const keyboardFooter = ref<HTMLElement | null>(null);
+provide(orderLineKeyboardFooterKey, { activeForm, target: keyboardFooter });
 const workspaceScrollContainer = ref<HTMLElement | null>(null);
 const proposalClientPreview = ref(false);
 const proposalPanelRef = ref<InstanceType<typeof OrderAsyncPanel> | null>(null);
@@ -726,6 +728,8 @@ const onWorkspaceKeydown = async (event: KeyboardEvent) => {
 };
 
 defineExpose({ prepareToLeave });
+const workspaceFieldsDisabled = computed(() => draftBlocked.value || waiting.busy.value
+  || proposalActionLoading.value || installationAttaching.value || sourceApplying.value);
 </script>
 
 <template>
@@ -809,7 +813,7 @@ defineExpose({ prepareToLeave });
             {{ displayFormError }}
           </p>
           <OrderDraftRecovery v-if="draftBlocked" :conflicts="draftConflicts" @resolve="resolveDraftConflict" />
-          <fieldset :disabled="draftBlocked || waiting.busy.value || proposalActionLoading || installationAttaching || sourceApplying" class="min-w-0">
+          <fieldset :disabled="workspaceFieldsDisabled" class="min-w-0">
             <TenderWorkflowPanel v-if="order && !proposalClientPreview && (order.lead_source === 'email' || order.lead_source === 'belzakupki')" :order-id="order.id" />
             <section v-if="proposalMounted" v-show="activeWorkspaceSection === 'proposal'" :key="`proposal-${order?.id}`" class="min-w-0" data-order-usage="workspace-proposal-panel">
               <OrderManagerLabels v-show="!proposalClientPreview" v-model="managerLabels" />
@@ -944,6 +948,13 @@ defineExpose({ prepareToLeave });
           </div>
         </div>
       </div>
+      <fieldset
+        v-show="lineKeyboardOpen && activeWorkspaceSection === 'proposal' && !proposalClientPreview"
+        ref="keyboardFooter"
+        :disabled="workspaceFieldsDisabled"
+        data-order-keyboard-actions
+        class="min-w-0 shrink-0 px-3"
+      />
       <OrderProposalTotalsBar
         v-show="!lineKeyboardOpen"
         v-if="activeWorkspaceSection === 'proposal'"
