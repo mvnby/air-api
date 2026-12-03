@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import MeasurementUnitInput from '../../../components/ui/MeasurementUnitInput.vue';
 import { Trash2 } from 'lucide-vue-next';
 import { formatMoneyAmount } from '../model/document-formatters';
 import MoneyAmount from '../../../components/money/MoneyAmount.vue';
@@ -54,7 +55,7 @@ defineProps<{ lines: WaybillProductLine[] }>();
           >
             <textarea v-model="component.title" class="field-input min-h-[38px] resize-none text-xs" rows="1" placeholder="Название позиции" />
             <input v-model="component.country" class="field-input h-9 text-xs" placeholder="Страна" />
-            <input v-model="component.unit" class="field-input h-9 text-xs" placeholder="Ед." />
+            <MeasurementUnitInput aria-label="Единица измерения" v-model="component.unit" class="field-input h-9 text-xs" placeholder="Ед." />
             <input
               :value="component.quantity_per_parent"
               type="number"

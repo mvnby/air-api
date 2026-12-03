@@ -52,6 +52,13 @@ async function widthCheck(browser,width) {
         const info = compose.getByText('Страна · шт.', {exact:true}).first();
         await info.click();
         await compose.getByLabel('Страна', {exact:true}).first().fill('Малайзия');
+        const units = compose.getByRole('combobox', {name:'Единица', exact:true});
+        await units.first().click();
+        await page.getByRole('option', {name:/^Комплект/}).click();
+        assert.equal(await units.first().inputValue(), 'компл.');
+        await compose.getByText('Страна · шт.', {exact:true}).click();
+        await units.nth(1).fill('коробка крепежа');
+        await units.nth(1).blur();
         await compose.scrollIntoViewIfNeeded();
         for(const item of await compose.locator('input:visible,textarea:visible,button:visible,label:visible,strong:visible').all()) {
           const box=await item.boundingBox();
@@ -71,7 +78,10 @@ async function widthCheck(browser,width) {
       const row=payload.waybill_composition.lines[0];
       assert.equal(row.order_product_line_id,10);
       assert.deepEqual(row.components?.map(item=>item.unit_price) || null,kind==='tn2'?['2465.00','4935.00']:null);
-      if (kind === 'tn2') assert.deepEqual(row.components.map(item=>item.country),['Малайзия','']);
+      if (kind === 'tn2') {
+        assert.deepEqual(row.components.map(item=>item.country),['Малайзия','']);
+        assert.deepEqual(row.components.map(item=>item.unit),['компл.','коробка крепежа']);
+      }
       else assert.equal(row.whole_country,'Беларусь');
       assert.equal(payload.document_type,kind);
     }

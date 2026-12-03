@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import MeasurementUnitInput from '../../../components/ui/MeasurementUnitInput.vue';
 import { amendmentChangeAmount } from '../model/contract-amendment';
 import type { ContractAmendmentTerms_Input } from '../../../client';
 const model = defineModel<ContractAmendmentTerms_Input>({ required: true });
@@ -11,7 +12,7 @@ const model = defineModel<ContractAmendmentTerms_Input>({ required: true });
     <div v-for="(work, index) in model.works" :key="index" class="grid gap-2 rounded-xl border p-3 sm:grid-cols-4" data-testid="amendment-work">
       <label class="field sm:col-span-4">Дополнительная работа<input v-model="work.title" class="input" maxlength="1500" required data-testid="amendment-work-title" /></label>
       <label class="field">Количество<input v-model="work.quantity" type="number" class="input" min="0.001" max="1000000" step="0.001" required data-testid="amendment-work-quantity" /></label>
-      <label class="field">Единица<input v-model="work.unit" class="input" maxlength="40" required /></label>
+      <label class="field">Единица<MeasurementUnitInput v-model="work.unit" class="input" maxlength="40" required /></label>
       <label class="field">Цена, BYN<input v-model="work.unit_price" type="number" class="input" min="0.01" step="0.01" required data-testid="amendment-work-price" /></label>
       <button v-if="model.works.length > 1" class="self-end text-sm text-rose-700" type="button" @click="model.works.splice(index, 1)">Убрать работу</button>
     </div>
@@ -26,5 +27,5 @@ const model = defineModel<ContractAmendmentTerms_Input>({ required: true });
 
 <style scoped>
 .field { @apply flex flex-col gap-1 text-xs font-semibold text-slate-600 dark:text-slate-300; }
-.input { @apply w-full rounded-lg border border-slate-200 bg-white p-2 text-sm font-normal text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white; }
+.field :deep(.input) { @apply w-full rounded-lg border border-slate-200 bg-white p-2 text-sm font-normal text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white; }
 </style>
