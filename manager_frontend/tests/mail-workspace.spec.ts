@@ -4,6 +4,7 @@ import MailDraftEditor from '../src/components/mail/MailDraftEditor.vue';
 import MailMessageContent from '../src/components/mail/MailMessageContent.vue';
 import MailView from '../src/views/MailView.vue';
 import { mailApi, type MailMessage } from '../src/services/mail-workspace-api';
+import { startManagerNavigation } from '../src/services/manager-navigation-history';
 import { canNavigateAway } from '../src/services/unsaved-navigation-guard';
 import { ManagerMailService } from '../src/client';
 import OrderEmailHistory from '../src/components/orders/OrderEmailHistory.vue';
@@ -12,6 +13,14 @@ const account = { id: 'system', email: 'office@example.com', name: 'Компан
 const draft = (overrides: Partial<MailMessage> = {}): MailMessage => ({ id: 80, version: 1, status: 'draft', folder: 'drafts', account_id: 'system', sender_email: account.email, sender_name: account.name, to: [], cc: [], bcc: [], subject: '', body_text: '', attachments: [], order_id: null, customer_id: null, manager_url: '/manager/mail?emailId=80', error: null, created_at: '2026-10-13T10:00:00Z', updated_at: '2026-10-13T10:00:00Z', sent_at: null, confirmed_version: null, content_hash: 'sha256-approved', csrf_token: 'csrf-preview', ...overrides });
 let wrapper: VueWrapper | undefined;
 const button = (text: string) => wrapper!.findAll('button').find(item => item.text() === text)!;
+
+const currentHref = () => window.location.pathname + window.location.search;
+let stopNavigation: (() => void) | undefined;
+function mountMailbox() {
+  const updateLocation = (location: string) => { void wrapper!.setProps({ location }); };
+  stopNavigation = startManagerNavigation(updateLocation, currentHref);
+  return mount(MailView, { attachTo: document.body, props: { location: currentHref(), 'onUpdate:location': updateLocation } });
+}
 
 beforeEach(() => {
   window.history.replaceState({}, '', '/manager/mail');
@@ -24,7 +33,7 @@ beforeEach(() => {
   vi.spyOn(mailApi, 'approve').mockResolvedValue(draft({ confirmed_version: 1 }));
   vi.spyOn(mailApi, 'send').mockResolvedValue(draft({ status: 'sent', folder: 'outbox' }));
 });
-afterEach(() => { wrapper?.unmount(); wrapper = undefined; vi.restoreAllMocks(); vi.useRealTimers(); });
+afterEach(() => { stopNavigation?.(); stopNavigation = undefined; wrapper?.unmount(); wrapper = undefined; vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
 describe('server-backed mail drafts', () => {
   it('saves an unfinished draft without recipients or links before navigation and never sends it', async () => {
@@ -213,12 +222,93 @@ describe('server-backed mail drafts', () => {
 });
 
 describe('standalone mailbox', () => {
+  it.each(['button', 'history'])('restores a filtered list entry and its scroll position with %s Back', async mode => {
+    const href = '/manager/mail/drafts?q=invoice&status=draft&orderId=42&page=2';
+    window.history.replaceState({}, '', href);
+    vi.mocked(mailApi.list).mockResolvedValue({ items: [draft()], total: 45, page: 2, limit: 30 });
+    const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    wrapper = mountMailbox();
+    await flushPromises();
+    const listEntry = window.history.state.managerNavigation.id;
+    vi.stubGlobal('scrollY', 420);
+    await wrapper.get('button[data-mail-id="80"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[aria-label="Редактор черновика"]').exists()).toBe(true);
+    expect(window.history.state.managerNavigation.id).not.toBe(listEntry);
+    vi.stubGlobal('scrollY', 0);
+    if (mode === 'history') window.history.back();
+    else await button('Назад к письмам').trigger('click');
+    await vi.waitFor(() => expect(scroll).toHaveBeenLastCalledWith(0, 420));
+    expect(currentHref()).toBe(href);
+    expect(window.history.state.managerNavigation.id).toBe(listEntry);
+    expect(mailApi.list).toHaveBeenLastCalledWith({ folder: 'drafts', q: 'invoice', status: 'draft', order_id: 42, page: 2, limit: 30 });
+    expect(document.activeElement).toBe(wrapper.get('button[data-mail-id="80"]').element);
+  });
+
+  it('fetches a linked message independently of the list and lets the user retry in the open pane', async () => {
+    window.history.replaceState({}, '', '/manager/mail?emailId=80');
+    vi.mocked(mailApi.accounts).mockImplementation(() => new Promise(() => {}));
+    vi.mocked(mailApi.list).mockImplementation(() => new Promise(() => {}));
+    vi.mocked(mailApi.get).mockRejectedValueOnce(new Error('Ошибка чтения'));
+    wrapper = mountMailbox();
+    expect(wrapper.get('[aria-label="Открытое письмо"]').text()).toContain('Загружаем письмо');
+    await flushPromises();
+    expect(wrapper.get('[aria-label="Открытое письмо"] [role="alert"]').text()).toContain('Ошибка чтения');
+    await button('Повторить').trigger('click');
+    await flushPromises();
+    expect(wrapper.get('[aria-label="Редактор черновика"]').text()).toContain('Черновик #80');
+    await button('Назад к письмам').trigger('click');
+    await flushPromises();
+    expect(currentHref()).toBe('/manager/mail/drafts');
+  });
+
+  it('retries order compose with the same command key and consumes the compose link on success', async () => {
+    window.history.replaceState({}, '', '/manager/mail/?orderId=42&customerId=17&compose=1');
+    vi.mocked(mailApi.create).mockRejectedValueOnce(new Error('Ответ потерян'));
+    wrapper = mountMailbox();
+    await flushPromises();
+    await button('Повторить').trigger('click');
+    await flushPromises();
+    const calls = vi.mocked(mailApi.create).mock.calls;
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toEqual([{ account_id: 'system', order_id: 42, customer_id: 17 }, expect.any(String)]);
+    expect(calls[1]).toEqual(calls[0]);
+    expect(currentHref()).toBe('/manager/mail/drafts?orderId=42&emailId=80');
+    expect(mailApi.send).not.toHaveBeenCalled();
+  });
+
+  it('keeps focus in the search interaction and counts only applied filters', async () => {
+    wrapper = mountMailbox();
+    await flushPromises();
+    const toggle = wrapper.get('button[aria-controls="mail-filters"]');
+    await toggle.trigger('click');
+    const input = wrapper.get('input[type="search"]');
+    expect(document.activeElement).toBe(input.element);
+    await input.setValue('unapplied');
+    await input.trigger('keydown.esc');
+    expect(document.activeElement).toBe(toggle.element);
+    expect(toggle.attributes('aria-label')).toBe('Поиск и фильтры');
+    await toggle.trigger('click');
+    expect((input.element as HTMLInputElement).value).toBe('');
+    await input.setValue('запрос');
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    expect(toggle.attributes('aria-label')).toContain('активно: 1');
+    expect(document.activeElement).toBe(toggle.element);
+    await toggle.trigger('click');
+    await button('Сбросить фильтры').trigger('click');
+    await flushPromises();
+    expect(currentHref()).toBe('/manager/mail/inbox');
+    expect(toggle.attributes('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(toggle.element);
+  });
+
   it('replies to Reply-To and keeps threading and the complete detail body', async () => {
     window.history.replaceState({}, '', '/manager/mail?emailId=-7');
     vi.mocked(mailApi.get).mockResolvedValue(draft({ id: -7, folder: 'inbox', status: 'received',
       sender_email: 'no-reply@example.test', reply_to: ['sales@example.test'], message_id: '<parent@example.test>',
       references: ['<root@example.test>'], body_text: 'Long full body\nFinal detail line' }));
-    wrapper = mount(MailView);
+    wrapper = mountMailbox();
     await flushPromises();
     await button('Ответить').trigger('click');
     await flushPromises();
@@ -227,7 +317,7 @@ describe('standalone mailbox', () => {
       to: ['sales@example.test'], in_reply_to: '<parent@example.test>',
       references: ['<root@example.test>', '<parent@example.test>'],
       body_text: expect.stringContaining('> Final detail line'),
-    }));
+    }), expect.any(String));
   });
 
   it('shows active and uncertain send results in order history without offering a blind retry', async () => {
@@ -250,7 +340,7 @@ describe('standalone mailbox', () => {
 
   it('loads inbox mail from the existing mailbox only after an explicit refresh', async () => {
     vi.spyOn(mailApi, 'sync').mockResolvedValue({ processed: 1, captured: 1, skipped: 0 });
-    wrapper = mount(MailView);
+    wrapper = mountMailbox();
     await flushPromises();
     expect(mailApi.sync).not.toHaveBeenCalled();
     await button('Обновить почту').trigger('click');
@@ -261,7 +351,7 @@ describe('standalone mailbox', () => {
   });
   it('opens an MCP draft deep link and edits it through the same server draft', async () => {
     window.history.replaceState({}, '', '/manager/mail?emailId=80');
-    wrapper = mount(MailView);
+    wrapper = mountMailbox();
     await flushPromises();
     expect(mailApi.get).toHaveBeenCalledWith(80);
     await wrapper.get('input[aria-label="Тема"]').setValue('Правка из Manager');
@@ -271,11 +361,11 @@ describe('standalone mailbox', () => {
   });
 
   it('creates a mail draft without requiring an order or customer', async () => {
-    wrapper = mount(MailView);
+    wrapper = mountMailbox();
     await flushPromises();
     await button('Новое письмо').trigger('click');
     await flushPromises();
-    expect(mailApi.create).toHaveBeenCalledWith({ account_id: 'system' });
+    expect(mailApi.create).toHaveBeenCalledWith({ account_id: 'system' }, expect.any(String));
     expect(wrapper.find('input[aria-label="Кому"]').exists()).toBe(true);
     expect(mailApi.send).not.toHaveBeenCalled();
   });
@@ -291,10 +381,11 @@ describe('standalone mailbox', () => {
 
   it('keeps the legacy outbox URL and searches the selected folder', async () => {
     window.history.replaceState({}, '', '/manager/mail/outbox?orderId=42');
-    wrapper = mount(MailView);
+    wrapper = mountMailbox();
     await flushPromises();
     expect(mailApi.list).toHaveBeenCalledWith(expect.objectContaining({ folder: 'outbox', order_id: 42 }));
-    await wrapper.get('input[aria-label="Поиск писем"]').setValue('A2E200-AI38-01');
+    await wrapper.get('button[aria-controls="mail-filters"]').trigger('click');
+    await wrapper.get('input[type="search"]').setValue('A2E200-AI38-01');
     await wrapper.get('form').trigger('submit');
     await flushPromises();
     expect(mailApi.list).toHaveBeenLastCalledWith(expect.objectContaining({ folder: 'outbox', q: 'A2E200-AI38-01', page: 1, limit: 30 }));
@@ -302,7 +393,7 @@ describe('standalone mailbox', () => {
 
   it('does not carry an outgoing status into the inbox where it would hide all messages', async () => {
     window.history.replaceState({}, '', '/manager/mail/outbox?status=sent');
-    wrapper = mount(MailView);
+    wrapper = mountMailbox();
     await flushPromises();
     await button('Входящие').trigger('click');
     await flushPromises();

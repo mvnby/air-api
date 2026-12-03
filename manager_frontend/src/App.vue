@@ -538,7 +538,7 @@ watch(currentPath, enforceAuthorizedLocation);
       <InstallationMaterialCostsView v-else-if="authorizedView === 'installation-materials'" :key="currentLocation" />
       <TariffsView v-else-if="authorizedView === 'tariffs'" :key="currentLocation" />
       <ServiceEstimatesView v-else-if="authorizedView === 'service-estimates'" :key="currentLocation" />
-      <MailView v-else-if="authorizedView === 'mail'" :key="currentLocation" />
+      <MailView v-else-if="authorizedView === 'mail'" :key="auth?.tenant_id" v-model:location="currentLocation" />
       <BankReceiptsView v-else-if="authorizedView === 'payments'" :key="currentLocation" />
       <TagsView v-else-if="authorizedView === 'tags'" :key="currentLocation" />
       <BrandsView v-else-if="authorizedView === 'brands'" :key="currentLocation" />
