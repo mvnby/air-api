@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import MeasurementUnitInput from '../../../components/ui/MeasurementUnitInput.vue';
 import { computed, ref, watch } from 'vue';
 import { ManagerDocumentSystemService, type WaybillComponent, type WaybillComposition_Input, type WaybillSourceLine } from '../../../client';
 import { getApiErrorMessage } from '../../../utils/api-errors';
@@ -111,7 +112,7 @@ watch(selection, value => emit('change', value), { immediate: true, flush: 'sync
             <summary class="cursor-pointer text-xs text-slate-600 dark:text-slate-300">{{ part.country || 'Страна' }} · {{ part.unit || 'Единица' }}</summary>
             <div class="mt-2 grid grid-cols-2 gap-2">
               <label>Страна<input v-model="part.country" maxlength="160" placeholder="Если известна" /></label>
-              <label>Единица<input v-model="part.unit" maxlength="40" /></label>
+              <label>Единица<MeasurementUnitInput v-model="part.unit" maxlength="40" /></label>
             </div>
           </details>
           <button type="button" class="col-span-2 w-fit min-h-8 text-xs text-slate-600 underline dark:text-slate-300" @click="group.parts.splice(index, 1)">Убрать позицию</button>
@@ -127,7 +128,7 @@ watch(selection, value => emit('change', value), { immediate: true, flush: 'sync
 <style scoped>
 .part-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
 .part-grid label { @apply flex min-w-0 flex-col justify-between gap-1 break-words text-xs font-semibold; }
-.part-grid input, .part-grid textarea { @apply min-h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-2 text-sm font-normal dark:border-slate-600 dark:bg-slate-950; }
+.part-grid :deep(input), .part-grid textarea { @apply min-h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-2 text-sm font-normal dark:border-slate-600 dark:bg-slate-950; }
 .part-grid textarea { @apply resize-y py-2; }
 @media (max-width: 350px) {
   .part-grid { grid-template-columns: minmax(0, 1fr); }

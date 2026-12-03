@@ -4,6 +4,22 @@ import OrderProposalClientPreview from '../src/components/orders/OrderProposalCl
 import type { ProductLine, ServiceLine } from '../src/components/orders/order-editor-types';
 
 describe('OrderProposalClientPreview', () => {
+  it('shows the committed unit of each service as it will appear in the document', () => {
+    const service: ServiceLine = { title: 'Прокладка трассы', quantity: 3, price: 20, cost: 0 };
+    const wrapper = mount(OrderProposalClientPreview, { props: {
+      productLines: [],
+      serviceLines: [
+        { ...service, unit: 'м' },
+        { ...service, unit: 'черновик', editor: { original: { ...service, unit: 'выезд бригады' } } },
+        service,
+      ],
+    } });
+    expect(wrapper.text()).toContain('3 м');
+    expect(wrapper.text()).toContain('3 выезд бригады');
+    expect(wrapper.text()).toContain('3 шт.');
+    expect(wrapper.text()).not.toContain('черновик');
+  });
+
   it('shows customer text and canonical frozen installation lines without internal or invented details', () => {
     const products: ProductLine[] = [{
       product_id: 501,

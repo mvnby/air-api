@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import MeasurementUnitInput from './ui/MeasurementUnitInput.vue';
 import { useCatalogAccess } from "../composables/useCatalogAccess";
 const { canManagePlatform, canDeleteCatalog } = useCatalogAccess();
 import { useCatalogUsage } from '../composables/useCatalogUsage';
@@ -1864,9 +1865,9 @@ defineExpose({ save, isDirty, loading });
                                         class="field-input h-9 min-w-0 text-xs"
                                         placeholder="Страна"
                                     />
-                                    <input
+                                    <MeasurementUnitInput
                                         v-model="component.unit"
-                                        type="text"
+                                        aria-label="Единица измерения"
                                         class="field-input h-9 min-w-0 text-xs"
                                         placeholder="Ед."
                                     />
