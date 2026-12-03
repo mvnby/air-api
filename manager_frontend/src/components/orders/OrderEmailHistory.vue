@@ -4,6 +4,7 @@ import { AlertTriangle, CheckCircle2, ChevronDown, Clock3, Copy, ExternalLink, R
 import { ManagerMailService } from '../../client';
 import type { OutgoingEmailResponse } from '../../client';
 import { getApiErrorMessage } from '../../utils/api-errors';
+import { navigateManager } from '../../services/manager-navigation-history';
 import { mailStatusLabel } from '../../services/mail-workspace-api';
 
 const props = defineProps<{
@@ -86,13 +87,11 @@ const loadEmails = async () => {
 };
 
 const openEmail = (email: OutgoingEmailResponse) => {
-  window.history.pushState({}, '', `/manager/mail/outbox?orderId=${props.orderId}&emailId=${email.id}`);
-  window.dispatchEvent(new PopStateEvent('popstate'));
+  void navigateManager(`/manager/mail/outbox?orderId=${props.orderId}&emailId=${email.id}`);
 };
 
 const openOutbox = (compose = false) => {
-  window.history.pushState({}, '', `/manager/mail/${compose ? '' : 'outbox'}?orderId=${props.orderId}${compose ? '&compose=1' : ''}`);
-  window.dispatchEvent(new PopStateEvent('popstate'));
+  void navigateManager(`/manager/mail/${compose ? '' : 'outbox'}?orderId=${props.orderId}${compose ? '&compose=1' : ''}`);
 };
 
 watch(

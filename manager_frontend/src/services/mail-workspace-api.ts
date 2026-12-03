@@ -8,7 +8,7 @@ export type MailAttachment = Required<MailAttachmentResponse>;
 export type MailMessage = Omit<MailMessageResponse, 'attachments'> & Required<Pick<MailMessageResponse, 'to' | 'cc' | 'bcc' | 'subject' | 'body_text' | 'order_id' | 'customer_id'>> & { attachments: MailAttachment[] };
 export type MailDraftFields = MailDraftCreatePayload;
 export type MailListFilters = { folder: MailFolder; page: number; limit: number; q?: string; status?: string; order_id?: number };
-export const mailCommandKey = () => crypto.randomUUID();
+export const mailCommandKey = (): string => crypto.randomUUID();
 
 export const mailApi = {
   sync(): Promise<IncomingMailSyncResponse> {
@@ -32,8 +32,8 @@ export const mailApi = {
   suggest(id: number, version: number): Promise<{ version: number; subject: string; body_text: string }> {
     return request(OpenAPI, { method: 'POST', url: '/api/manager/mail/drafts/{id}/suggest', path: { id }, body: { expected_version: version }, mediaType: 'application/json' });
   },
-  copy(id: number, expectedVersion: number): Promise<MailMessage> {
-    return request(OpenAPI, { method: 'POST', url: '/api/manager/mail/messages/{id}/copy', path: { id }, body: { expected_version: expectedVersion }, mediaType: 'application/json', headers: { 'Idempotency-Key': mailCommandKey() } });
+  copy(id: number, expectedVersion: number, key = mailCommandKey()): Promise<MailMessage> {
+    return request(OpenAPI, { method: 'POST', url: '/api/manager/mail/messages/{id}/copy', path: { id }, body: { expected_version: expectedVersion }, mediaType: 'application/json', headers: { 'Idempotency-Key': key } });
   },
   update(id: number, expectedVersion: number, fields: MailDraftFields, key = mailCommandKey()): Promise<MailMessage> {
     return request(OpenAPI, { method: 'PATCH', url: '/api/manager/mail/drafts/{id}', path: { id }, body: { ...fields, expected_version: expectedVersion }, mediaType: 'application/json', headers: { 'Idempotency-Key': key } });

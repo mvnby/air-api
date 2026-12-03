@@ -5,7 +5,7 @@ import { mailApi, type MailAccount, type MailMessage } from '../../services/mail
 import { getApiErrorMessage } from '../../utils/api-errors';
 import MailMessageContent from './MailMessageContent.vue';
 
-const props = defineProps<{ initial: MailMessage; accounts: MailAccount[] }>();
+const props = defineProps<{ initial: MailMessage; accounts: MailAccount[]; accountsLoading?: boolean; mailbox?: boolean }>();
 const emit = defineEmits<{ saved: [message: MailMessage]; close: []; deleted: []; sent: [message: MailMessage] }>();
 const { draft, model, dirty, saving, busy, error, hasConflict, preview, sendUncertain, editable, saveLabel, save, reload, showPreview, sendVisible, confirmOnly, changeAttachment } = useMailDraft(props.initial, message => {
   emit('saved', message);
@@ -47,18 +47,19 @@ const upload = async (event: Event) => {
 const remove = async () => {
   if (busy.value || !await save()) return;
   busy.value = true;
-  try { await mailApi.remove(draft.value.id, draft.value.version); emit('deleted'); }
-  catch (cause) { error.value = getApiErrorMessage(cause); }
+  try { await mailApi.remove(draft.value.id, draft.value.version); }
+  catch (cause) { error.value = getApiErrorMessage(cause); return; }
   finally { busy.value = false; }
+  emit('deleted');
 };
 defineExpose({ save: async () => !busy.value && await save(), applySuggestion });
 </script>
 
 <template>
-  <section class="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900" aria-label="Редактор черновика">
+  <section class="min-w-0 space-y-4 rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900" aria-label="Редактор черновика">
     <header class="flex flex-wrap items-center justify-between gap-3">
       <div><h2 class="text-lg font-bold">{{ preview && chatGptReview ? 'Проверка перед отправкой' : draft.status === 'draft' ? 'Черновик' : 'Результат отправки' }} #{{ draft.id }}</h2><p class="text-sm text-slate-500" aria-live="polite" data-testid="mail-save-state">{{ saveLabel }}</p></div>
-      <button type="button" class="rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700" :disabled="busy || saving" @click="close">{{ dirty ? 'Сохранить и закрыть' : 'Закрыть' }}</button>
+      <button type="button" class="rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700" :class="{ 'hidden lg:inline-flex': mailbox }" :disabled="busy || saving" @click="close">{{ dirty ? 'Сохранить и закрыть' : 'Закрыть' }}</button>
     </header>
 
     <template v-if="preview && chatGptReview">
@@ -74,8 +75,8 @@ defineExpose({ save: async () => !busy.value && await save(), applySuggestion })
     <MailMessageContent v-else-if="draft.status !== 'draft'" :message="draft" hide-outcome />
     <template v-else>
       <p v-if="draft.confirmed_version === draft.version && !dirty" class="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800 dark:bg-emerald-950 dark:text-emerald-100" role="status">Версия {{ draft.version }} подтверждена и ещё не отправлена. Можно поручить отправку подключённому ChatGPT с разрешением на отправку почты. Изменения требуют новой проверки.</p>
-      <fieldset class="space-y-4 disabled:opacity-70" :disabled="!editable || hasConflict">
-        <label class="block"><span class="text-sm font-semibold">Отправитель</span><select v-model="model.account_id" aria-label="Отправитель" class="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"><option v-if="!accounts.length" :value="model.account_id">Нет доступного настроенного аккаунта</option><option v-for="account in accounts" :key="account.id" :value="account.id">{{ account.name }} &lt;{{ account.email }}&gt;</option></select></label>
+      <fieldset class="min-w-0 space-y-4 disabled:opacity-70" :disabled="!editable || hasConflict">
+        <label class="block"><span class="text-sm font-semibold">Отправитель</span><select v-model="model.account_id" aria-label="Отправитель" class="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"><option v-if="!accounts.length" :value="model.account_id">{{ accountsLoading ? 'Загружаем аккаунты…' : 'Нет доступного настроенного аккаунта' }}</option><option v-for="account in accounts" :key="account.id" :value="account.id">{{ account.name }} &lt;{{ account.email }}&gt;</option></select></label>
         <div class="grid gap-3 sm:grid-cols-2"><label class="block sm:col-span-2"><span class="text-sm font-semibold">Кому</span><input v-model="model.to" aria-label="Кому" class="mt-1 w-full rounded-xl border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700" placeholder="supplier@example.com" /><span class="text-xs text-slate-500">Несколько адресов разделяйте запятой. Для разных поставщиков создавайте отдельные письма.</span></label><label class="block"><span class="text-sm font-semibold">Копия</span><input v-model="model.cc" aria-label="Копия" class="mt-1 w-full rounded-xl border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700" /></label><label class="block"><span class="text-sm font-semibold">Скрытая копия</span><input v-model="model.bcc" aria-label="Скрытая копия" class="mt-1 w-full rounded-xl border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700" /></label></div>
         <label class="block"><span class="text-sm font-semibold">Тема</span><input v-model="model.subject" aria-label="Тема" class="mt-1 w-full rounded-xl border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700" /></label>
         <label class="block"><span class="text-sm font-semibold">Текст и подпись</span><textarea v-model="model.body_text" aria-label="Текст" rows="12" class="mt-1 w-full rounded-xl border border-slate-300 bg-transparent px-3 py-2 text-sm leading-6 dark:border-slate-700" /></label>
@@ -95,7 +96,7 @@ defineExpose({ save: async () => !busy.value && await save(), applySuggestion })
     </template>
     <div ref="feedback" class="space-y-3" data-testid="mail-feedback">
       <p v-if="outcomeMessage" role="alert" class="rounded-xl bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950 dark:text-red-200">{{ outcomeMessage }}</p>
-      <p v-if="!accounts.length && draft.status === 'draft'" class="text-sm text-amber-700 dark:text-amber-300">Отправка недоступна: у вашей компании нет доступного настроенного почтового аккаунта.</p>
+      <p v-if="!accountsLoading && !accounts.length && draft.status === 'draft'" class="text-sm text-amber-700 dark:text-amber-300">Отправка недоступна: у вашей компании нет доступного настроенного почтового аккаунта.</p>
       <button v-if="hasConflict || sendUncertain || ['sending', 'pending', 'unknown'].includes(draft.status)" type="button" class="text-sm font-semibold text-brand-700 dark:text-brand-300" :disabled="busy || saving" @click="reload">{{ hasConflict ? 'Открыть актуальную версию (заменит текст в форме)' : 'Проверить статус' }}</button>
     </div>
   </section>

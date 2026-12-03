@@ -1,158 +1,262 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
-import { Mail, Plus, RefreshCw } from 'lucide-vue-next';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { ArrowLeft, ChevronRight, LoaderCircle, Paperclip, RefreshCw } from 'lucide-vue-next';
 import MailDraftEditor from '../components/mail/MailDraftEditor.vue';
 import MailMessageContent from '../components/mail/MailMessageContent.vue';
-import { mailApi, type MailAccount, type MailDraftFields, type MailFolder, type MailMessage, mailStatusLabel } from '../services/mail-workspace-api';
+import MailToolbar from '../components/mail/MailToolbar.vue';
+import { emptyMailFilters, mailHref, openMailDetail, readMailLocation, returnToMailList, type MailComposeSource, type MailFilters } from '../services/mail-navigation';
+import { mailApi, mailCommandKey, mailStatusLabel, type MailAccount, type MailDraftFields, type MailFolder, type MailMessage } from '../services/mail-workspace-api';
+import { navigateManager, replaceManagerLocation } from '../services/manager-navigation-history';
 import { getApiErrorMessage } from '../utils/api-errors';
 
-const params = new URLSearchParams(window.location.search);
-const folder = ref<MailFolder>(window.location.pathname.endsWith('/outbox') ? 'outbox' : window.location.pathname.endsWith('/drafts') ? 'drafts' : 'inbox');
-const filters = ref({ q: params.get('q') || '', status: params.get('status') || '', order_id: params.get('orderId') || '' });
-const page = ref(1);
+const location = defineModel<string>('location', { required: true });
+const route = computed(() => readMailLocation(location.value));
+const listHref = computed(() => mailHref(route.value));
+const detailOpen = computed(() => route.value.emailId !== null || route.value.compose);
 const limit = 30;
 const total = ref(0);
+const pages = computed(() => Math.max(1, Math.ceil(total.value / limit)));
 const items = ref<MailMessage[]>([]);
 const selected = ref<MailMessage | null>(null);
-const editor = ref<{ save: () => Promise<boolean> } | null>(null);
+const listPane = ref<HTMLElement | null>(null);
+const detailPane = ref<HTMLElement | null>(null);
 const accounts = ref<MailAccount[]>([]);
 const loading = ref(false);
-const actionBusy = ref(false);
-const error = ref('');
+const detailLoading = ref(false);
+const syncing = ref(false);
+const listError = ref('');
+const detailError = ref('');
 const accountsError = ref('');
+const accountsLoading = ref(false);
+const syncError = ref('');
 const notice = ref('');
-const pages = computed(() => Math.max(1, Math.ceil(total.value / limit)));
-const folders: { value: MailFolder; label: string }[] = [{ value: 'inbox', label: 'Входящие' }, { value: 'outbox', label: 'Исходящие' }, { value: 'drafts', label: 'Черновики' }];
 let listRequest = 0;
+let detailRequest = 0;
 
-const rememberSelection = (message: MailMessage | null) => {
-  const url = new URL(window.location.href);
-  if (message) url.searchParams.set('emailId', String(message.id));
-  else url.searchParams.delete('emailId');
-  window.history.replaceState({}, '', url.pathname + url.search);
+const loadAccounts = async () => {
+  accountsLoading.value = true;
+  accountsError.value = '';
+  try { accounts.value = (await mailApi.accounts()).items; }
+  catch (cause) { accountsError.value = getApiErrorMessage(cause); }
+  finally { accountsLoading.value = false; }
 };
-const leaveEditor = async () => !editor.value || await editor.value.save();
-const load = async () => {
-  const requestId = ++listRequest;
+const initialAccounts = loadAccounts();
+
+function restoreListPosition() {
+  const position = window.history.state?.mailListPosition as { top: number; focusId?: number } | undefined;
+  if (position?.focusId) listPane.value?.querySelector<HTMLElement>(`[data-mail-id="${position.focusId}"]`)?.focus({ preventScroll: true });
+  const top = position?.top || 0;
+  if (window.scrollY !== top) window.scrollTo(0, top);
+}
+
+const loadList = async (restore = false) => {
+  const request = ++listRequest;
+  const { folder, page, q, status, orderId } = route.value;
   loading.value = true;
-  error.value = '';
+  listError.value = '';
   try {
-    const result = await mailApi.list({ folder: folder.value, page: page.value, limit, q: filters.value.q.trim() || undefined, status: filters.value.status || undefined, order_id: filters.value.order_id ? Number(filters.value.order_id) : undefined });
-    if (requestId !== listRequest) return;
+    const result = await mailApi.list({ folder, page, limit, q: q || undefined, status: status || undefined, order_id: orderId ? Number(orderId) : undefined });
+    if (request !== listRequest) return;
     items.value = result.items;
     total.value = result.total;
-  } catch (cause) { if (requestId === listRequest) error.value = getApiErrorMessage(cause); }
-  finally { if (requestId === listRequest) loading.value = false; }
-};
-const sync = async () => {
-  if (actionBusy.value) return;
-  actionBusy.value = true;
-  error.value = '';
-  notice.value = '';
-  try { const result = await mailApi.sync(); await load(); notice.value = `Загружено новых писем: ${result.captured || 0}.` + (result.has_more ? ' Остались письма — нажмите «Обновить почту» ещё раз.' : ' Почта обновлена.'); }
-  catch (cause) { error.value = getApiErrorMessage(cause); }
-  finally { actionBusy.value = false; }
-};
-const open = async (id: number) => {
-  if (actionBusy.value || !await leaveEditor()) return;
-  actionBusy.value = true;
-  error.value = '';
-  try {
-    selected.value = await mailApi.get(id);
-    rememberSelection(selected.value);
-    if (selected.value.folder !== folder.value) {
-      folder.value = selected.value.folder;
-      filters.value.status = '';
-      page.value = 1;
-      await load();
+    if (!detailOpen.value && page > pages.value) {
+      await navigateManager(mailHref({ ...route.value, page: pages.value }), {}, true);
+      return;
     }
+  } catch (cause) {
+    if (request === listRequest) listError.value = getApiErrorMessage(cause);
+  } finally {
+    if (request === listRequest) loading.value = false;
   }
-  catch (cause) { error.value = getApiErrorMessage(cause); }
-  finally { actionBusy.value = false; }
+  await nextTick();
+  if (request === listRequest && restore && !detailOpen.value && !listError.value) restoreListPosition();
 };
-const close = () => { selected.value = null; rememberSelection(null); void load(); };
-const create = async (fields: MailDraftFields = {}) => {
-  if (actionBusy.value || !await leaveEditor()) return;
-  actionBusy.value = true;
-  error.value = '';
+
+const sync = async () => {
+  if (syncing.value) return;
+  syncing.value = true;
+  syncError.value = '';
+  notice.value = '';
   try {
-    selected.value = await mailApi.create({ account_id: accounts.value[0]?.id || 'system', ...fields });
-    folder.value = 'drafts';
-    filters.value = { q: '', status: '', order_id: fields.order_id ? String(fields.order_id) : '' };
-    page.value = 1;
-    rememberSelection(selected.value);
-    await load();
-  } catch (cause) { error.value = getApiErrorMessage(cause); }
-  finally { actionBusy.value = false; }
+    const result = await mailApi.sync();
+    if (route.value.folder === 'inbox') {
+      await loadList();
+      notice.value = `Загружено новых писем: ${result.captured || 0}.` + (result.has_more ? ' Остались письма — нажмите «Обновить почту» ещё раз.' : ' Почта обновлена.');
+    }
+  } catch (cause) { syncError.value = getApiErrorMessage(cause); }
+  finally { syncing.value = false; }
 };
-const reply = () => {
-  const original = selected.value;
-  if (!original) return;
+
+function showMessage(message: MailMessage) {
+  selected.value = message;
+  const list = route.value;
+  const context = list.folder === message.folder ? list : { ...list, folder: message.folder, status: '', page: 1 };
+  const href = mailHref(context, message.id);
+  if (location.value !== href) {
+    // The server has resolved a direct link, created a draft, or moved it to the outbox.
+    // Keep this history entry and the mounted editor while adopting its canonical URL.
+    replaceManagerLocation(href);
+    location.value = href;
+  }
+}
+
+function replyFields(original: MailMessage): MailDraftFields {
   const quoted = original.body_text.split('\n').map(line => `> ${line}`).join('\n');
-  void create({
+  return {
     to: original.folder === 'inbox' ? (original.reply_to?.length ? original.reply_to : original.sender_email ? [original.sender_email] : []) : original.to,
     in_reply_to: original.message_id || undefined,
     references: [...(original.references || []), ...(original.message_id ? [original.message_id] : [])].slice(-50),
     subject: /^re:/i.test(original.subject) ? original.subject : `Re: ${original.subject}`,
     body_text: `\n\n${original.sender_email || ''} писал(а):\n${quoted}`,
-    order_id: original.order_id,
-    customer_id: original.customer_id,
-  });
-};
-const copy = async () => {
-  if (!selected.value || actionBusy.value || !await leaveEditor()) return;
-  actionBusy.value = true;
-  error.value = '';
-  try { selected.value = await mailApi.copy(selected.value.id, selected.value.version); folder.value = 'drafts'; filters.value = { q: '', status: '', order_id: selected.value.order_id ? String(selected.value.order_id) : '' }; page.value = 1; rememberSelection(selected.value); await load(); }
-  catch (cause) { error.value = getApiErrorMessage(cause); }
-  finally { actionBusy.value = false; }
-};
-const switchFolder = async (value: MailFolder) => {
-  if (!await leaveEditor()) return;
-  folder.value = value;
-  filters.value.status = '';
-  page.value = 1;
+    order_id: original.order_id, customer_id: original.customer_id,
+  };
+}
+
+async function createDraft(previous: MailMessage | null, current: () => boolean) {
+  const { orderId, customerId } = route.value;
+  const state = window.history.state;
+  const source: MailComposeSource | undefined = state?.mailComposeSource;
+  // A retry or a history traversal must recover the same draft after a lost response.
+  const key: string = state?.mailComposeKey || mailCommandKey();
+  if (!state?.mailComposeKey) window.history.replaceState({ ...state, mailComposeKey: key }, '');
+  if (source?.kind === 'copy') return mailApi.copy(source.id, source.version, key);
+  let fields: MailDraftFields = {};
+  if (source?.kind === 'reply') fields = replyFields(previous?.id === source.id ? previous : await mailApi.get(source.id));
+  else {
+    if (orderId) fields.order_id = Number(orderId);
+    if (customerId) fields.customer_id = Number(customerId);
+  }
+  await initialAccounts;
+  if (!current()) return null;
+  return mailApi.create({ account_id: accounts.value[0]?.id || 'system', ...fields }, key);
+}
+
+async function loadDetail() {
+  const request = ++detailRequest;
+  const href = location.value;
+  const { emailId } = route.value;
+  const previous = selected.value;
+  const current = () => request === detailRequest && href === window.location.pathname + window.location.search;
   selected.value = null;
-  window.history.replaceState({}, '', `/manager/mail/${value}`);
-  await load();
+  detailError.value = '';
+  detailLoading.value = true;
+  try {
+    const message = emailId !== null ? await mailApi.get(emailId) : await createDraft(previous, current);
+    if (!message || !current()) return;
+    showMessage(message);
+    if (emailId === null && message.folder === route.value.folder) void loadList();
+  } catch (cause) {
+    if (request === detailRequest) detailError.value = getApiErrorMessage(cause);
+  } finally {
+    if (request === detailRequest) detailLoading.value = false;
+  }
+}
+
+watch([listHref, detailOpen], ([href, open], [previous]) => {
+  if (href !== previous || !open) {
+    notice.value = '';
+    syncError.value = '';
+    void loadList(!open);
+  }
+}, { immediate: true });
+
+watch(location, async () => {
+  ++detailRequest;
+  if (!detailOpen.value) {
+    selected.value = null;
+    detailLoading.value = false;
+    detailError.value = '';
+    return;
+  }
+  if (selected.value && route.value.emailId === selected.value.id) return;
+  void loadDetail();
+  await nextTick();
+  if (window.scrollY) window.scrollTo(0, 0);
+  detailPane.value?.focus({ preventScroll: true });
+}, { immediate: true });
+
+onBeforeUnmount(() => { ++listRequest; ++detailRequest; });
+
+const open = (id: number) => openMailDetail(mailHref(route.value, id), detailOpen.value, undefined, id);
+const compose = (kind?: MailComposeSource['kind']) => {
+  const original = kind ? selected.value : null;
+  const source = original && kind ? { kind, id: original.id, version: original.version } : undefined;
+  const list = { ...emptyMailFilters(), folder: 'drafts' as const, page: 1, orderId: original?.order_id ? String(original.order_id) : '' };
+  return openMailDetail(mailHref(list, 'compose'), detailOpen.value, source);
 };
-const search = () => { page.value = 1; void load(); };
-const paginate = (value: number) => { page.value = value; void load(); };
+const back = () => returnToMailList(route.value);
+const switchFolder = (folder: MailFolder) => navigateManager(mailHref({ ...route.value, folder, status: '', page: 1 }));
+const applyFilters = (filters: MailFilters) => navigateManager(mailHref({ ...route.value, ...filters, page: 1 }), {}, true);
+const paginate = (page: number) => navigateManager(mailHref({ ...route.value, page }), {}, true);
 const saved = (message: MailMessage) => {
-  selected.value = message;
+  if (message.folder === route.value.folder) selected.value = message;
+  else showMessage(message);
   const index = items.value.findIndex(item => item.id === message.id);
   if (index >= 0) items.value[index] = message;
 };
-const sent = (message: MailMessage) => { selected.value = message; folder.value = 'outbox'; filters.value.status = ''; page.value = 1; void load(); };
-
-onMounted(async () => {
-  try { accounts.value = (await mailApi.accounts()).items; }
-  catch (cause) { accountsError.value = getApiErrorMessage(cause); }
-  await load();
-  const emailId = Number(params.get('emailId') || params.get('message'));
-  if (emailId) await open(emailId);
-  else if (params.get('compose') === '1') await create({ order_id: filters.value.order_id ? Number(filters.value.order_id) : null, customer_id: params.get('customerId') ? Number(params.get('customerId')) : null });
-});
 </script>
 
 <template>
-  <main class="min-h-screen bg-slate-50 p-4 text-slate-900 dark:bg-slate-950 dark:text-slate-100 sm:p-6">
-    <div class="mx-auto max-w-7xl space-y-5">
-      <header class="flex flex-wrap items-center justify-between gap-3"><div><h1 class="flex items-center gap-2 text-2xl font-bold"><Mail class="h-6 w-6 text-brand-600" />Почта</h1><p class="mt-1 text-sm text-slate-500">Деловая переписка вашей компании. Заказ и карточка клиента необязательны.</p></div><div class="flex gap-2"><button type="button" class="rounded-xl border border-slate-300 p-2 dark:border-slate-700" aria-label="Обновить письма" :disabled="loading" @click="load"><RefreshCw class="h-5 w-5" :class="loading ? 'animate-spin' : ''" /></button><button type="button" class="inline-flex items-center gap-2 rounded-xl bg-brand-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" :disabled="actionBusy" @click="create()"><Plus class="h-4 w-4" />Новое письмо</button></div></header>
-      <nav class="flex flex-wrap gap-2" aria-label="Папки почты"><button v-for="item in folders" :key="item.value" type="button" class="rounded-xl px-4 py-2 text-sm font-semibold" :class="folder === item.value ? 'bg-brand-600 text-white' : 'border border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900'" :aria-current="folder === item.value ? 'page' : undefined" @click="switchFolder(item.value)">{{ item.label }}</button></nav>
-      <div v-if="folder === 'inbox'" class="flex flex-wrap items-center gap-3"><button type="button" class="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold disabled:opacity-50 dark:border-slate-700" :disabled="actionBusy" @click="sync">{{ actionBusy ? 'Обновляем почту…' : 'Обновить почту' }}</button><p class="text-xs text-slate-500">Загрузить новые письма из настроенного аккаунта.</p></div>
-      <p v-if="notice" role="status" class="text-sm text-emerald-700 dark:text-emerald-300">{{ notice }}</p>
-      <form class="flex flex-wrap gap-3" @submit.prevent="search"><input v-model="filters.q" aria-label="Поиск писем" placeholder="Тема, адрес или текст" class="min-w-48 flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900" /><select v-if="folder !== 'inbox'" v-model="filters.status" aria-label="Статус письма" class="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"><option value="">Все статусы</option><option v-for="status in ['draft', 'pending', 'sending', 'sent', 'failed', 'unknown']" :key="status" :value="status">{{ mailStatusLabel(status) }}</option></select><input v-model="filters.order_id" type="number" min="1" aria-label="Фильтр по заказу" placeholder="Заказ (необязательно)" class="w-52 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900" /><button type="submit" class="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold dark:border-slate-700">Найти</button></form>
-      <p v-if="error || accountsError" role="alert" class="rounded-xl bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950 dark:text-red-200">{{ error || accountsError }}</p>
-      <div class="grid items-start gap-5" :class="selected ? 'lg:grid-cols-[minmax(280px,1fr)_minmax(0,2fr)]' : ''">
-        <section class="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900" aria-label="Список писем">
-          <p v-if="loading" class="p-5 text-sm text-slate-500">Загружаем письма…</p><p v-else-if="!items.length" class="p-5 text-sm text-slate-500">Писем не найдено.</p>
-          <ul v-else class="divide-y divide-slate-200 dark:divide-slate-800"><li v-for="message in items" :key="message.id"><button type="button" class="w-full space-y-1 px-4 py-3 text-left hover:bg-slate-50 disabled:opacity-50 dark:hover:bg-slate-800" :class="selected?.id === message.id ? 'bg-brand-50 dark:bg-brand-950/30' : ''" :disabled="actionBusy" @click="open(message.id)"><span class="flex flex-wrap justify-between gap-2 text-xs text-slate-500"><span>{{ mailStatusLabel(message.status) }}</span><time>{{ new Date(message.updated_at || message.created_at).toLocaleString('ru-RU') }}</time></span><span class="block break-words font-semibold">{{ message.subject || 'Без темы' }}</span><span class="block break-all text-xs text-slate-500">{{ message.folder === 'inbox' ? message.sender_email : message.to.join(', ') || 'Получатель не указан' }}</span><span v-if="message.attachments.length" class="block text-xs text-slate-500">{{ message.attachments.length }} влож.</span></button></li></ul>
-          <footer class="flex items-center justify-between gap-2 border-t border-slate-200 p-3 text-sm dark:border-slate-800"><button type="button" :disabled="page <= 1 || loading" class="disabled:opacity-40" @click="paginate(page - 1)">Назад</button><span>{{ page }} / {{ pages }} · {{ total }}</span><button type="button" :disabled="page >= pages || loading" class="disabled:opacity-40" @click="paginate(page + 1)">Далее</button></footer>
+  <div class="min-h-screen bg-slate-50 p-3 text-slate-900 dark:bg-slate-950 dark:text-slate-100 sm:p-6">
+    <div class="mx-auto max-w-7xl">
+      <MailToolbar :class="detailOpen ? 'hidden lg:block' : ''" class="mb-3 sm:mb-4" :folder="route.folder" :filters="route"
+        :creating="route.compose && detailLoading" @folder="switchFolder" @compose="compose()" @apply="applyFilters" />
+      <div class="grid min-w-0 items-start gap-4" :class="detailOpen ? 'lg:grid-cols-[minmax(260px,1fr)_minmax(0,2fr)]' : ''">
+        <section ref="listPane" aria-label="Список писем" class="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
+          :class="detailOpen ? 'hidden lg:block' : ''">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-3 py-1 text-xs text-slate-500 dark:border-slate-800">
+            <span role="status">{{ loading ? 'Загружаем письма…' : listError ? 'Ошибка загрузки' : `Писем: ${total}` }}</span>
+            <div class="flex items-center gap-1">
+              <button v-if="route.folder === 'inbox'" type="button" class="min-h-9 rounded-lg px-2 font-semibold text-brand-700 disabled:opacity-50 dark:text-brand-300" :disabled="syncing" @click="sync">{{ syncing ? 'Обновляем почту…' : 'Обновить почту' }}</button>
+              <button type="button" class="inline-flex h-9 w-9 items-center justify-center rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Обновить список писем" title="Обновить список писем" :disabled="loading" @click="loadList()"><RefreshCw class="h-4 w-4" :class="{ 'animate-spin': loading }" /></button>
+            </div>
+          </div>
+          <p v-if="notice" role="status" class="px-4 py-2 text-sm text-emerald-700 dark:text-emerald-300">{{ notice }}</p>
+          <p v-if="syncError" role="alert" class="px-4 py-2 text-sm text-red-700 dark:text-red-300">{{ syncError }}</p>
+          <p v-if="listError" role="alert" class="space-x-2 p-4 text-sm text-red-700 dark:text-red-300"><span>{{ listError }}</span><button type="button" class="font-semibold underline" @click="loadList(true)">Повторить</button></p>
+          <p v-else-if="!loading && !items.length" class="p-5 text-sm text-slate-500">Писем не найдено.</p>
+          <ul v-else-if="!loading" class="divide-y divide-slate-200 dark:divide-slate-800">
+            <li v-for="message in items" :key="message.id">
+              <button type="button" :data-mail-id="message.id" class="group flex w-full min-w-0 items-center gap-2 px-4 py-3 text-left hover:bg-slate-50 focus-visible:outline-offset-[-3px] dark:hover:bg-slate-800"
+                :aria-current="route.emailId === message.id ? 'true' : undefined" :class="{ 'bg-brand-50 dark:bg-brand-950/30': route.emailId === message.id }" @click="open(message.id)">
+                <span class="min-w-0 flex-1 space-y-1">
+                  <span class="flex flex-wrap items-center justify-between gap-x-2 text-xs text-slate-500"><span>{{ mailStatusLabel(message.status) }}</span><time>{{ new Date(message.updated_at || message.created_at).toLocaleString('ru-RU') }}</time></span>
+                  <span class="line-clamp-2 break-words text-sm font-semibold sm:text-base">{{ message.subject || 'Без темы' }}</span>
+                  <span class="block truncate text-xs text-slate-500">{{ message.folder === 'inbox' ? message.sender_email : message.to.join(', ') || 'Получатель не указан' }}</span>
+                  <span v-if="message.attachments.length" class="flex items-center gap-1 text-xs text-slate-500"><Paperclip class="h-3 w-3" />{{ message.attachments.length }} влож.</span>
+                </span>
+                <ChevronRight class="h-4 w-4 shrink-0 text-slate-400 group-hover:text-brand-600" />
+              </button>
+            </li>
+          </ul>
+          <footer v-if="pages > 1 && !listError" aria-label="Страницы писем" class="flex items-center justify-between gap-2 border-t border-slate-200 px-3 py-1 text-sm dark:border-slate-800">
+            <button type="button" :disabled="route.page <= 1 || loading" class="min-h-10 px-2 disabled:opacity-40" @click="paginate(route.page - 1)">Назад</button>
+            <span>{{ route.page }} / {{ pages }}</span>
+            <button type="button" :disabled="route.page >= pages || loading" class="min-h-10 px-2 disabled:opacity-40" @click="paginate(route.page + 1)">Далее</button>
+          </footer>
         </section>
-        <MailDraftEditor v-if="selected?.status === 'draft'" :key="selected.id" ref="editor" :initial="selected" :accounts="accounts" @saved="saved" @close="close" @deleted="close" @sent="sent" />
-        <section v-else-if="selected" class="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900"><header class="flex justify-between gap-3"><h2 class="break-words text-lg font-bold">{{ selected.subject || 'Без темы' }}</h2><button type="button" class="text-sm font-semibold text-slate-500" @click="close">Закрыть</button></header><MailMessageContent :message="selected" /><div class="flex flex-wrap gap-3"><button v-if="selected.folder === 'inbox' || selected.status === 'sent'" type="button" class="rounded-xl bg-brand-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" :disabled="actionBusy" @click="reply">Ответить</button><button v-if="['sent', 'failed'].includes(selected.status)" type="button" class="rounded-xl border border-slate-300 px-4 py-2 text-sm dark:border-slate-700" :disabled="actionBusy" @click="copy">Создать новый черновик с теми же файлами</button><button v-if="['pending', 'sending', 'unknown'].includes(selected.status)" type="button" class="text-sm font-semibold text-brand-700 dark:text-brand-300" :disabled="actionBusy" @click="open(selected.id)">Проверить статус</button></div><p v-if="selected.status === 'sent'" class="text-xs text-slate-500">Это сохранённая история отправки. Почтовый сервер принял письмо; доставка адресату не подтверждена.</p></section>
+
+        <section v-if="detailOpen" ref="detailPane" tabindex="-1" aria-label="Открытое письмо" class="flex min-w-0 flex-col gap-2 focus:outline-none">
+          <button type="button" class="inline-flex min-h-11 items-center gap-1.5 self-start rounded-lg px-1 text-sm font-semibold text-brand-700 dark:text-brand-300 lg:hidden" @click="back"><ArrowLeft class="h-4 w-4" />Назад к письмам</button>
+          <p v-if="accountsError" role="alert" class="rounded-xl bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">{{ accountsError }} <button type="button" class="font-semibold underline" @click="loadAccounts">Повторить загрузку аккаунтов</button></p>
+          <div v-if="detailLoading || detailError" class="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+            <p v-if="detailLoading" role="status" class="flex items-center gap-2 text-sm"><LoaderCircle class="h-4 w-4 animate-spin" />{{ route.compose ? 'Создаём черновик…' : 'Загружаем письмо…' }}</p>
+            <div v-else role="alert" class="space-y-2 text-sm"><p class="text-red-700 dark:text-red-300">{{ detailError }}</p><button type="button" class="min-h-10 rounded-lg border px-3 font-semibold" @click="loadDetail">Повторить</button></div>
+            <button type="button" class="mt-2 hidden text-sm font-semibold text-slate-500 lg:inline-block" @click="back">Назад к письмам</button>
+          </div>
+          <MailDraftEditor v-else-if="selected?.status === 'draft'" :key="selected.id" :initial="selected" :accounts="accounts" :accounts-loading="accountsLoading" mailbox @saved="saved" @close="back" @deleted="back" />
+          <div v-else-if="selected" class="min-w-0 space-y-4 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900 sm:p-5">
+            <header class="flex items-start justify-between gap-3"><h2 class="min-w-0 break-words text-lg font-bold">{{ selected.subject || 'Без темы' }}</h2><button type="button" class="hidden shrink-0 text-sm font-semibold text-slate-500 lg:inline-block" @click="back">Закрыть</button></header>
+            <MailMessageContent :message="selected" />
+            <div class="flex flex-wrap gap-3">
+              <button v-if="selected.folder === 'inbox' || selected.status === 'sent'" type="button" class="rounded-xl bg-brand-600 px-4 py-2 text-sm font-semibold text-white" @click="compose('reply')">Ответить</button>
+              <button v-if="['sent', 'failed'].includes(selected.status)" type="button" class="rounded-xl border border-slate-300 px-4 py-2 text-sm dark:border-slate-700" @click="compose('copy')">Создать новый черновик с теми же файлами</button>
+              <button v-if="['pending', 'sending', 'unknown'].includes(selected.status)" type="button" class="text-sm font-semibold text-brand-700 dark:text-brand-300" @click="loadDetail">Проверить статус</button>
+            </div>
+            <p v-if="selected.status === 'sent'" class="text-xs text-slate-500">Это сохранённая история отправки. Почтовый сервер принял письмо; доставка адресату не подтверждена.</p>
+          </div>
+        </section>
       </div>
     </div>
-  </main>
+  </div>
 </template>
