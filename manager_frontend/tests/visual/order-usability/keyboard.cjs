@@ -74,11 +74,36 @@ async function chooseSuggestion(page, option, row, cfg) {
   }
   assert.fail('A real suggestion must remain selectable by internal scrolling and touch');
 }
+async function checkUnitWithMouse(browser) {
+  fixture.reset('service');
+  const context = await browser.newContext({ viewport:{ width:390, height:844 }, serviceWorkers:'block' });
+  try {
+    await context.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
+    const page = await context.newPage();
+    await page.goto(base + '/manager/orders/590?company=999&site=minsk&proposalId=586');
+    const edit = page.locator('[data-order-usage="order_service_edit"]').first();
+    await edit.click();
+    const unit = page.getByTestId('service-unit').first();
+    await unit.fill('выезд бригады');
+    const apply = page.getByRole('button', { name:'Применить', exact:true });
+    await Promise.all([
+      page.waitForResponse(r => r.url() === base + '/api/manager/orders/590' && r.request().method() === 'PATCH' && r.ok(), { timeout:8000 }),
+      apply.click(),
+    ]);
+    assert.equal(fixture.getState().patches.length, 1, 'A single click saves the line');
+    await page.reload();
+    await edit.click();
+    assert.equal(await unit.inputValue(), 'выезд бригады');
+    console.log('390px mouse: one click saves the custom unit');
+  } finally { await context.close(); }
+}
+
 let browser;
 (async () => {
   await new Promise(resolve => fixture.server.listen(fixture.port, '127.0.0.1', resolve));
   browser = await chromium.launch({ headless:true, ...(process.env.KITLANE_CHROMIUM_PATH ? { executablePath:process.env.KITLANE_CHROMIUM_PATH } : {}) });
   try {
+    await checkUnitWithMouse(browser);
     for (const cfg of scenarios) {
       const name = `${cfg.width}-${cfg.offset}-${cfg.kind}-${cfg.existing ? 'existing-' : ''}${cfg.action}`;
       if (process.env.KITLANE_CASE && process.env.KITLANE_CASE !== name) continue;
