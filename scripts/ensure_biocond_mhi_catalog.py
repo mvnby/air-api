@@ -143,6 +143,7 @@ async def _build_plan(
     return {
         "brand_id": _BRAND_ID, "supplier_id": supplier.id, "source_id": source.id if source else None,
         "source_fields": _SOURCE_FIELDS, "sheet_rows": snapshot.rows_total, "actions": actions,
+        "accessory_offers": {key: asdict(price) for key, price in snapshot.offers.items() if len(price.components) == 1},
         "manifest_sha256": hashlib.sha256(REVIEWED_CATALOG_PATH.read_bytes()).hexdigest(),
     }
 
