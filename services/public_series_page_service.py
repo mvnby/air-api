@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from sqlmodel import select
 
+from crud.canonical_public_catalog import CanonicalPublicCatalogDAO
 from crud.public_catalog import PublicCatalogDAO
 from models import Brand, FeatureSeriesLink, Product, ProductSeries
 from models.tenancy import TenantScope
@@ -156,12 +157,14 @@ class PublicSeriesPageService:
                         and_(
                             Product.series_id == ProductSeries.id,
                             Product.is_published.is_(True),
+                            Product.is_discontinued.is_(False),
                         ),
                     )
                     .where(
                         ProductSeries.brand_id == brand_id,
                         ProductSeries.id != current_series_id,
                         ProductSeries.is_published.is_(True),
+                        CanonicalPublicCatalogDAO.series_visible_in_listing(),
                     )
                     .group_by(ProductSeries.id)
                     .order_by(

@@ -68,7 +68,10 @@ class ProductCollectionCatalogAccess:
         tenant_scope: TenantScope,
     ) -> set[int]:
         if await cls.is_canonical(session, tenant_scope=tenant_scope):
-            statement = select(Product.id).where(Product.is_published.is_(True))
+            statement = select(Product.id).where(
+                Product.is_published.is_(True),
+                Product.is_discontinued.is_(False),
+            )
         else:
             statement = (
                 select(Product.id)
@@ -99,6 +102,7 @@ class ProductCollectionCatalogAccess:
             products = await ProductDAO.get_filtered(
                 session,
                 is_published=True,
+                exclude_discontinued=True,
                 search_query=search,
                 limit=limit,
             )

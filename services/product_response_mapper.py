@@ -249,7 +249,7 @@ def map_product_to_response(
         manuals_payload.append(inherited_manual)
 
     availability = projection.disclosure_policy.project_availability(
-        supply_metrics
+        {"availability_status": "discontinued"} if projection.is_discontinued else supply_metrics
     )
 
     response = ProductResponse(

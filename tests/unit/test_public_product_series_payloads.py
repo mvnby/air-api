@@ -19,11 +19,14 @@ from models import (
     Tag,
     TagGroup,
 )
+from models.tenancy import TenantScope
+from routers import api_products
 from services.catalog import CatalogService
 from services.product_response_mapper import (
     map_product_to_response as map_public_product_projection_to_response,
 )
 from services.product_series_service import ProductSeriesService
+from services.public_catalog_service import PublicCatalogService
 from services.public_catalog_visibility_service import PublicCatalogVisibilityService
 
 
@@ -174,6 +177,41 @@ async def _seed_series_products(session: AsyncSession) -> dict[str, Product]:
         "sibling_50": sibling_50,
         "other": other,
     }
+
+
+@pytest.mark.asyncio
+async def test_discontinued_model_keeps_its_url_and_leaves_canonical_catalog(sqlite_session):
+    models = await _seed_series_products(sqlite_session)
+    discontinued = models["main"]
+    discontinued.is_discontinued = True
+    sqlite_session.add(discontinued)
+    await sqlite_session.commit()
+    scope = TenantScope(tenant_id=1, storefront_id=1, is_canonical_storefront=True)
+
+    catalog = await PublicCatalogService.get_catalog_page(sqlite_session, tenant_scope=scope)
+    assert catalog["meta"]["total"] == 3
+    assert discontinued.id not in {item.product.id for item in catalog["items"]}
+    search = await PublicCatalogService.search(
+        sqlite_session, tenant_scope=scope, query=discontinued.title, is_inverter=None,
+    )
+    assert discontinued.id not in {item.id for item in search}
+
+    detail = await api_products.get_product_by_identifier(
+        discontinued.slug, session=sqlite_session, tenant_scope=scope,
+    )
+    assert detail.is_published
+    assert detail.availability_status == "discontinued"
+    assert detail.public_stock_state == "out_of_stock"
+    assert detail.price == detail.vitebsk_qty == detail.minsk_qty == 0
+    assert detail.specs["area_m2"] == 35
+
+    series_products = await PublicCatalogService.get_products_by_series_id(
+        sqlite_session, tenant_scope=scope, series_id=discontinued.series_id,
+    )
+    assert {item.product.id for item in series_products} == {
+        models["sibling_25"].id, models["sibling_50"].id,
+    }
+    assert await CatalogService.get_vitebsk_featured_products(sqlite_session) == []
 
 
 @pytest.mark.asyncio

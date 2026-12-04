@@ -30,6 +30,7 @@ class PublicProductProjection:
     installation_discount: int = 0
     # Request-local calculation shared by discount and public response mapping.
     supply_metrics: dict[str, Any] | None = None
+    is_discontinued: bool = False
 
     @property
     def pricing(self) -> tuple[int, int | None]:
@@ -64,11 +65,13 @@ class PublicCatalogVisibilityService:
 
     @staticmethod
     def project_product(product: Product) -> PublicProductProjection:
+        discontinued = product.is_discontinued
         return PublicProductProjection(
             product=product,
-            price=int(product.price),
-            old_price=(int(product.old_price) if product.old_price is not None else None),
+            price=0 if discontinued else int(product.price),
+            old_price=None if discontinued else product.old_price,
             disclosure_policy=CANONICAL_PUBLIC_DISCLOSURE,
+            is_discontinued=discontinued,
         )
 
     @classmethod

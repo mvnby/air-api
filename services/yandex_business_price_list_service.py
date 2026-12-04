@@ -235,7 +235,7 @@ class YandexBusinessPriceListService:
     async def _load_products(session: AsyncSession) -> list[Product]:
         stmt = (
             select(Product)
-            .where(Product.is_published.is_(True), Product.price > 0)
+            .where(Product.is_published.is_(True), Product.is_discontinued.is_(False), Product.price > 0)
             .options(
                 selectinload(Product.brand),
                 selectinload(Product.gallery_images).selectinload(ProductImage.variants),

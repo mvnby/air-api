@@ -67,6 +67,7 @@ class PublicCatalogCheckoutDAO:
                 .where(
                     Product.id.in_(product_ids),
                     Product.is_published.is_(True),
+                    Product.is_discontinued.is_(False),
                 )
                 .order_by(Product.id.asc())
                 .with_for_update(read=True, of=Product)

@@ -117,7 +117,11 @@ class ProductSeriesService:
         product: Product,
         limit: int = 8,
     ) -> List[Product]:
-        stmt = select(Product).where(Product.id != product.id).where(Product.is_published == True)
+        stmt = select(Product).where(
+            Product.id != product.id,
+            Product.is_published.is_(True),
+            Product.is_discontinued.is_(False),
+        )
 
         series = PublicTaxonomyService.public_series(product)
         if series is not None and series.id is not None:
@@ -154,7 +158,7 @@ class ProductSeriesService:
     ) -> ProductSeriesNavigationResponse:
         stmt = (
             select(Product)
-            .where(Product.is_published == True)
+            .where(Product.is_published.is_(True), Product.is_discontinued.is_(False))
             .options(
                 selectinload(Product.brand),
                 selectinload(Product.series)

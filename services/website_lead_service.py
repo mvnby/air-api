@@ -179,7 +179,7 @@ class WebsiteLeadService:
             tenant_scope=tenant_scope,
             product_id=payload.product_id,
         )
-        if projection is None:
+        if projection is None or projection.is_discontinued:
             raise LookupError("Product not found")
         product = projection.product
 

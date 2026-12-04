@@ -27,7 +27,13 @@ class ProductCollectionEligibility:
         slot_key: str,
         supply_metrics: dict[str, Any],
         price_override: int | None = None,
+        is_discontinued: bool = False,
     ) -> ProductEligibilityResult:
+        if is_discontinued:
+            return ProductEligibilityResult(
+                ("discontinued",),
+                ("Модель снята с продажи.",),
+            )
         failures: list[tuple[str, str]] = []
         if not product.is_published:
             failures.append(("not_published", "Товар снят с публикации."))
