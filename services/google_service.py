@@ -263,6 +263,21 @@ class GoogleDocsService:
         )
         return resp.get("values", [])
 
+    def read_sheet_grid(self, spreadsheet_id: str, *, sheet_name: str, range_a1: str) -> dict:
+        """Read cell values and row visibility from the same sheet response."""
+        sheets = build("sheets", "v4", credentials=self._require_credentials())
+        escaped_name = sheet_name.replace("'", "''")
+        response = sheets.spreadsheets().get(
+            spreadsheetId=spreadsheet_id,
+            ranges=[f"'{escaped_name}'!{range_a1}"],
+            fields="sheets(properties(title,hidden),data(startRow,rowData(values(formattedValue,effectiveValue)),rowMetadata(hiddenByUser,hiddenByFilter)))",
+        ).execute()
+        sheet, = response["sheets"]
+        if sheet["properties"]["title"] != sheet_name or sheet["properties"].get("hidden"):
+            raise ValueError("Unexpected or hidden spreadsheet tab")
+        grid, = sheet["data"]
+        return grid
+
     def extract_spreadsheet_id(self, spreadsheet_id_or_url: str) -> str:
         raw = (spreadsheet_id_or_url or "").strip()
         if not raw:

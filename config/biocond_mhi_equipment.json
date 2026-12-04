@@ -1,0 +1,469 @@
+{
+  "kits": [
+    {
+      "sheet_row": 5,
+      "components": [
+        "SRK25ZSP-W1",
+        "SRC25ZSP-W1"
+      ],
+      "currency": "USD",
+      "product": {
+        "indoor_type": "настенный",
+        "source_url": "https://biocond.by/wp-content/uploads/2026/04/mhi-2026.pdf#page=40",
+        "capacity_cooling_kw": "2.5",
+        "capacity_heating_kw": "2.8",
+        "freon_type": "R32",
+        "power_supply": "1 фаза, 220-240 В, 50 Гц",
+        "catalog_category": "cat-household"
+      }
+    },
+    {
+      "sheet_row": 6,
+      "components": [
+        "SRK35ZSP-W1",
+        "SRC35ZSP-W1"
+      ],
+      "currency": "USD",
+      "product": {
+        "indoor_type": "настенный",
+        "source_url": "https://biocond.by/wp-content/uploads/2026/04/mhi-2026.pdf#page=40",
+        "capacity_cooling_kw": "3.2",
+        "capacity_heating_kw": "3.6",
+        "freon_type": "R32",
+        "power_supply": "1 фаза, 220-240 В, 50 Гц",
+        "catalog_category": "cat-household"
+      }
+    },
+    {
+      "sheet_row": 7,
+      "components": [
+        "SRK50ZSP-W1",
+        "SRC50ZSP-W1"
+      ],
+      "currency": "USD",
+      "product": {
+        "indoor_type": "настенный",
+        "source_url": "https://biocond.by/wp-content/uploads/2026/04/mhi-2026.pdf#page=40",
+        "capacity_cooling_kw": "5",
+        "capacity_heating_kw": "5.6",
+        "freon_type": "R32",
+        "power_supply": "1 фаза, 220-240 В, 50 Гц",
+        "catalog_category": "cat-household"
+      }
+    },
+    {
+      "sheet_row": 9,
+      "components": [
+        "SRK20ZTL-W",
+        "SRC20ZTL-W"
+      ],
+      "currency": "USD",
+      "product": {
+        "indoor_type": "настенный",
+        "source_url": "https://biocond.by/wp-content/uploads/2026/04/mhi-2026.pdf#page=34",
+        "capacity_cooling_kw": "2",
+        "capacity_heating_kw": "2.7",
+        "freon_type": "R32",
+        "power_supply": "1 фаза, 220-240 В, 50 Гц",
+        "series_id": 323,
+        "wifi_builtin": true,
+        "catalog_category": "cat-household"
+      }
+    },
+    {
+      "sheet_row": 10,
+      "components": [
+        "SRK25ZTL-W",
+        "SRC25ZTL-W"
+      ],
+      "currency": "USD",
+      "existing_product_id": 779
+    },
+    {
+      "sheet_row": 11,
+      "components": [
+        "SRK35ZTL-W",
+        "SRC35ZTL-W"
+      ],
+      "currency": "USD",
+      "existing_product_id": 783
+    },
+    {
+      "sheet_row": 12,
+      "components": [
+        "SRK50ZTL-W",
+        "SRC50ZTL-W"
+      ],
+      "currency": "USD",
+      "existing_product_id": 784
+    },
+    {
+      "sheet_row": 13,
+      "components": [
+        "SRK63ZTL-W",
+        "SRC63ZTL-W"
+      ],
+      "currency": "USD",
+      "existing_product_id": 785
+    },
+    {
+      "sheet_row": 18,
+      "components": [
+        "SRK20ZS-WF",
+        "SRC20ZS-W"
+      ],
+      "currency": "USD",
+      "product": {
+        "indoor_type": "настенный",
+        "source_url": "https://biocond.by/wp-content/uploads/2026/04/mhi-2026.pdf#page=26",
+        "capacity_cooling_kw": "2",
+        "capacity_heating_kw": "2.7",
+        "freon_type": "R32",
+        "power_supply": "1 фаза, 220-240 В, 50 Гц",
+        "wifi_builtin": true,
+        "catalog_category": "cat-household"
+      }
+    },
+    {
+      "sheet_row": 19,
+      "components": [
+        "SRK25ZS-WF",
+        "SRC25ZS-W2"
+      ],
+      "currency": "USD",
+      "product": {
+        "indoor_type": "настенный",
+        "source_url": "https://biocond.by/wp-content/uploads/2026/04/mhi-2026.pdf#page=26",
+        "capacity_cooling_kw": "2.5",
+        "capacity_heating_kw": "3.2",
+        "freon_type": "R32",
+        "power_supply": "1 фаза, 220-240 В, 50 Гц",
+        "wifi_builtin": true,
+        "catalog_category": "cat-household"
+      }
+    },
+    {
+      "sheet_row": 20,
+      "components": [
+        "SRK35ZS-WF",
+        "SRC35ZS-W2"
+      ],
+      "currency": "USD",
+      "product": {
+        "indoor_type": "настенный",
+        "source_url": "https://biocond.by/wp-content/uploads/2026/04/mhi-2026.pdf#page=26",
+        "capacity_cooling_kw": "3.5",
+        "capacity_heating_kw": "4",
+        "freon_type": "R32",
+        "power_supply": "1 фаза, 220-240 В, 50 Гц",
+        "wifi_builtin": true,
+        "catalog_category": "cat-household"
+      }
+    },
+    {
+      "sheet_row": 21,
+      "components": [
+        "SRK50ZS-WF",
+        "SRC50ZS-W"
+      ],
+      "currency": "USD",
+      "product": {
+        "indoor_type": "настенный",
+        "source_url": "https://biocond.by/wp-content/uploads/2026/04/mhi-2026.pdf#page=26",
+        "capacity_cooling_kw": "5",
+        "capacity_heating_kw": "5.8",
+        "freon_type": "R32",
+        "power_supply": "1 фаза, 220-240 В, 50 Гц",
+        "wifi_builtin": true,
+        "catalog_category": "cat-household"
+      }
+    },
+    {
+      "sheet_row": 28,
+      "components": [
+        "SRK35ZS-WFT",
+        "SRC35ZS-W"
+      ],
+      "currency": "USD",
+      "product": {
+        "indoor_type": "настенный",
+        "source_url": "https://www.dynoair24.de/produktdatenblaetter/Mitsubishi_Heavy/22564.pdf#page=1",
+        "capacity_cooling_kw": "3.5",
+        "capacity_heating_kw": "4",
+        "freon_type": "R32",
+        "power_supply": "1 фаза, 220-240 В, 50 Гц",
+        "color": "титаниум",
+        "catalog_category": "cat-household"
+      }
+    },
+    {
+      "sheet_row": 30,
+      "components": [
+        "SRK50ZS-WT",
+        "SRC50ZS-W"
+      ],
+      "currency": "USD",
+      "existing_product_id": 811
+    },
+    {
+      "sheet_row": 140,
+      "components": [
+        "FDE71VH",
+        "FDC71VNP-W",
+        "RC-E5"
+      ],
+      "currency": "EUR",
+      "product": {
+        "indoor_type": "потолочный",
+        "source_url": "https://www.mhi.com/group/maco/media/2871/download#page=95",
+        "capacity_cooling_kw": "7.1",
+        "capacity_heating_kw": "7.1",
+        "freon_type": "R32",
+        "power_supply": "1 фаза, 220-240 В, 50 Гц",
+        "catalog_category": "cat-industrial"
+      }
+    },
+    {
+      "sheet_row": 141,
+      "components": [
+        "FDE71VH",
+        "FDC71VNX-W",
+        "RC-E5"
+      ],
+      "currency": "EUR",
+      "product": {
+        "indoor_type": "потолочный",
+        "source_url": "https://www.mhi.com/group/maco/media/2871/download#page=85",
+        "capacity_cooling_kw": "7.1",
+        "capacity_heating_kw": "8",
+        "freon_type": "R32",
+        "power_supply": "1 фаза, 220-240 В, 50 Гц",
+        "catalog_category": "cat-industrial"
+      }
+    },
+    {
+      "sheet_row": 143,
+      "components": [
+        "FDE125VH",
+        "FDC125VSA-W",
+        "RC-E5"
+      ],
+      "currency": "EUR",
+      "product": {
+        "indoor_type": "потолочный",
+        "source_url": "https://www.mhi.com/group/maco/media/2871/download#page=90",
+        "capacity_cooling_kw": "12.5",
+        "capacity_heating_kw": "14",
+        "freon_type": "R32",
+        "power_supply": "3 фазы, 380-415 В, 50 Гц",
+        "catalog_category": "cat-industrial"
+      }
+    },
+    {
+      "sheet_row": 148,
+      "components": [
+        "FDTC35VH1",
+        "SRC35ZS-W1",
+        "TC-PSA-5AW-E",
+        "RC-E5"
+      ],
+      "currency": "EUR",
+      "product": {
+        "indoor_type": "кассетный",
+        "source_url": "https://condex.bg/wp-content/uploads/2024/02/TM_SRK_SRR_FDTC_ZS-W.pdf#page=14",
+        "capacity_cooling_kw": "3.5",
+        "capacity_heating_kw": "4.25",
+        "freon_type": "R32",
+        "power_supply": "1 фаза, 220-240 В, 50 Гц",
+        "catalog_category": "cat-industrial",
+        "component_source_url": "https://mhiae.com/units/fdtc35vh1/"
+      }
+    },
+    {
+      "sheet_row": 149,
+      "components": [
+        "FDT100VF1",
+        "FDC90VNP1",
+        "T-PSA-5AW-E",
+        "RC-E5"
+      ],
+      "currency": "EUR",
+      "hold": "В документации MHI FDC90VNP1 указан с внутренним FDT100VH. Паспорт FDT100VF1 указывает наружный FDC90VNP. Требуется паспорт пары FDT100VF1 / FDC90VNP1."
+    },
+    {
+      "sheet_row": 150,
+      "components": [
+        "FDT100VH",
+        "FDC100VNA-W",
+        "T-PSA-5AW-E",
+        "RC-E5"
+      ],
+      "currency": "EUR",
+      "product": {
+        "indoor_type": "кассетный",
+        "source_url": "https://www.mhi.com/group/maco/media/2871/download#page=34",
+        "capacity_cooling_kw": "10",
+        "capacity_heating_kw": "11.2",
+        "freon_type": "R32",
+        "power_supply": "1 фаза, 220-240 В, 50 Гц",
+        "catalog_category": "cat-industrial",
+        "component_source_url": "https://airfull.ru/uploaded/catalog/Mitsubishi_Heavy/Mitsubishi_Heavy-Split%2C_Multi_Split%2C_Sky_Air_2020-2021.pdf#page=96"
+      }
+    },
+    {
+      "sheet_row": 151,
+      "components": [
+        "FDT100VH",
+        "FDC100VSA",
+        "T-PSA-5AW-E",
+        "RC-E5"
+      ],
+      "currency": "EUR",
+      "product": {
+        "indoor_type": "кассетный",
+        "source_url": "https://www.mhi.com/group/maco/media/2871/download#page=37",
+        "capacity_cooling_kw": "10",
+        "capacity_heating_kw": "11.2",
+        "freon_type": "R410A",
+        "power_supply": "3 фазы, 380-415 В, 50 Гц",
+        "catalog_category": "cat-industrial",
+        "component_source_url": "https://airfull.ru/uploaded/catalog/Mitsubishi_Heavy/Mitsubishi_Heavy-Split%2C_Multi_Split%2C_Sky_Air_2020-2021.pdf#page=96"
+      }
+    },
+    {
+      "sheet_row": 153,
+      "components": [
+        "FDT100VH",
+        "FDC100VNX",
+        "T-PSA-5AW-E",
+        "RC-E5"
+      ],
+      "currency": "EUR",
+      "product": {
+        "indoor_type": "кассетный",
+        "source_url": "https://www.mhi.com/group/maco/media/2871/download#page=32",
+        "capacity_cooling_kw": "10",
+        "capacity_heating_kw": "11.2",
+        "freon_type": "R410A",
+        "power_supply": "1 фаза, 220-240 В, 50 Гц",
+        "catalog_category": "cat-industrial",
+        "component_source_url": "https://airfull.ru/uploaded/catalog/Mitsubishi_Heavy/Mitsubishi_Heavy-Split%2C_Multi_Split%2C_Sky_Air_2020-2021.pdf#page=95"
+      }
+    },
+    {
+      "sheet_row": 154,
+      "components": [
+        "FDT100VH",
+        "FDC100VNX-W",
+        "T-PSA-5AW-E",
+        "RC-E5"
+      ],
+      "currency": "EUR",
+      "product": {
+        "indoor_type": "кассетный",
+        "source_url": "https://www.mhi.com/group/maco/media/2871/download#page=29",
+        "capacity_cooling_kw": "10",
+        "capacity_heating_kw": "11.2",
+        "freon_type": "R32",
+        "power_supply": "1 фаза, 220-240 В, 50 Гц",
+        "catalog_category": "cat-industrial",
+        "component_source_url": "https://airfull.ru/uploaded/catalog/Mitsubishi_Heavy/Mitsubishi_Heavy-Split%2C_Multi_Split%2C_Sky_Air_2020-2021.pdf#page=95"
+      }
+    },
+    {
+      "sheet_row": 156,
+      "components": [
+        "FDT125VH",
+        "FDC125VSA-W",
+        "T-PSA-5AW-E",
+        "RC-E5"
+      ],
+      "currency": "EUR",
+      "product": {
+        "indoor_type": "кассетный",
+        "source_url": "https://www.mhi.com/group/maco/media/2871/download#page=34",
+        "capacity_cooling_kw": "12.5",
+        "capacity_heating_kw": "14",
+        "freon_type": "R32",
+        "power_supply": "3 фазы, 380-415 В, 50 Гц",
+        "catalog_category": "cat-industrial",
+        "component_source_url": "https://airfull.ru/uploaded/catalog/Mitsubishi_Heavy/Mitsubishi_Heavy-Split%2C_Multi_Split%2C_Sky_Air_2020-2021.pdf#page=96"
+      }
+    },
+    {
+      "sheet_row": 157,
+      "components": [
+        "FDT140VH",
+        "FDC140VNA-W",
+        "T-PSA-5AW-E",
+        "RC-E5"
+      ],
+      "currency": "EUR",
+      "product": {
+        "indoor_type": "кассетный",
+        "source_url": "https://www.mhi.com/group/maco/media/2871/download#page=34",
+        "capacity_cooling_kw": "13.6",
+        "capacity_heating_kw": "15.5",
+        "freon_type": "R32",
+        "power_supply": "1 фаза, 220-240 В, 50 Гц",
+        "catalog_category": "cat-industrial",
+        "component_source_url": "https://airfull.ru/uploaded/catalog/Mitsubishi_Heavy/Mitsubishi_Heavy-Split%2C_Multi_Split%2C_Sky_Air_2020-2021.pdf#page=96"
+      }
+    },
+    {
+      "sheet_row": 158,
+      "components": [
+        "FDT140VG",
+        "FDC140VSX",
+        "T-PSA-5AW-E",
+        "RC-E5"
+      ],
+      "currency": "EUR",
+      "product": {
+        "indoor_type": "кассетный",
+        "source_url": "https://www.mhi.com/group/maco/media/1106/download?attachment=#page=29",
+        "capacity_cooling_kw": "14",
+        "capacity_heating_kw": "16",
+        "freon_type": "R410A",
+        "power_supply": "3 фазы, 380-415 В, 50 Гц",
+        "catalog_category": "cat-industrial"
+      }
+    },
+    {
+      "sheet_row": 166,
+      "components": [
+        "FDUM140VH",
+        "FDC140VNA-W",
+        "RC-E5"
+      ],
+      "currency": "EUR",
+      "product": {
+        "indoor_type": "канальный",
+        "source_url": "https://www.mhi.com/group/maco/media/2871/download#page=68",
+        "capacity_cooling_kw": "13.6",
+        "capacity_heating_kw": "15.5",
+        "freon_type": "R32",
+        "power_supply": "1 фаза, 220-240 В, 50 Гц",
+        "catalog_category": "cat-industrial"
+      }
+    },
+    {
+      "sheet_row": 174,
+      "components": [
+        "FDU125VH",
+        "FDC125VSA",
+        "RC-E5"
+      ],
+      "currency": "EUR",
+      "product": {
+        "indoor_type": "канальный",
+        "source_url": "https://www.mhi.com/group/maco/media/2871/download#page=58",
+        "capacity_cooling_kw": "12.5",
+        "capacity_heating_kw": "14",
+        "freon_type": "R410A",
+        "power_supply": "3 фазы, 380-415 В, 50 Гц",
+        "catalog_category": "cat-industrial"
+      }
+    }
+  ]
+}

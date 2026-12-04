@@ -6,6 +6,9 @@ from sqlalchemy import Column, DateTime, ForeignKeyConstraint, JSON, Numeric, St
 from sqlmodel import Field, Relationship, SQLModel
 
 
+BIOCOND_MHI_SOURCE_TYPE = "biocond_mhi_google_sheet"
+
+
 class Supplier(SQLModel, table=True):
     __tablename__ = "supplier"
 
