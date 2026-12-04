@@ -22,6 +22,7 @@ _INDOOR = re.compile(r"(?:SRK|FDE|FDTC|FDT|FDUM|FDU)[0-9][A-Z0-9-]*")
 _OUTDOOR = re.compile(r"(?:SRC|FDC)[0-9][A-Z0-9-]*")
 _COUNT = re.compile(r"([0-9]+)(?:\s*шт\.?)?", re.IGNORECASE)
 _IN_STOCK = re.compile(r"в наличии(?:\s*\([^)]+\))?", re.IGNORECASE)
+_ACCESSORY_ZERO_STOCK = {"по запросу", "под заказ", "нет в наличии"}
 _ELECTRICAL_NOTE = re.compile(r"\(\s*[13]\s*ф\s*;\s*(?:220|380)\s*В\s*\)", re.IGNORECASE)
 _MODEL_CHARACTERS = str.maketrans({"А": "A", "−": "-", "–": "-", "‑": "-", "—": "-"})
 
@@ -36,6 +37,8 @@ def component_codes(raw: str) -> tuple[str, ...]:
 
 
 def offer_key(components: tuple[str, ...]) -> str:
+    if len(components) == 1:
+        return f"MHI:ACCESSORY:{components[0]}"
     return "MHI:" + "+".join(components[:2])
 
 
@@ -45,6 +48,17 @@ def load_reviewed_kits() -> list[dict[str, Any]]:
     if not keys or len(set(keys)) != len(keys):
         raise ValueError("Biocond MHI reviewed kit identities are missing or duplicated")
     return kits
+
+
+def load_reviewed_accessories() -> dict[str, str]:
+    rows = json.loads(REVIEWED_CATALOG_PATH.read_text(encoding="utf-8"))["accessories"]
+    accessories = {row["code"]: row["currency"] for row in rows}
+    if len(accessories) != len(rows) or any(
+        not re.fullmatch(r"[A-Z0-9]+(?:-[A-Z0-9]+)*", code) or currency not in {"USD", "EUR"}
+        for code, currency in accessories.items()
+    ):
+        raise ValueError("Invalid or duplicated Biocond MHI accessory identities")
+    return accessories
 
 
 @dataclass(frozen=True)
@@ -91,8 +105,23 @@ def _quantity(raw: str) -> int:
     return 1 if _IN_STOCK.fullmatch(raw) else 0
 
 
-def parse_mhi_price_grid(grid: dict, reviewed_kits: list[dict[str, Any]]) -> MhiPriceSnapshot:
-    reviewed = {offer_key(tuple(kit["components"])): kit for kit in reviewed_kits}
+def _accessory_code(cell: dict) -> str:
+    # A standalone accessory has its exact SKU in the name, before the free-text description.
+    return model_code(_display(cell).partition("(")[0])
+
+
+def parse_mhi_price_grid(
+    grid: dict,
+    reviewed_kits: list[dict[str, Any]],
+    reviewed_accessories: dict[str, str] | None = None,
+) -> MhiPriceSnapshot:
+    reviewed = {
+        offer_key(tuple(kit["components"])): (tuple(kit["components"]), kit["currency"])
+        for kit in reviewed_kits
+    }
+    reviewed.update({
+        offer_key((code,)): ((code,), currency) for code, currency in (reviewed_accessories or {}).items()
+    })
     seen: dict[str, int] = defaultdict(int)
     parsed: dict[str, MhiPriceOffer] = {}
     headers: set[str] = set()
@@ -111,22 +140,33 @@ def parse_mhi_price_grid(grid: dict, reviewed_kits: list[dict[str, Any]]) -> Mhi
             continue
 
         flags = metadata[index] if index < len(metadata) else {}
-        if flags.get("hiddenByUser") or flags.get("hiddenByFilter") or not _SYSTEM.match(_display(name)):
+        if flags.get("hiddenByUser") or flags.get("hiddenByFilter"):
             continue
-        components = component_codes(_display(kit))
-        if len(components) < 2 or not _INDOOR.fullmatch(components[0]) or not _OUTDOOR.fullmatch(components[1]):
-            continue
+        is_accessory = not _SYSTEM.match(_display(name))
+        if is_accessory:
+            components = (_accessory_code(name),)
+        else:
+            components = component_codes(_display(kit))
+            if len(components) < 2 or not _INDOOR.fullmatch(components[0]) or not _OUTDOOR.fullmatch(components[1]):
+                continue
         key = offer_key(components)
         expected = reviewed.get(key)
         if expected is None:
             continue
         seen[key] += 1
-        if tuple(expected["components"]) != components or expected["currency"] != currency:
+        if expected != (components, currency):
+            continue
+        if is_accessory and _display(kit) and _accessory_code(kit) != components[0]:
             continue
         cost, rrc = _positive_price(wholesale), _positive_price(retail)
         if cost is None or rrc is None:
             continue
         qty_raw = _display(stock)
+        if is_accessory and not (
+            _COUNT.fullmatch(qty_raw) or _IN_STOCK.fullmatch(qty_raw)
+            or qty_raw.casefold() in _ACCESSORY_ZERO_STOCK
+        ):
+            continue
         parsed[key] = MhiPriceOffer(
             row=grid.get("startRow", 0) + index + 1,
             components=components,
@@ -146,4 +186,4 @@ def parse_mhi_price_grid(grid: dict, reviewed_kits: list[dict[str, Any]]) -> Mhi
 
 def read_mhi_price(spreadsheet_id: str) -> MhiPriceSnapshot:
     grid = get_google_service().read_sheet_grid(spreadsheet_id, sheet_name=SHEET_NAME, range_a1=PRICE_RANGE)
-    return parse_mhi_price_grid(grid, load_reviewed_kits())
+    return parse_mhi_price_grid(grid, load_reviewed_kits(), load_reviewed_accessories())

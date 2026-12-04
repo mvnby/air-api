@@ -33,6 +33,11 @@ async def test_rollout_binds_exact_catalog_and_reconciles_only_its_source(db, mo
     kits = [kit for kit in load_reviewed_kits() if kit["sheet_row"] in (30, 149, 154)]
     titanium, undecided, cassette = kits
     prices = [_price(titanium, qty_raw="в наличии (Слуцк)"), _price(undecided), _price(cassette)]
+    accessory = MhiPriceOffer(
+        row=160, components=("T-PSAE-5AW-E",), wholesale_currency="EUR", wholesale_value=Decimal("390"),
+        wholesale_raw="390", rrc_byn=Decimal("1882"), rrc_raw="1882", qty=0, qty_raw="по запросу",
+    )
+    prices.append(accessory)
     snapshot = MhiPriceSnapshot({price.external_id: price for price in prices}, 150)
     db.add_all([
         Supplier(id=1, name="Биоконд", code="biokond", spreadsheet_id="TEST-SHEET"),
@@ -56,6 +61,7 @@ async def test_rollout_binds_exact_catalog_and_reconciles_only_its_source(db, mo
 
     plan = await _build_plan(db, supplier, None, kits, snapshot)
     assert [row["action"] for row in plan["actions"]] == ["map", "defer", "create"]
+    assert plan["accessory_offers"][accessory.external_id]["rrc_byn"] == Decimal("1882")
     result = await _apply(db, supplier, None, plan, snapshot)
 
     source_id = result["sync"]["source_id"]
@@ -70,6 +76,10 @@ async def test_rollout_binds_exact_catalog_and_reconciles_only_its_source(db, mo
     assert product.product_kind == "complete_split_system"
     assert product.catalog_category_override == "cat-industrial"
     mhi_offers = (await db.execute(select(SupplierOffer).where(SupplierOffer.source_id == source_id))).scalars().all()
+    panel_offer = next(offer for offer in mhi_offers if offer.external_id == accessory.external_id)
+    assert (panel_offer.title_raw, panel_offer.qty, panel_offer.qty_raw) == (
+        "Mitsubishi Heavy Industries T-PSAE-5AW-E", 0, "по запросу",
+    )
     cassette_offer = next(offer for offer in mhi_offers if offer.external_id == prices[2].external_id)
     assert (cassette_offer.wholesale_currency, cassette_offer.wholesale_value, cassette_offer.rrc_byn) == (
         "EUR", Decimal("1000.00"), Decimal("6000.00"),
@@ -99,11 +109,13 @@ async def test_rollout_binds_exact_catalog_and_reconciles_only_its_source(db, mo
 
     monkeypatch.setattr(biocond_mhi_sync, "read_mhi_price", lambda _id: MhiPriceSnapshot({}, 150))
     refresh = await SupplierSyncService.sync_source_by_id(db, source_id)
-    assert (refresh["status"], refresh["rows_deactivated"]) == ("success", 3)
+    assert (refresh["status"], refresh["rows_deactivated"]) == ("success", 4)
     await db.refresh(cassette_offer)
+    await db.refresh(panel_offer)
     await db.refresh(other_offer)
     await db.refresh(scanson_offer)
     assert not cassette_offer.is_active
+    assert not panel_offer.is_active
     assert other_offer.is_active
     assert scanson_offer.is_active
     scanson_mapping = (await db.execute(

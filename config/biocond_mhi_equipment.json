@@ -1,4 +1,9 @@
 {
+  "accessories": [
+    {"code": "T-PSAE-5AW-E", "currency": "EUR"},
+    {"code": "LB-T-5W-E", "currency": "EUR"},
+    {"code": "UM-FL3EF", "currency": "EUR"}
+  ],
   "kits": [
     {
       "sheet_row": 5,
