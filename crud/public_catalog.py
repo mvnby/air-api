@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from sqlalchemy import exists, func, or_
+from sqlalchemy import and_, exists, func, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from sqlmodel import select
@@ -104,6 +104,36 @@ class PublicCatalogDAO:
             (product, int(price), int(old_price) if old_price is not None else None)
             for product, price, old_price in result.all()
         ]
+
+    @staticmethod
+    async def list_sitemap_products(
+        session: AsyncSession,
+        *,
+        tenant_scope: TenantScope,
+        is_canonical: bool,
+    ) -> list[tuple[str, str | None, str | None]]:
+        statement = (
+            select(Product.slug, Brand.slug, ProductSeries.slug)
+            .select_from(Product)
+            .outerjoin(Brand, and_(Brand.id == Product.brand_id, Brand.is_published.is_(True)))
+            .outerjoin(
+                ProductSeries,
+                and_(
+                    ProductSeries.id == Product.series_id,
+                    ProductSeries.brand_id == Brand.id,
+                    ProductSeries.is_published.is_(True),
+                ),
+            )
+            .where(Product.is_published.is_(True))
+            .order_by(Product.slug)
+        )
+        if is_canonical:
+            statement = statement.where(Product.is_discontinued.is_(False))
+        else:
+            statement = statement.join(TenantOffer, TenantOffer.product_id == Product.id).where(
+                *PublicCatalogDAO.visible_offer_conditions(tenant_scope),
+            )
+        return [(slug, brand, series) for slug, brand, series in (await session.execute(statement)).all()]
 
     @staticmethod
     async def get_filtered(

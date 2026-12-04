@@ -8,6 +8,7 @@ from main import app
 _SCOPED_PUBLIC_CATALOG_PATHS = {
     "/api/products/search",
     "/api/v1/catalog",
+    "/api/v1/catalog/sitemap",
     "/api/v1/products",
     "/api/v1/products/vitebsk-featured",
     "/api/v1/products/{identifier}",

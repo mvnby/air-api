@@ -5268,6 +5268,29 @@
         }
       }
     },
+    "/api/v1/catalog/sitemap": {
+      "get": {
+        "tags": [
+          "api",
+          "api"
+        ],
+        "summary": "Get Public Catalog Sitemap",
+        "description": "List the product, brand and series route slugs for the resolved storefront catalog.\n\nThe route contains only published listing entries and their public taxonomy.\nAccess and scope: storefront context is resolved by the public gateway; tenant-aware\noperations use that storefront. Signed headers are verified outside OpenAPI. See\n[storefront authentication](https://github.com/mvnby/air-api/blob/main/docs/storefront-context-contract.md#resolution-and-compatibility).",
+        "operationId": "get_public_catalog_sitemap",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicCatalogSitemapResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/products": {
       "get": {
         "tags": [
@@ -109909,6 +109932,57 @@
           "compatibility_source"
         ],
         "title": "PublicCatalogAccessory"
+      },
+      "PublicCatalogSitemapItemResponse": {
+        "properties": {
+          "slug": {
+            "type": "string",
+            "title": "Slug"
+          },
+          "brand_slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand Slug"
+          },
+          "series_slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Slug"
+          }
+        },
+        "type": "object",
+        "required": [
+          "slug"
+        ],
+        "title": "PublicCatalogSitemapItemResponse"
+      },
+      "PublicCatalogSitemapResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PublicCatalogSitemapItemResponse"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "PublicCatalogSitemapResponse"
       },
       "PublicContactLeadPayload": {
         "properties": {

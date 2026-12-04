@@ -10,6 +10,7 @@ request/response в [OpenAPI](../../openapi.json) или MCP `tools/list` ост
 | Пример | Что проверено |
 | --- | --- |
 | `GET /api/v1/products?page=1&limit=5` | `page` начинается с 1, `limit` допустим от 1 до 100; вне диапазона — `400`. По умолчанию `page=1`, `limit=20`. Ответ содержит `items` и `meta` (`total`, `page`, `limit`, `pages`). См. [роутер](../../routers/api_products.py) и [проверку диапазона](../../services/product_read_service.py). |
+| `GET /api/v1/catalog/sitemap` | Возвращает адресные части опубликованных карточек и их публичных брендов и серий для текущей витрины одним ответом. На основной витрине исключает снятые с продажи товары. |
 | `GET /api/v1/filters/config` | Конфигурация фильтров для витрины; параметры конкретного поиска смотрите в `GET /api/v1/products` в схеме. Не подставляйте произвольные имена фильтров. |
 | `GET /api/manager/products/{product_id}/supplier-offer-candidates` | Внутренняя Manager-операция: `supplier_id` обязателен, `page ≥ 1`, `limit` от 1 до 100, по умолчанию 50; см. [роутер](../../routers/manager_supplier_mapping.py). |
 

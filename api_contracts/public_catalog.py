@@ -55,3 +55,13 @@ class PublicProductSearchResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     items: list[PublicProductSearchItemResponse] = Field(default_factory=list)
+
+
+class PublicCatalogSitemapItemResponse(BaseModel):
+    slug: str
+    brand_slug: str | None = None
+    series_slug: str | None = None
+
+
+class PublicCatalogSitemapResponse(BaseModel):
+    items: list[PublicCatalogSitemapItemResponse]

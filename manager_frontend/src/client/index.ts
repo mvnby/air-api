@@ -1020,6 +1020,8 @@ export type { ProductUpdate } from './models/ProductUpdate';
 export type { PublicBrandDetailResponse } from './models/PublicBrandDetailResponse';
 export type { PublicBrandResponse } from './models/PublicBrandResponse';
 export type { PublicCatalogAccessory } from './models/PublicCatalogAccessory';
+export type { PublicCatalogSitemapItemResponse } from './models/PublicCatalogSitemapItemResponse';
+export type { PublicCatalogSitemapResponse } from './models/PublicCatalogSitemapResponse';
 export type { PublicContactLeadPayload } from './models/PublicContactLeadPayload';
 export type { PublicContactLeadResponse } from './models/PublicContactLeadResponse';
 export type { PublicFeaturedSeriesResponse } from './models/PublicFeaturedSeriesResponse';

@@ -5,6 +5,7 @@ from typing import List, Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from api_contracts.public_catalog import PublicCatalogSitemapResponse
 from core.database import get_session
 from core.security import get_current_username
 from core.tenant_scope import get_public_tenant_scope, verify_public_storefront_request
@@ -115,6 +116,27 @@ async def generate_product_description(
     """
     text = await DescriptionGeneratorService.generate(session, product_id)
     return {"description": text}
+
+
+@router.get(
+    "/v1/catalog/sitemap",
+    response_model=PublicCatalogSitemapResponse,
+    operation_id="get_public_catalog_sitemap",
+    dependencies=_PUBLIC_STOREFRONT_DEPENDENCIES,
+)
+async def get_public_catalog_sitemap(
+    session: AsyncSession = Depends(get_session),
+    tenant_scope: TenantScope = Depends(get_public_tenant_scope),
+) -> PublicCatalogSitemapResponse:
+    """
+    List the product, brand and series route slugs for the resolved storefront catalog.
+
+    The route contains only published listing entries and their public taxonomy.
+    Access and scope: storefront context is resolved by the public gateway; tenant-aware
+    operations use that storefront. Signed headers are verified outside OpenAPI. See
+    [storefront authentication](https://github.com/mvnby/air-api/blob/main/docs/storefront-context-contract.md#resolution-and-compatibility).
+    """
+    return await PublicCatalogService.get_sitemap(session, tenant_scope=tenant_scope)
 
 
 @router.get(

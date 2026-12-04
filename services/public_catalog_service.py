@@ -7,7 +7,11 @@ from typing import Any, Optional
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api_contracts.public_catalog import PublicProductSearchItemResponse
+from api_contracts.public_catalog import (
+    PublicCatalogSitemapItemResponse,
+    PublicCatalogSitemapResponse,
+    PublicProductSearchItemResponse,
+)
 from crud.canonical_public_catalog import CanonicalPublicCatalogDAO
 from crud.product import ProductDAO
 from crud.public_catalog import PublicCatalogDAO
@@ -47,6 +51,22 @@ class PublicProductPage:
 
 
 class PublicCatalogService:
+    @staticmethod
+    async def get_sitemap(
+        session: AsyncSession,
+        *,
+        tenant_scope: TenantScope,
+    ) -> PublicCatalogSitemapResponse:
+        rows = await PublicCatalogDAO.list_sitemap_products(
+            session,
+            tenant_scope=tenant_scope,
+            is_canonical=await PublicCatalogVisibilityService.is_canonical_scope(session, tenant_scope),
+        )
+        return PublicCatalogSitemapResponse(items=[
+            PublicCatalogSitemapItemResponse(slug=slug, brand_slug=brand, series_slug=series)
+            for slug, brand, series in rows
+        ])
+
     @staticmethod
     async def _with_installation_discounts(
         session: AsyncSession,

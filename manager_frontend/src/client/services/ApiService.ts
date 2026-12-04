@@ -31,6 +31,7 @@ import type { ProductResponse } from '../models/ProductResponse';
 import type { ProductSeriesNavigationResponse } from '../models/ProductSeriesNavigationResponse';
 import type { PublicBrandDetailResponse } from '../models/PublicBrandDetailResponse';
 import type { PublicBrandResponse } from '../models/PublicBrandResponse';
+import type { PublicCatalogSitemapResponse } from '../models/PublicCatalogSitemapResponse';
 import type { PublicContactLeadPayload } from '../models/PublicContactLeadPayload';
 import type { PublicContactLeadResponse } from '../models/PublicContactLeadResponse';
 import type { PublicPersonalOfferResponse } from '../models/PublicPersonalOfferResponse';
@@ -664,6 +665,23 @@ export class ApiService {
             errors: {
                 422: `Validation Error`,
             },
+        });
+    }
+    /**
+     * Get Public Catalog Sitemap
+     * List the product, brand and series route slugs for the resolved storefront catalog.
+     *
+     * The route contains only published listing entries and their public taxonomy.
+     * Access and scope: storefront context is resolved by the public gateway; tenant-aware
+     * operations use that storefront. Signed headers are verified outside OpenAPI. See
+     * [storefront authentication](https://github.com/mvnby/air-api/blob/main/docs/storefront-context-contract.md#resolution-and-compatibility).
+     * @returns PublicCatalogSitemapResponse Successful Response
+     * @throws ApiError
+     */
+    public static getPublicCatalogSitemap(): CancelablePromise<PublicCatalogSitemapResponse> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/api/v1/catalog/sitemap',
         });
     }
     /**
