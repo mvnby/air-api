@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Literal
 
-from sqlalchemy import Float, Numeric, String, and_, case, cast, exists, func, not_, or_
+from sqlalchemy import Float, Numeric, String, and_, case, cast, exists, func, literal, not_, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
@@ -258,10 +258,13 @@ class CatalogDecisionQueryService:
             func.coalesce(func.sum(SupplierOffer.qty), 0).label("supplier_qty"),
         ]
         if include_supplier_details:
+            # A rate must retain its precision in PostgreSQL binds instead of inheriting the amount's scale.
+            usd_rate = literal(usd_byn_rate, type_=Numeric())
+            eur_rate = literal(eur_byn_rate, type_=Numeric())
             cost = case(
                 (SupplierOffer.wholesale_currency == "BYN", SupplierOffer.wholesale_value),
-                (and_(SupplierOffer.wholesale_currency == "USD", usd_byn_rate is not None), SupplierOffer.wholesale_value * usd_byn_rate),
-                (and_(SupplierOffer.wholesale_currency == "EUR", eur_byn_rate is not None), SupplierOffer.wholesale_value * eur_byn_rate),
+                (SupplierOffer.wholesale_currency == "USD", SupplierOffer.wholesale_value * usd_rate),
+                (SupplierOffer.wholesale_currency == "EUR", SupplierOffer.wholesale_value * eur_rate),
                 else_=None,
             )
             # Prefer the cheapest active offer with stock, then any active offer.

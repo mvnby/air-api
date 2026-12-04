@@ -77,17 +77,19 @@ async def test_rollout_binds_exact_catalog_and_reconciles_only_its_source(db, mo
     db.add(GlobalConfig(key="fx_rate_source", value="nbrb"))
     await db.flush()
     monkeypatch.setattr(
-        FxRateService, "_fetch_nbrb_rates", AsyncMock(return_value=(Decimal("3"), Decimal("3.3"), None)),
+        FxRateService, "_fetch_nbrb_rates", AsyncMock(return_value=(Decimal("3.0021"), Decimal("3.2856"), None)),
     )
     metrics = await ProductSupplyMetricsService.compute_for_products(db, [existing, product])
     assert metrics[811]["minsk_qty"] == 0
     assert metrics[811]["availability_status"] == "check_availability"
-    assert metrics[product.id]["min_cost_byn"] == 3300
-    assert await SupplyRequestService._offer_cost_decimal(db, cassette_offer) == Decimal("3300.00")
+    assert metrics[811]["min_cost_byn"] == 3062.10
+    assert metrics[product.id]["min_cost_byn"] == 3285.60
+    assert await SupplyRequestService._offer_cost_decimal(db, cassette_offer) == Decimal("3285.60")
     priced_products = await CatalogDecisionQueryService.get_product_snapshots(
-        db, tenant_scope=TenantScope(tenant_id=1, storefront_id=1, is_system=True), product_ids=[product.id],
+        db, tenant_scope=TenantScope(tenant_id=1, storefront_id=1, is_system=True), product_ids=[811, product.id],
     )
-    assert priced_products[product.id].purchase_cost_byn == 3300
+    assert priced_products[product.id].purchase_cost_byn == 3286
+    assert priced_products[811].purchase_cost_byn == 3062
     monkeypatch.setattr(FxRateService, "get_effective_eur_byn_rate", AsyncMock(return_value=None))
     assert await SupplyRequestService._offer_cost_decimal(db, cassette_offer) is None
     source = await db.get(SupplierPriceSource, source_id)
