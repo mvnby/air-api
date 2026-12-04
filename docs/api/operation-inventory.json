@@ -334,6 +334,7 @@
     ],
     "routers/api_products.py": [
       ["GET /api/v1/catalog", "get_products", false, 1],
+      ["GET /api/v1/catalog/sitemap", "get_public_catalog_sitemap", false, 1],
       ["GET /api/v1/filters/config", "get_filters_config", false, 1],
       ["GET /api/v1/product-series/navigation", "get_product_series_navigation", false, 1],
       ["GET /api/v1/products", "get_products_v1", false, 1],

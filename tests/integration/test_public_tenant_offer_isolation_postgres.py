@@ -11,11 +11,13 @@ from sqlmodel import select
 
 from core.config import settings
 from models import (
+    Brand,
     Customer,
     IntegrationOutboxEvent,
     Order,
     OrderProductLink,
     Product,
+    ProductSeries,
     PublicWriteIdempotency,
     Storefront,
     StorefrontDomain,
@@ -207,6 +209,44 @@ async def test_secondary_catalog_scopes_offers_before_sort_and_pagination(
     assert first_page.json()["items"][0]["slug"] == low_offer.slug
     assert first_page.json()["items"][0]["price"] == 3000
     assert first_page.json()["items"][0]["old_price"] == 3500
+
+    sitemap_path = "/api/v1/catalog/sitemap"
+    sitemap = await async_client.get(sitemap_path, headers=_signed_read_headers(sitemap_path))
+    assert sitemap.status_code == 200, sitemap.text
+    assert sitemap.json()["items"] == [
+        {"slug": slug, "brand_slug": None, "series_slug": None}
+        for slug in [high_offer.slug, low_offer.slug]
+    ]
+
+
+@pytest.mark.asyncio
+async def test_canonical_sitemap_lists_public_catalog_without_discontinued_products(
+    async_client, db,
+):
+    brand = Brand(title="TCL", slug="tcl", is_published=True)
+    db.add(brand)
+    await db.flush()
+    matte = ProductSeries(brand_id=brand.id, title="Matte BreezeIN", slug="breeze-in-matte", is_published=True)
+    archive = ProductSeries(brand_id=brand.id, title="Ocarina", slug="ocarina", is_published=True)
+    draft = ProductSeries(brand_id=brand.id, title="Draft series", slug="draft-series", is_published=False)
+    db.add_all([matte, archive, draft])
+    await db.flush()
+    db.add_all([
+        Product(title="Matte BreezeIN", slug="breeze-matte", price=100, brand_id=brand.id, series_id=matte.id),
+        Product(title="Ocarina", slug="ocarina", price=100, brand_id=brand.id, series_id=archive.id, is_discontinued=True),
+        Product(title="Unpublished", slug="unpublished", price=100, is_published=False),
+        Product(title="Draft series product", slug="draft-series-product", price=100, brand_id=brand.id, series_id=draft.id),
+        Product(title="No brand", slug="no-brand", price=100),
+    ])
+    await db.commit()
+
+    sitemap = await async_client.get("/api/v1/catalog/sitemap")
+    assert sitemap.status_code == 200, sitemap.text
+    assert sitemap.json()["items"] == [
+        {"slug": "breeze-matte", "brand_slug": "tcl", "series_slug": "breeze-in-matte"},
+        {"slug": "draft-series-product", "brand_slug": "tcl", "series_slug": None},
+        {"slug": "no-brand", "brand_slug": None, "series_slug": None},
+    ]
 
 
 @pytest.mark.asyncio
