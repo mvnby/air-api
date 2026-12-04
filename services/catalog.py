@@ -41,6 +41,7 @@ class CatalogService:
             )
             .where(
                 Product.is_published.is_(True),
+                Product.is_discontinued.is_(False),
                 ProductLocalStock.warehouse_code == "vitebsk",
                 ProductLocalStock.qty > 0,
             )

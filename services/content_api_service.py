@@ -8,6 +8,7 @@ from sqlalchemy import func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
+from crud.canonical_public_catalog import CanonicalPublicCatalogDAO
 from crud.public_catalog import PublicCatalogDAO
 from models import Brand, Feature, FeatureBrandLink, GlobalConfig, Product, ProductSeries, Service
 from models.tenancy import TenantScope
@@ -160,28 +161,29 @@ class ContentApiService:
     async def _load_public_featured_series(
         session: AsyncSession,
         brand_ids: List[int],
+        *,
+        is_canonical: bool,
     ) -> Dict[int, List[ProductSeries]]:
         normalized_ids = [int(value) for value in dict.fromkeys(brand_ids) if value]
         if not normalized_ids:
             return {}
-        rows = list(
-            (
-                await session.execute(
-                    select(ProductSeries)
-                    .where(
-                        ProductSeries.brand_id.in_(normalized_ids),
-                        ProductSeries.is_featured.is_(True),
-                        ProductSeries.is_published.is_(True),
-                    )
-                    .order_by(
-                        ProductSeries.brand_id.asc(),
-                        ProductSeries.sort_order.asc(),
-                        ProductSeries.title.asc(),
-                        ProductSeries.id.asc(),
-                    )
-                )
-            ).scalars().all()
+        statement = (
+            select(ProductSeries)
+            .where(
+                ProductSeries.brand_id.in_(normalized_ids),
+                ProductSeries.is_featured.is_(True),
+                ProductSeries.is_published.is_(True),
+            )
+            .order_by(
+                ProductSeries.brand_id.asc(),
+                ProductSeries.sort_order.asc(),
+                ProductSeries.title.asc(),
+                ProductSeries.id.asc(),
+            )
         )
+        if is_canonical:
+            statement = statement.where(CanonicalPublicCatalogDAO.series_visible_in_listing())
+        rows = (await session.execute(statement)).scalars().all()
         result: Dict[int, List[ProductSeries]] = {}
         for series in rows:
             if series.brand_id is None:
@@ -293,10 +295,11 @@ class ContentApiService:
         *,
         tenant_scope: TenantScope | None = None,
     ) -> List[Dict[str, Any]]:
-        if tenant_scope is not None and not await PublicCatalogVisibilityService.is_canonical_scope(
-            session,
-            tenant_scope,
-        ):
+        is_canonical = (
+            tenant_scope is None
+            or await PublicCatalogVisibilityService.is_canonical_scope(session, tenant_scope)
+        )
+        if not is_canonical:
             rows = await PublicCatalogDAO.list_brand_counts(
                 session,
                 tenant_scope=tenant_scope,
@@ -306,7 +309,7 @@ class ContentApiService:
                 select(Brand, func.count(Product.id).label("products_count"))
                 .join(Product, Product.brand_id == Brand.id)
                 .where(Brand.is_published == True)
-                .where(Product.is_published == True)
+                .where(Product.is_published.is_(True), Product.is_discontinued.is_(False))
                 .group_by(Brand.id)
                 .having(func.count(Product.id) > 0)
                 .order_by(Brand.sort_order.asc(), Brand.title.asc())
@@ -315,6 +318,7 @@ class ContentApiService:
         featured_map = await ContentApiService._load_public_featured_series(
             session,
             [int(brand.id) for brand, _ in rows if brand.id is not None],
+            is_canonical=is_canonical,
         )
         return [
             ContentApiService._serialize_brand(
@@ -352,7 +356,7 @@ class ContentApiService:
                 .join(Product, Product.brand_id == Brand.id)
                 .where(Brand.is_published == True)
                 .where(Brand.slug == slug)
-                .where(Product.is_published == True)
+                .where(Product.is_published.is_(True), Product.is_discontinued.is_(False))
                 .group_by(Brand.id)
                 .having(func.count(Product.id) > 0)
             )
@@ -363,6 +367,7 @@ class ContentApiService:
         featured_map = await ContentApiService._load_public_featured_series(
             session,
             [int(brand.id)] if brand.id is not None else [],
+            is_canonical=is_canonical,
         )
         features = list(
             (

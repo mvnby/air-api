@@ -24,6 +24,10 @@ For `home/featured_products`, only `complete_split_system` products are eligible
 The product must also be published and have a slug, price, main image,
 `specs.area_m2`, and a normalized availability state.
 
+On the canonical storefront, discontinued products are excluded from both pinned
+items and automatic collection matches. Their published product URLs still resolve
+with `availability_status: discontinued`, zero public stock and no sale price.
+
 ## API
 
 - Manager CRUD: `/api/manager/product-collections`

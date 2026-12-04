@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from sqlalchemy import CheckConstraint, Column, Float, Index, String, UniqueConstraint, cast, func, text
+from sqlalchemy import Boolean, CheckConstraint, Column, Float, Index, String, UniqueConstraint, cast, false, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Field, JSON, Relationship, SQLModel
 
@@ -119,6 +119,10 @@ class Product(SQLModel, table=True):
     specs: Dict[str, Any] = Field(default={}, sa_column=Column(JSON))
 
     is_published: bool = Field(default=True)
+    is_discontinued: bool = Field(
+        default=False,
+        sa_column=Column(Boolean, nullable=False, server_default=false()),
+    )
     created_at: datetime = Field(default_factory=datetime.now)
     source_url: Optional[str] = Field(default=None, index=True)
 

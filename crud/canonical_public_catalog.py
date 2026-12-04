@@ -4,17 +4,32 @@ from __future__ import annotations
 
 from typing import Optional
 
-from sqlalchemy import case, func
+from sqlalchemy import case, func, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from sqlmodel import select
 
 from crud.product import ProductDAO
 from crud.public_taxonomy import PublicTaxonomyDAO
-from models import Product, Tag
+from models import Product, ProductSeries, Tag
 
 
 class CanonicalPublicCatalogDAO:
+    @staticmethod
+    def series_visible_in_listing():
+        published_in_series = (
+            select(Product.id)
+            .where(
+                Product.series_id == ProductSeries.id,
+                Product.is_published.is_(True),
+            )
+            .correlate(ProductSeries)
+        )
+        return or_(
+            published_in_series.where(Product.is_discontinued.is_(False)).exists(),
+            ~published_in_series.where(Product.is_discontinued.is_(True)).exists(),
+        )
+
     @staticmethod
     def _select_products(*, load_image_variants: bool):
         return select(Product).options(
@@ -65,6 +80,7 @@ class CanonicalPublicCatalogDAO:
             brand_slugs=None,
             is_published=True,
         )
+        statement = statement.where(Product.is_discontinued.is_(False))
         statement = PublicTaxonomyDAO.apply_published_brand_filter(
             statement,
             brand_slugs,

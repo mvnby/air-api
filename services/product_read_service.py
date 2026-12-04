@@ -37,7 +37,10 @@ class ProductReadService(ProductFilterService, ProductSeriesService):
 
     @staticmethod
     async def get_public_spec_keys(session: AsyncSession) -> Dict[str, Any]:
-        stmt = select(Product.specs).where(Product.is_published.is_(True))
+        stmt = select(Product.specs).where(
+            Product.is_published.is_(True),
+            Product.is_discontinued.is_(False),
+        )
         result = await session.execute(stmt)
         all_specs = result.scalars().all()
 

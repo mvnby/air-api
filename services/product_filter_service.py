@@ -39,14 +39,15 @@ class ProductFilterService:
 
     @staticmethod
     async def get_filters_config(session: AsyncSession) -> Dict[str, Any]:
+        listed = (Product.is_published.is_(True), Product.is_discontinued.is_(False))
         price_q = await session.execute(
-            select(func.min(Product.price), func.max(Product.price)).where(Product.is_published == True)
+            select(func.min(Product.price), func.max(Product.price)).where(*listed)
         )
         area_q = await session.execute(
             select(
                 func.min(ProductDAO.area_expr(session)),
                 func.max(ProductDAO.area_expr(session)),
-            ).where(Product.is_published == True)
+            ).where(*listed)
         )
         price_min, price_max = price_q.one()
         area_min, area_max = area_q.one()
@@ -55,7 +56,7 @@ class ProductFilterService:
             select(Brand)
             .join(Product, Product.brand_id == Brand.id)
             .where(Brand.is_published == True)
-            .where(Product.is_published == True)
+            .where(*listed)
             .group_by(Brand.id)
             .order_by(Brand.sort_order, Brand.title)
         )

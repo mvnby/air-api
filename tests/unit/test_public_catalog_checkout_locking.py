@@ -69,6 +69,7 @@ async def test_shared_checkout_snapshot_locks_title_price_and_context_currency()
     assert "storefront.status = 'active'" in storefront_sql
     assert "FOR SHARE OF storefront" in storefront_sql
     assert "product.title" in product_sql
+    assert "product.is_discontinued IS false" in product_sql
     assert "ORDER BY product.id ASC" in product_sql
     assert "FOR SHARE OF product" in product_sql
     assert "storefront" not in product_sql

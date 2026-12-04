@@ -128,6 +128,7 @@ class ProductDAO:
             .where(
                 Product.series_id == series_id,
                 Product.is_published.is_(True),
+                Product.is_discontinued.is_(False),
             )
             .options(
                 selectinload(Product.brand),
@@ -578,6 +579,7 @@ class ProductDAO:
         series_ids: Optional[List[int]] = None,
         product_kinds: Optional[List[str]] = None,
         is_published: Optional[bool] = True,
+        exclude_discontinued: bool = False,
         sort: str = "recommended",
         page: int = 1,
         limit: int = 20,
@@ -610,6 +612,8 @@ class ProductDAO:
             brand_slugs=brand_slugs,
             is_published=is_published,
         )
+        if exclude_discontinued:
+            stmt = stmt.where(Product.is_discontinued.is_(False))
         if brand_ids:
             stmt = stmt.where(Product.brand_id.in_(brand_ids))
         if series_ids:

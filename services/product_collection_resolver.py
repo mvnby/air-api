@@ -156,6 +156,7 @@ class ProductCollectionResolver:
                 slot_key=slot_key,
                 supply_metrics=metrics,
                 price_override=projection.price,
+                is_discontinued=projection.is_discontinued,
             )
             if not eligibility.is_eligible:
                 excluded.append(
@@ -221,6 +222,7 @@ class ProductCollectionResolver:
                 automatic_products = await ProductDAO.get_filtered(
                     session,
                     is_published=True,
+                    exclude_discontinued=True,
                     **query,
                 )
                 automatic_projections = [

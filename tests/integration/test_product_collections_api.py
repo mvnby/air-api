@@ -384,6 +384,24 @@ async def test_manager_collection_preview_matches_public_placement(async_client,
     assert product["product_kind"] == "complete_split_system"
     assert product["public_stock_state"] == "out_of_stock"
 
+    valid.is_discontinued = True
+    db.add(valid)
+    await db.commit()
+
+    retired_preview = await async_client.get(
+        f"/api/manager/product-collections/{collection['id']}/preview",
+        headers=headers,
+    )
+    assert retired_preview.status_code == 200, retired_preview.text
+    assert ["discontinued"] in [
+        item["reason_codes"] for item in retired_preview.json()["excluded_items"]
+    ]
+    retired_public = await async_client.get(
+        "/api/v1/content/placements/home/featured_products/collections"
+    )
+    assert retired_public.status_code == 200, retired_public.text
+    assert retired_public.json()["collections"] == []
+
 
 @pytest.mark.asyncio
 async def test_public_collection_respects_schedule_minimum_and_fallback(async_client, db):
