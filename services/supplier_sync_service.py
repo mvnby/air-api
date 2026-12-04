@@ -9,7 +9,8 @@ from typing import Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from crud.supplier import SupplierDAO, SupplierOfferDAO, SupplierSourceDAO, SupplierSyncRunDAO
-from models.supplier import SupplierOffer, SupplierPriceSource
+from models.supplier import BIOCOND_MHI_SOURCE_TYPE, SupplierOffer, SupplierPriceSource
+from services.biocond_mhi_sync import sync_mhi_source
 from services.supplier_availability import classify_availability, parse_qty_with_text_fallback
 from services.google_service import get_google_service
 from services.hisense_price_service import HISENSE_PRICE_SOURCE_TYPE, sync_hisense_price_source
@@ -127,6 +128,8 @@ class SupplierSyncService:
     ) -> dict:
         if source.source_type == HISENSE_PRICE_SOURCE_TYPE:
             return await sync_hisense_price_source(session, source)
+        if source.source_type == BIOCOND_MHI_SOURCE_TYPE:
+            return await sync_mhi_source(session, source)
 
         run = await SupplierSyncRunDAO.create_run(session, source.id)
         rows_total = 0

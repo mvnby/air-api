@@ -816,12 +816,16 @@ class SupplyRequestService:
         if not offers:
             return None
         fx_rate = await FxRateService.get_supplier_usd_byn_rate(session)
+        eur_byn_rate = None
+        if any((offer.wholesale_currency or "").upper() == "EUR" for offer in offers):
+            eur_byn_rate = await FxRateService.get_effective_eur_byn_rate(session)
 
         def sort_key(offer: SupplierOffer) -> tuple[int, float, int]:
             cost = ProductSupplyMetricsService._compute_cost_byn(
                 offer.wholesale_value,
                 offer.wholesale_currency,
                 fx_rate,
+                eur_byn_rate,
             )
             return (0 if int(offer.qty or 0) > 0 else 1, cost if cost is not None else 999999999.0, offer.supplier_id)
 
@@ -831,6 +835,10 @@ class SupplyRequestService:
     async def _offer_cost_decimal(session: AsyncSession, offer: SupplierOffer | None) -> Decimal | None:
         if not offer or offer.wholesale_value is None:
             return None
+        currency = (offer.wholesale_currency or "").upper()
+        if currency == "EUR":
+            rate = await FxRateService.get_effective_eur_byn_rate(session)
+            return (offer.wholesale_value * rate).quantize(Decimal("0.01")) if rate else None
         fx_rate = await FxRateService.get_supplier_usd_byn_rate(session)
         cost_byn = ProductSupplyMetricsService._compute_cost_byn(
             offer.wholesale_value,

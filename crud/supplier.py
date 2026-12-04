@@ -9,6 +9,7 @@ from sqlmodel import select
 
 from models.product import Product
 from models.supplier import (
+    BIOCOND_MHI_SOURCE_TYPE,
     ProductLocalStock,
     ProductSupplierMapping,
     Supplier,
@@ -20,6 +21,9 @@ from models.supplier import (
     SupplyRequest,
     SupplyRequestLine,
 )
+
+
+_SYNC_SOURCE_TYPES = ("google_sheet", "hisense_price_xlsx", BIOCOND_MHI_SOURCE_TYPE)
 
 
 class SupplierDAO:
@@ -137,7 +141,7 @@ class SupplierSourceDAO:
         result = await session.execute(
             select(SupplierPriceSource).where(
                 SupplierPriceSource.is_active.is_(True),
-                SupplierPriceSource.source_type.in_(("google_sheet", "hisense_price_xlsx")),
+                SupplierPriceSource.source_type.in_(_SYNC_SOURCE_TYPES),
             )
         )
         return list(result.scalars().all())
@@ -151,7 +155,7 @@ class SupplierSourceDAO:
             select(SupplierPriceSource).where(
                 SupplierPriceSource.supplier_id == supplier_id,
                 SupplierPriceSource.is_active.is_(True),
-                SupplierPriceSource.source_type.in_(("google_sheet", "hisense_price_xlsx")),
+                SupplierPriceSource.source_type.in_(_SYNC_SOURCE_TYPES),
             )
         )
         return list(result.scalars().all())
@@ -210,13 +214,16 @@ class SupplierOfferDAO:
         session: AsyncSession,
         supplier_id: int,
         present_external_ids: set[str],
+        *,
+        source_id: int | None = None,
     ) -> int:
-        result = await session.execute(
-            select(SupplierOffer).where(
-                SupplierOffer.supplier_id == supplier_id,
-                SupplierOffer.is_active.is_(True),
-            )
+        stmt = select(SupplierOffer).where(
+            SupplierOffer.supplier_id == supplier_id,
+            SupplierOffer.is_active.is_(True),
         )
+        if source_id is not None:
+            stmt = stmt.where(SupplierOffer.source_id == source_id)
+        result = await session.execute(stmt)
         offers = list(result.scalars().all())
         deactivated = 0
         for offer in offers:

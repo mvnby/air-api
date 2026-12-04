@@ -244,7 +244,10 @@ class CatalogDecisionQueryService:
         )).scalars().all())
 
     @classmethod
-    def _metrics_cte(cls, *, usd_byn_rate: Decimal | None, include_supplier_details: bool = True):
+    def _metrics_cte(
+        cls, *, usd_byn_rate: Decimal | None, eur_byn_rate: Decimal | None = None,
+        include_supplier_details: bool = True,
+    ):
         active = (
             ProductSupplierMapping.is_active.is_(True),
             SupplierOffer.is_active.is_(True),
@@ -258,6 +261,7 @@ class CatalogDecisionQueryService:
             cost = case(
                 (SupplierOffer.wholesale_currency == "BYN", SupplierOffer.wholesale_value),
                 (and_(SupplierOffer.wholesale_currency == "USD", usd_byn_rate is not None), SupplierOffer.wholesale_value * usd_byn_rate),
+                (and_(SupplierOffer.wholesale_currency == "EUR", eur_byn_rate is not None), SupplierOffer.wholesale_value * eur_byn_rate),
                 else_=None,
             )
             # Prefer the cheapest active offer with stock, then any active offer.
@@ -395,8 +399,13 @@ class CatalogDecisionQueryService:
             session, product_ids=filters.product_ids, text_conditions=cls._text_search_conditions(tokens),
         )
         specs = specs_cte.c.specs
-        usd_byn_rate = await FxRateService.get_supplier_usd_byn_rate(session) if include_supplier_details else None
-        metrics = cls._metrics_cte(usd_byn_rate=usd_byn_rate, include_supplier_details=include_supplier_details)
+        usd_byn_rate, eur_byn_rate = (
+            await FxRateService.get_supplier_purchase_rates(session) if include_supplier_details else (None, None)
+        )
+        metrics = cls._metrics_cte(
+            usd_byn_rate=usd_byn_rate, eur_byn_rate=eur_byn_rate,
+            include_supplier_details=include_supplier_details,
+        )
         local_stock = cls._local_stock_cte()
         retail = cls._retail_price(tenant_scope)
         total_qty = func.coalesce(metrics.c.supplier_qty, 0) + func.coalesce(local_stock.c.local_qty, 0)
@@ -577,8 +586,8 @@ class CatalogDecisionQueryService:
         ids = tuple(dict.fromkeys(int(product_id) for product_id in product_ids))
         if not ids:
             return {}
-        usd_byn_rate = await FxRateService.get_supplier_usd_byn_rate(session)
-        metrics = cls._metrics_cte(usd_byn_rate=usd_byn_rate)
+        usd_byn_rate, eur_byn_rate = await FxRateService.get_supplier_purchase_rates(session)
+        metrics = cls._metrics_cte(usd_byn_rate=usd_byn_rate, eur_byn_rate=eur_byn_rate)
         retail = cls._retail_price(tenant_scope)
         purchase = cls._purchase_cost(
             await cls._uses_demo_cost(session, tenant_scope), metrics, retail,

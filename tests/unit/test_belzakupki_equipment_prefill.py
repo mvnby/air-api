@@ -256,7 +256,10 @@ async def test_real_candidate_query_uses_granted_storefront_price_and_only_activ
         async with engine.begin() as connection:
             await connection.run_sync(lambda sync: SQLModel.metadata.create_all(sync, tables=tables))
         async with AsyncSession(engine, expire_on_commit=False) as session:
-            monkeypatch.setattr("services.belzakupki_equipment_prefill.FxRateService.get_supplier_usd_byn_rate", AsyncMock(return_value=Decimal("3")))
+            monkeypatch.setattr(
+                "services.belzakupki_equipment_prefill.FxRateService.get_supplier_purchase_rates",
+                AsyncMock(return_value=(Decimal("3"), None)),
+            )
             session.add_all([
                 Tenant(id=2, slug="prefill", display_name="Prefill"),
                 Brand(id=1, slug="mdv", title="MDV"),

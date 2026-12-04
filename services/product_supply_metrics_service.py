@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
 from crud.supplier import ProductLocalStockDAO, SupplierMappingDAO
-from models.supplier import SupplierOffer, SupplierPriceSource
+from models.supplier import BIOCOND_MHI_SOURCE_TYPE, SupplierOffer, SupplierPriceSource
 from services.fx_rate_service import FxRateService
 from services.supplier_availability import classify_availability
 
@@ -19,6 +19,7 @@ class ProductSupplyMetricsService:
         wholesale_value: Decimal | None,
         wholesale_currency: str | None,
         fx_rate: Decimal | None,
+        eur_byn_rate: Decimal | None = None,
     ) -> float | None:
         if wholesale_value is None:
             return None
@@ -27,6 +28,8 @@ class ProductSupplyMetricsService:
             return float(wholesale_value.quantize(Decimal("0.01")))
         if currency == "USD" and fx_rate:
             return float((wholesale_value * fx_rate).quantize(Decimal("0.01")))
+        if currency == "EUR" and eur_byn_rate:
+            return float((wholesale_value * eur_byn_rate).quantize(Decimal("0.01")))
         return None
 
     @staticmethod
@@ -78,6 +81,9 @@ class ProductSupplyMetricsService:
             for offer in offers
         ):
             fx_rate = await FxRateService.get_supplier_usd_byn_rate(session)
+        eur_byn_rate = None
+        if any(offer.wholesale_value is not None and (offer.wholesale_currency or "").upper() == "EUR" for offer in offers):
+            eur_byn_rate = await FxRateService.get_effective_eur_byn_rate(session)
 
         source_res = await session.execute(
             select(SupplierPriceSource).where(
@@ -86,6 +92,7 @@ class ProductSupplyMetricsService:
             )
         )
         sources = source_res.scalars().all()
+        mhi_source_ids = {source.id for source in sources if source.source_type == BIOCOND_MHI_SOURCE_TYPE}
         supplier_city = {}
         for source in sources:
             supplier_city[source.supplier_id] = source.city_bucket or "minsk"
@@ -118,6 +125,7 @@ class ProductSupplyMetricsService:
                 wholesale_value=offer.wholesale_value,
                 wholesale_currency=offer.wholesale_currency,
                 fx_rate=fx_rate,
+                eur_byn_rate=eur_byn_rate,
             )
             if cost_byn is not None:
                 if offer.qty > 0:
@@ -132,7 +140,14 @@ class ProductSupplyMetricsService:
                     slot["recommended_price_byn"] = rrc
 
             city_bucket = supplier_city.get(mapping.supplier_id, "minsk")
-            if city_bucket == "minsk":
+            # The supplier explicitly locates this stock in Slutsk. Confirm delivery before promising a date.
+            slutsk_stock = (
+                offer.source_id in mhi_source_ids and offer.qty > 0
+                and (offer.qty_raw or "").casefold().strip().endswith("(слуцк)")
+            )
+            if slutsk_stock:
+                slot["minsk_incoming"] = True
+            elif city_bucket == "minsk":
                 slot["minsk_qty"] += int(offer.qty or 0)
                 if classify_availability(offer.qty_raw) == "incoming":
                     slot["minsk_incoming"] = True

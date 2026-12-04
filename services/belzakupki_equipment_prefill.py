@@ -87,7 +87,8 @@ class BelzakupkiEquipmentPrefillService:
         if not models:
             return []
         catalog = CatalogDecisionQueryService
-        metrics = catalog._metrics_cte(usd_byn_rate=await FxRateService.get_supplier_usd_byn_rate(session))
+        usd_byn_rate, eur_byn_rate = await FxRateService.get_supplier_purchase_rates(session)
+        metrics = catalog._metrics_cte(usd_byn_rate=usd_byn_rate, eur_byn_rate=eur_byn_rate)
         stock = catalog._local_stock_cte()
         retail = catalog._retail_price(scope)
         cost = catalog._purchase_cost(await catalog._uses_demo_cost(session, scope), metrics, retail)

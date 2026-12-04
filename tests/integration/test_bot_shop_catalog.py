@@ -40,6 +40,9 @@ async def shop(db_engine, monkeypatch):
     monkeypatch.setattr(FxRateService, "get_supplier_usd_byn_rate", AsyncMock(side_effect=AssertionError(
         "Customer-facing catalog reads must not fetch wholesale exchange rates"
     )))
+    monkeypatch.setattr(FxRateService, "get_supplier_purchase_rates", AsyncMock(side_effect=AssertionError(
+        "Customer-facing catalog reads must not fetch wholesale exchange rates"
+    )))
     async with AsyncSession(db_engine, expire_on_commit=False) as db:
         partner = Tenant(slug="shop-partner", display_name="Partner", demo_read_only=True)
         db.add(partner)

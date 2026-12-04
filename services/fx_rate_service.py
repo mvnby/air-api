@@ -28,6 +28,20 @@ def _parse_decimal(value: str | None) -> Optional[Decimal]:
         return None
 
 
+def _supplier_markup_pct(raw: str | None) -> Decimal:
+    parsed = _parse_decimal(raw)
+    if parsed is None:
+        return Decimal("2.0")
+    return min(Decimal("100"), max(Decimal("0"), parsed))
+
+
+def _supplier_usd_rate(base: Decimal | None, markup_pct: Decimal) -> Decimal | None:
+    if base is None:
+        return None
+    multiplier = Decimal("1") + (markup_pct / Decimal("100"))
+    return (base * multiplier).quantize(Decimal("0.0001"))
+
+
 class FxRateService:
     NBRB_USD_URL = "https://api.nbrb.by/exrates/rates/USD?parammode=2"
     NBRB_EUR_URL = "https://api.nbrb.by/exrates/rates/EUR?parammode=2"
@@ -57,15 +71,7 @@ class FxRateService:
     @staticmethod
     async def _get_supplier_markup_pct(session: AsyncSession) -> Decimal:
         cfg = await FxRateService._get_config(session, "fx_supplier_markup_percent")
-        parsed = _parse_decimal(cfg.value if cfg else None)
-        if parsed is None:
-            return Decimal("2.0")
-        # Guardrail for obviously invalid values.
-        if parsed < Decimal("0"):
-            return Decimal("0")
-        if parsed > Decimal("100"):
-            return Decimal("100")
-        return parsed
+        return _supplier_markup_pct(cfg.value if cfg else None)
 
     @staticmethod
     def _parse_nbrb_rate_payload(payload: dict | None) -> Optional[Decimal]:
@@ -152,5 +158,20 @@ class FxRateService:
         if base is None:
             return None
         markup_pct = await FxRateService._get_supplier_markup_pct(session)
-        multiplier = Decimal("1") + (markup_pct / Decimal("100"))
-        return (base * multiplier).quantize(Decimal("0.0001"))
+        return _supplier_usd_rate(base, markup_pct)
+
+    @staticmethod
+    async def get_supplier_purchase_rates(session: AsyncSession) -> tuple[Decimal | None, Decimal | None]:
+        """Resolve the USD and EUR rates for catalog pricing using one config query."""
+        keys = ("fx_rate_source", "fx_rate_usd_byn", "fx_supplier_markup_percent")
+        rows = (await session.execute(
+            select(GlobalConfig.key, GlobalConfig.value).where(GlobalConfig.key.in_(keys)),
+        )).all()
+        values = dict(rows)
+        usd = _parse_decimal(values.get("fx_rate_usd_byn"))
+        eur = None
+        if (values.get("fx_rate_source") or "").strip().lower() == "nbrb":
+            nbrb_usd, eur, _ = await FxRateService._fetch_nbrb_rates()
+            if nbrb_usd is not None:
+                usd = nbrb_usd
+        return _supplier_usd_rate(usd, _supplier_markup_pct(values.get("fx_supplier_markup_percent"))), eur

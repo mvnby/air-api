@@ -70,6 +70,9 @@ Production server intentionally runs from Docker images only (no git checkout in
      and digest; see [TCL feature repair](catalog-indoor-filter-repair.md#встроенный-wi-fi-у-смешанных-серий-tcl).
    - Biocond MDV price catalog correction: use the exact read-only plan and
      digest after inspecting the [MDV price audit](catalog-mdv-price-audit.md).
+   - Biocond MHI price and catalog onboarding: review the fresh sheet, both
+     model codes, catalog duplicates and exact plan digest in the
+     [MHI onboarding runbook](biocond-mhi-onboarding.md).
    - Source-reviewed MDV/TCL/MHI specifications, series and features: use the
      exact expiring plan from the [Biocond source repair](catalog-biocond-source-repair.md).
    - Source-reviewed electrical supply for semicommercial models: use the exact
