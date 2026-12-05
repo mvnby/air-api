@@ -265,18 +265,30 @@ class GoogleDocsService:
 
     def read_sheet_grid(self, spreadsheet_id: str, *, sheet_name: str, range_a1: str) -> dict:
         """Read cell values and row visibility from the same sheet response."""
+        return self.read_sheet_grids(spreadsheet_id, {sheet_name: range_a1})[sheet_name]
+
+    def read_sheet_grids(self, spreadsheet_id: str, ranges: dict[str, str]) -> dict[str, dict]:
+        """Read one range per tab in a single spreadsheet response."""
         sheets = build("sheets", "v4", credentials=self._require_credentials())
-        escaped_name = sheet_name.replace("'", "''")
+        query_ranges = [
+            "'{}'!{}".format(name.replace("'", "''"), range_a1)
+            for name, range_a1 in ranges.items()
+        ]
         response = sheets.spreadsheets().get(
             spreadsheetId=spreadsheet_id,
-            ranges=[f"'{escaped_name}'!{range_a1}"],
+            ranges=query_ranges,
             fields="sheets(properties(title,hidden),data(startRow,rowData(values(formattedValue,effectiveValue)),rowMetadata(hiddenByUser,hiddenByFilter)))",
         ).execute()
-        sheet, = response["sheets"]
-        if sheet["properties"]["title"] != sheet_name or sheet["properties"].get("hidden"):
-            raise ValueError("Unexpected or hidden spreadsheet tab")
-        grid, = sheet["data"]
-        return grid
+        grids = {}
+        for sheet in response["sheets"]:
+            name = sheet["properties"]["title"]
+            if name not in ranges or name in grids or sheet["properties"].get("hidden"):
+                raise ValueError("Unexpected or hidden spreadsheet tab")
+            grid, = sheet["data"]
+            grids[name] = grid
+        if grids.keys() != ranges.keys():
+            raise ValueError("A requested spreadsheet tab is missing")
+        return grids
 
     def extract_spreadsheet_id(self, spreadsheet_id_or_url: str) -> str:
         raw = (spreadsheet_id_or_url or "").strip()
