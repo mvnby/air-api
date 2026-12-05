@@ -5,6 +5,7 @@ import { ManagerMailService } from '../../client';
 import type { OutgoingEmailResponse } from '../../client';
 import { getApiErrorMessage } from '../../utils/api-errors';
 import { navigateManager } from '../../services/manager-navigation-history';
+import { mailHref, emptyMailFilters } from '../../services/mail-navigation';
 import { mailStatusLabel } from '../../services/mail-workspace-api';
 
 const props = defineProps<{
@@ -86,13 +87,13 @@ const loadEmails = async () => {
   }
 };
 
-const openEmail = (email: OutgoingEmailResponse) => {
-  void navigateManager(`/manager/mail/outbox?orderId=${props.orderId}&emailId=${email.id}`);
-};
+const historyHref = (detail?: number | 'compose') => mailHref({
+  ...emptyMailFilters(), folder: detail === 'compose' ? 'drafts' : 'outbox',
+  orderId: String(props.orderId), page: 1,
+}, detail, '');
 
-const openOutbox = (compose = false) => {
-  void navigateManager(`/manager/mail/${compose ? '' : 'outbox'}?orderId=${props.orderId}${compose ? '&compose=1' : ''}`);
-};
+const openEmail = (email: OutgoingEmailResponse) => void navigateManager(historyHref(email.id));
+const openOutbox = (compose = false) => void navigateManager(historyHref(compose ? 'compose' : undefined));
 
 watch(
   () => [props.orderId, props.refreshKey] as const,

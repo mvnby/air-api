@@ -333,6 +333,7 @@ describe('standalone mailbox', () => {
     expect(wrapper.text()).toContain('Результат требует проверки');
     expect(wrapper.text()).toContain('Письмо могло быть принято сервером');
     expect(wrapper.findAll('button').some(item => /Повторить|Retry/.test(item.text()))).toBe(false);
+    window.history.replaceState({}, '', '/manager/orders/42?proposalId=27&section=documents');
     await wrapper.findAll('article')[1]!.trigger('click');
     expect(window.location.pathname + window.location.search).toBe('/manager/mail/outbox?orderId=42&emailId=81');
     expect(retry).not.toHaveBeenCalled();

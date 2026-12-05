@@ -21,8 +21,8 @@ export function readMailLocation(href: string) {
   };
 }
 
-export function mailHref(list: MailListLocation, detail?: number | 'compose') {
-  const params = new URLSearchParams(window.location.search);
+export function mailHref(list: MailListLocation, detail?: number | 'compose', search = window.location.search) {
+  const params = new URLSearchParams(search);
   for (const key of ['q', 'status', 'orderId', 'page', 'emailId', 'message', 'compose', 'customerId']) params.delete(key);
   if (list.q) params.set('q', list.q);
   if (list.status && list.folder !== 'inbox') params.set('status', list.status);
