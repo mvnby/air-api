@@ -13,7 +13,7 @@ module.exports = async ({runCase,base,output}) => {
    await f.page.evaluate(dark=>document.documentElement.classList.toggle('dark',dark),dark);
    await f.page.evaluate(()=>document.fonts.ready);
    const nav=f.workspace.getByRole('navigation',{name:'Рабочая область заказа',exact:true});
-   const labels=['Предложение','Документы',workflow==='repair'?'Ремонт':'Работы','Оплаты'];
+   const labels=['Предложение','Документы','Переписка',workflow==='repair'?'Ремонт':'Работы','Оплаты'];
    const metrics=await nav.evaluate(el=>{
     const rect=r=>({left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height});
     return {viewport:innerWidth,devicePixelRatio,nav:rect(el.getBoundingClientRect()),buttons:[...el.querySelectorAll('button')].filter(b=>b.dataset.orderUsage!=='workspace-add-product').map(button=>{

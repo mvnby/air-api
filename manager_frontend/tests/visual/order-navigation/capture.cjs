@@ -58,6 +58,7 @@ async function fixture(width = 1440, height = 900) {
       items: [{ tenant_id: 999, slug: 'test', display_name: 'Тестовая компания', role: 'owner', membership_id: 999, access_kind: 'membership', is_system: true, demo_read_only: false, default_storefront_slug: 'minsk' }], total: 1, page: 1, limit: 100,
     };
     else if (url.pathname.endsWith('/me')) data = {...auth,capabilities:[...auth.capabilities,'worker.pay.read','worker.pay.manage']};
+    else if (url.pathname.endsWith('/request-context')) data = { order_id: 477, files: [], sources: [] };
     else if (url.pathname.endsWith('/storefronts')) data = { items: stores.map(store => ({ ...store, id: store.slug === 'minsk' ? 999 : 998 })) };
     else if (url.pathname === '/api/manager/orders') data = { items: Array.from({ length: 18 }, (_, index) => ({ ...current, id: index === 8 ? 477 : 500 + index, title: index === 8 ? current.title : `Тестовый заказ ${index + 1}` })), meta: { pages: 1, total: 18 } };
     else if (url.pathname === '/api/manager/orders/477') {
@@ -174,8 +175,51 @@ async function openIncompleteDocument(f) {
  return warning.getByRole('button',{name:'Открыть карточку клиента',exact:true});
 }
 (async()=>{
- browser=await chromium.launch({headless:true});
+ browser=await chromium.launch({headless:true, executablePath: process.env.KITLANE_CHROMIUM});
  try{
+ for (const width of [384, 1440]) await runCase(width, 'order correspondence reply and resume draft', async f => {
+   const message = {id:-7, version:1, folder:'inbox', status:'received', account_id:'system', sender_email:'client@example.test',
+     to:[], cc:[], bcc:[], subject:'Уточнение КП', body_text:'Уточните срок', order_id:477, customer_id:12,
+     message_id:'<incoming@example.test>', attachments:[{id:4,filename:'plan.pdf',available:true,size:5}], created_at:'2026-10-20T10:00:00Z'};
+   let draft;
+   await f.page.route('**/api/manager/mail/**', async route => {
+     const req=route.request(), url=new URL(req.url()), path=url.pathname;
+     if (path.endsWith('/outgoing-emails')) return route.fallback();
+     let data;
+     if (path.endsWith('/accounts')) data={items:[{id:'system',email:'sales@example.test',name:'Компания'}]};
+     else if (path.endsWith('/messages')) {
+       assert.equal(url.searchParams.get('order_id'),'477');
+       const items=url.searchParams.get('folder')==='inbox'?[message]:draft?[draft]:[];
+       data={items,total:items.length,page:1,limit:30};
+     } else if (path.endsWith('/messages/-7')) data=message;
+     else if (path.endsWith('/messages/80')) data=draft;
+     else if (path.endsWith('/drafts') && req.method()==='POST') {
+       const payload=req.postDataJSON();
+       assert.equal(payload.order_id,477); assert.equal(payload.in_reply_to,message.message_id);
+       draft={...message,...payload,id:80,version:1,status:'draft',folder:'drafts',attachments:[]}; data=draft;
+     } else if (path.endsWith('/drafts/80') && req.method()==='PATCH') {
+       draft={...draft,...req.postDataJSON(),version:draft.version+1}; data=draft;
+     } else throw Error('Unexpected fixture request '+req.method()+' '+path);
+     await route.fulfill({json:data});
+   });
+   await f.page.goto(base+'/manager/orders/477');
+   const tab=name=>f.workspace.getByRole('button',{name,exact:true}).first();
+   await tab('Переписка').click();
+   const row=f.page.locator('[data-mail-id="-7"]');
+   if(width<768) await row.tap(); else await row.click();
+   await f.page.getByText(/plan\.pdf/).waitFor();
+   await tab('Ответить').click();
+   const body=f.page.getByRole('textbox',{name:'Текст',exact:true});
+   await body.fill('Продолжить после правки КП');
+   await tab('Предложение').click();
+   await tab('Редактировать услугу #1.1').click();
+   await f.workspace.getByLabel('Кол-во',{exact:true}).fill('2');
+   await tab('Переписка').click();
+   await f.page.getByRole('button',{name:'Применить и сохранить',exact:true}).click();
+   await f.page.waitForFunction(()=>document.querySelector('textarea[aria-label="Текст"]')?.value==='Продолжить после правки КП');
+   assert.equal(f.current().proposals[0].service_lines[0].quantity,2);
+   assert.equal(new URL(f.page.url()).pathname,'/manager/orders/477');
+ });
  await require('./nav-layout-cases.cjs')({runCase,base,output});
  await require('./focus-load-cases.cjs')({runCase,base,output});
  await require('./title-discard-cases.cjs')({runCase,base,output});

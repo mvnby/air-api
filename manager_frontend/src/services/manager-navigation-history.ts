@@ -87,7 +87,10 @@ export const navigateManager = (value: string, state: Record<string, unknown> = 
   return runGuardedNavigation(() => {
     const current = currentManagerHistoryTarget();
     const metadata: Entry = replace ? current : { id: id(), session: current.session, position: current.position + 1 };
-    window.history[replace ? 'replaceState' : 'pushState']({ ...state, [KEY]: metadata }, '', targetHref);
+    const path = window.location.pathname;
+    const orderReturn = /^\/manager\/orders\/\d+\/?$/.test(path) && targetHref.split('?')[0] === path
+      ? { orderOrigin: window.history.state?.orderOrigin, managerReturn: window.history.state?.managerReturn } : {};
+    window.history[replace ? 'replaceState' : 'pushState']({ ...orderReturn, ...state, [KEY]: metadata }, '', targetHref);
     commit();
   });
 };
