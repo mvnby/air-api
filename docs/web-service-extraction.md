@@ -1,7 +1,11 @@
 # Storefront service extraction — completed
 
-The public Astro + Vue storefront is owned by the private
-[`mvnby/mvn-web`](https://github.com/mvnby/mvn-web) repository.
+The public Astro + Vue storefront for `mvn.by` and partner storefronts built
+on the same platform are owned by the private
+[`mvnby/mvn-web`](https://github.com/mvnby/mvn-web) repository. Partner storefronts
+use their configured tenant/storefront context; do not assume the main MVN
+catalog or customer scope. This is an ownership boundary, not a statement that
+any particular partner storefront is live.
 
 `mvnby/air-api` owns catalog data, public API contracts, orders, leads,
 authentication and catalog-revision state. `mvn-web` owns storefront source,
