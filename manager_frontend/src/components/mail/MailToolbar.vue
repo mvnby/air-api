@@ -4,7 +4,7 @@ import { FilePenLine, Inbox, Mail, Plus, Search, Send, X } from 'lucide-vue-next
 import { emptyMailFilters, type MailFilters } from '../../services/mail-navigation';
 import { mailStatusLabel, type MailFolder } from '../../services/mail-workspace-api';
 
-const props = defineProps<{ folder: MailFolder; filters: MailFilters; creating: boolean }>();
+const props = defineProps<{ folder: MailFolder; filters: MailFilters; creating: boolean; orderScoped?: boolean }>();
 const emit = defineEmits<{ folder: [folder: MailFolder]; apply: [filters: MailFilters]; compose: [] }>();
 const folders = [
   { value: 'inbox', label: 'Входящие', icon: Inbox },
@@ -15,7 +15,7 @@ const expanded = ref(false);
 const form = ref(emptyMailFilters());
 const searchInput = ref<HTMLInputElement | null>(null);
 const toggle = ref<HTMLButtonElement | null>(null);
-const activeCount = computed(() => [props.filters.q, props.filters.status, props.filters.orderId].filter(Boolean).length);
+const activeCount = computed(() => [props.filters.q, props.filters.status, props.orderScoped ? null : props.filters.orderId].filter(Boolean).length);
 const close = async () => {
   expanded.value = false;
   await nextTick();
@@ -38,7 +38,7 @@ watch(() => props.folder, () => { expanded.value = false; });
 <template>
   <header class="space-y-3">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <h1 class="flex items-center gap-2 text-xl font-bold sm:text-2xl"><Mail class="h-5 w-5 text-brand-600 sm:h-6 sm:w-6" />Почта</h1>
+      <h1 class="flex items-center gap-2 text-xl font-bold sm:text-2xl"><Mail class="h-5 w-5 text-brand-600 sm:h-6 sm:w-6" /> {{ orderScoped ? 'Переписка' : 'Почта' }}</h1>
       <div class="flex items-center gap-1.5">
         <button ref="toggle" type="button" aria-controls="mail-filters" :aria-expanded="expanded"
           :aria-label="activeCount ? `Поиск и фильтры, активно: ${activeCount}` : 'Поиск и фильтры'" title="Поиск и фильтры"
@@ -69,7 +69,7 @@ watch(() => props.folder, () => { expanded.value = false; });
       <label v-if="folder !== 'inbox'" class="font-medium">Статус письма
         <select v-model="form.status" class="mail-filter-input"><option value="">Все статусы</option><option v-for="status in ['draft', 'pending', 'sending', 'sent', 'failed', 'unknown']" :key="status" :value="status">{{ mailStatusLabel(status) }}</option></select>
       </label>
-      <label class="font-medium">Номер заказа
+      <label v-if="!orderScoped" class="font-medium">Номер заказа
         <input v-model="form.orderId" inputmode="numeric" pattern="[1-9][0-9]*" aria-label="Фильтр по заказу" placeholder="Любой заказ" class="mail-filter-input" />
       </label>
       <div class="flex items-center justify-between gap-2 sm:col-span-2">

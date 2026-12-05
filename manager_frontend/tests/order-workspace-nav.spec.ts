@@ -7,8 +7,8 @@ describe('OrderWorkspaceNav', () => {
     const wrapper = shallowMount(OrderWorkspaceNav, {
       props: { active: 'proposal', workflow },
     });
-    const sections = ['proposal', 'documents', 'work', 'payments'];
-    const labels = ['Предложение', 'Документы', workflow === 'repair' ? 'Ремонт' : 'Работы', 'Оплаты'];
+    const sections = ['proposal', 'documents', 'correspondence', 'work', 'payments'];
+    const labels = ['Предложение', 'Документы', 'Переписка', workflow === 'repair' ? 'Ремонт' : 'Работы', 'Оплаты'];
 
     expect(wrapper.get('nav').attributes('aria-label')).toBe('Рабочая область заказа');
     for (const [index, section] of sections.entries()) {
@@ -31,7 +31,7 @@ describe('OrderWorkspaceNav', () => {
     });
 
     expect(wrapper.text()).toContain('Ремонт');
-    expect(wrapper.findAll('button')).toHaveLength(4);
+    expect(wrapper.findAll('button')).toHaveLength(5);
     expect(wrapper.find('[data-order-usage="workspace-add-product"]').exists()).toBe(false);
 
     await wrapper.get('[data-order-usage="workspace-documents"]').trigger('click');

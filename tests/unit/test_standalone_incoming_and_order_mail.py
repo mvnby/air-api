@@ -208,3 +208,63 @@ async def test_legacy_mail_adapters_keep_existing_owner_without_inventing_staff(
         response = await client.post("/api/manager/mail/outgoing-emails/99/retry")
         assert response.status_code == 200, response.text
     assert len(calls) == 3
+
+
+@pytest.mark.asyncio
+async def test_order_threads_for_captured_and_historic_replies(mail_db):
+    from models import OutgoingEmail
+
+    actor = await _actor(mail_db)
+    customer = Customer(tenant_id=1, name="Test customer", phone="000", email="supplier@example.test")
+    mail_db.add(customer)
+    await mail_db.flush()
+    first, second = [Order(tenant_id=1, storefront_id=1, customer_id=customer.id) for _ in range(2)]
+    foreign = Order(tenant_id=2, storefront_id=2)
+    mail_db.add_all([first, second, foreign])
+    await mail_db.flush()
+
+    async def sent(order, account="system", tenant=1):
+        row = OutgoingEmail(tenant_id=tenant, account_id=account, order_id=order.id, status="sent",
+                            recipient_email=customer.email, from_email="sales@example.test",
+                            send_token="test-smtp-token", subject="Fixture")
+        mail_db.add(row)
+        await mail_db.flush()
+        return f"<kitlane-{row.id}-test-smtp-token@example.test>"
+
+    a, b = await sent(first), await sent(second)
+    wrong_mailbox = await sent(first, account="other")
+    wrong_tenant = await sent(first, tenant=2)
+    hidden = await sent(foreign)
+
+    async def receive(key, parent=None, references=None):
+        message = _letter()
+        message.replace_header("Message-ID", f"<{key}@example.test>")
+        if parent:
+            message["In-Reply-To"] = parent
+        if references:
+            message["References"] = references
+        return await Inbox.capture(mail_db, tenant_scope=actor.tenant_scope, message=message, raw_email=message.as_bytes())
+
+    live = await receive("live", a)
+    assert live.order_id == first.id
+    historic = await receive("historic", None, a)
+    historic.order_id = None  # pre-feature import, never re-fetched from IMAP
+    second_reply = await receive("second", b)
+    assert second_reply.order_id == second.id
+    linked_reply = await receive("linked", live.message_id)
+    assert linked_reply.order_id == first.id
+    for row in (await receive("conflict", a, b), await receive("multi-parent", a + " " + b), await receive("empty"), await receive("forged", a.replace("token", "other")),
+                await receive("mailbox", wrong_mailbox), await receive("tenant", wrong_tenant), await receive("hidden", hidden)):
+        assert row.order_id is None
+    await mail_db.commit()
+
+    result = await Mail.list_messages(mail_db, actor=actor, folder="inbox", order_id=first.id)
+    assert {item.id for item in result.items} == {-live.id, -historic.id, -linked_reply.id}
+    assert result.total == 3
+    inbox = await Mail.list_messages(mail_db, actor=actor, folder="inbox")
+    assert next(item.order_id for item in inbox.items if item.id == -historic.id) == first.id
+    assert all(item.order_id == first.id for item in result.items)
+    assert (await Mail.get_message(mail_db, actor=actor, message_id=-historic.id)).order_id == first.id
+    assert historic.order_id is None
+    with pytest.raises(LookupError):
+        await Mail.list_messages(mail_db, actor=actor, folder="inbox", order_id=foreign.id)
