@@ -14,6 +14,8 @@ from services.biocond_mhi_sync import sync_mhi_source
 from services.supplier_availability import classify_availability, parse_qty_with_text_fallback
 from services.google_service import get_google_service
 from services.hisense_price_service import HISENSE_PRICE_SOURCE_TYPE, sync_hisense_price_source
+from services.rusklimat_m_price import SUPPLIER_CODE as RUSKLIMAT_M_SUPPLIER_CODE
+from services.rusklimat_m_sync import sync_rusklimat_m_source
 from services.supplier_match_service import supplier_offer_match_payload
 from services.supplier_source_url import extract_first_source_url, normalize_source_url
 
@@ -131,6 +133,10 @@ class SupplierSyncService:
         if source.source_type == BIOCOND_MHI_SOURCE_TYPE:
             return await sync_mhi_source(session, source)
 
+        supplier = await SupplierDAO.get_supplier(session, source.supplier_id)
+        if supplier and supplier.code == RUSKLIMAT_M_SUPPLIER_CODE:
+            return await sync_rusklimat_m_source(session, source)
+
         run = await SupplierSyncRunDAO.create_run(session, source.id)
         rows_total = 0
         rows_upserted = 0
@@ -141,7 +147,6 @@ class SupplierSyncService:
         error_message = None
 
         try:
-            supplier = await SupplierDAO.get_supplier(session, source.supplier_id)
             if not supplier or not supplier.spreadsheet_id:
                 raise ValueError("Supplier spreadsheet is not configured")
 

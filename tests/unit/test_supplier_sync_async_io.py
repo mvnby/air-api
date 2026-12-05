@@ -26,7 +26,7 @@ def source_runtime(monkeypatch):
     monkeypatch.setattr(sync.SupplierSyncRunDAO, "create_run", AsyncMock(return_value=run))
     monkeypatch.setattr(sync.SupplierSyncRunDAO, "finish_run", finish_run)
     monkeypatch.setattr(
-        sync.SupplierDAO, "get_supplier", AsyncMock(return_value=SimpleNamespace(spreadsheet_id="sheet-1")),
+        sync.SupplierDAO, "get_supplier", AsyncMock(return_value=SimpleNamespace(code="test-vendor", spreadsheet_id="sheet-1")),
     )
     monkeypatch.setattr(sync.SupplierSourceDAO, "list_active_sync_sources", AsyncMock(return_value=[source]))
     upsert = AsyncMock()
