@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { BriefcaseBusiness, FileText, ReceiptText, Wrench } from 'lucide-vue-next';
+import { BriefcaseBusiness, FileText, Mail, ReceiptText, Wrench } from 'lucide-vue-next';
 import type { OrderWorkflowType } from './order-workspace';
 
-export type OrderWorkspaceSection = 'proposal' | 'documents' | 'work' | 'payments';
+export type OrderWorkspaceSection = 'proposal' | 'documents' | 'correspondence' | 'work' | 'payments';
 
 const props = defineProps<{
   active: OrderWorkspaceSection;
@@ -16,13 +16,14 @@ const emit = defineEmits<{
 const items = [
   { id: 'proposal' as const, label: 'Предложение', icon: BriefcaseBusiness },
   { id: 'documents' as const, label: 'Документы', icon: FileText },
+  { id: 'correspondence' as const, label: 'Переписка', icon: Mail },
   { id: 'work' as const, label: 'Работы', icon: Wrench },
   { id: 'payments' as const, label: 'Оплаты', icon: ReceiptText },
 ];
 </script>
 
 <template>
-  <nav class="grid min-w-0 grid-cols-[1.25fr_1.15fr_0.8fr_0.8fr] items-center gap-0.5 rounded-xl border border-slate-200 bg-slate-50 p-1 sm:flex dark:border-slate-700 dark:bg-slate-900" aria-label="Рабочая область заказа" data-order-usage="workspace-navigation">
+  <nav class="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(6rem,1fr))] items-center gap-0.5 rounded-xl border border-slate-200 bg-slate-50 p-1 sm:flex sm:flex-wrap dark:border-slate-700 dark:bg-slate-900" aria-label="Рабочая область заказа" data-order-usage="workspace-navigation">
     <button
       v-for="item in items"
       :key="item.id"

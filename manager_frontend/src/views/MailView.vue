@@ -4,14 +4,16 @@ import { ArrowLeft, ChevronRight, LoaderCircle, Paperclip, RefreshCw } from 'luc
 import MailDraftEditor from '../components/mail/MailDraftEditor.vue';
 import MailMessageContent from '../components/mail/MailMessageContent.vue';
 import MailToolbar from '../components/mail/MailToolbar.vue';
-import { emptyMailFilters, mailHref, openMailDetail, readMailLocation, returnToMailList, type MailComposeSource, type MailFilters } from '../services/mail-navigation';
+import { emptyMailFilters, mailHref, openMailDetail, readMailLocation, returnToMailList, type MailListLocation, type MailComposeSource, type MailFilters } from '../services/mail-navigation';
 import { mailApi, mailCommandKey, mailStatusLabel, type MailAccount, type MailDraftFields, type MailFolder, type MailMessage } from '../services/mail-workspace-api';
 import { navigateManager, replaceManagerLocation } from '../services/manager-navigation-history';
 import { getApiErrorMessage } from '../utils/api-errors';
 
+const props = defineProps<{ orderId?: number }>();
+const hrefFor = (list: MailListLocation, detail?: number | 'compose') => mailHref(list, detail, window.location.search, props.orderId);
 const location = defineModel<string>('location', { required: true });
-const route = computed(() => readMailLocation(location.value));
-const listHref = computed(() => mailHref(route.value));
+const route = computed(() => readMailLocation(location.value, props.orderId));
+const listHref = computed(() => hrefFor(route.value));
 const detailOpen = computed(() => route.value.emailId !== null || route.value.compose);
 const limit = 30;
 const total = ref(0);
@@ -19,6 +21,8 @@ const pages = computed(() => Math.max(1, Math.ceil(total.value / limit)));
 const items = ref<MailMessage[]>([]);
 const selected = ref<MailMessage | null>(null);
 const listPane = ref<HTMLElement | null>(null);
+const editor = ref<InstanceType<typeof MailDraftEditor> | null>(null);
+defineExpose({ save: () => editor.value?.save() ?? true });
 const detailPane = ref<HTMLElement | null>(null);
 const accounts = ref<MailAccount[]>([]);
 const loading = ref(false);
@@ -60,7 +64,7 @@ const loadList = async (restore = false) => {
     items.value = result.items;
     total.value = result.total;
     if (!detailOpen.value && page > pages.value) {
-      await navigateManager(mailHref({ ...route.value, page: pages.value }), {}, true);
+      await navigateManager(hrefFor({ ...route.value, page: pages.value }), {}, true);
       return;
     }
   } catch (cause) {
@@ -91,7 +95,7 @@ function showMessage(message: MailMessage) {
   selected.value = message;
   const list = route.value;
   const context = list.folder === message.folder ? list : { ...list, folder: message.folder, status: '', page: 1 };
-  const href = mailHref(context, message.id);
+  const href = hrefFor(context, message.id);
   if (location.value !== href) {
     // The server has resolved a direct link, created a draft, or moved it to the outbox.
     // Keep this history entry and the mounted editor while adopting its canonical URL.
@@ -119,9 +123,13 @@ async function createDraft(previous: MailMessage | null, current: () => boolean)
   // A retry or a history traversal must recover the same draft after a lost response.
   const key: string = state?.mailComposeKey || mailCommandKey();
   if (!state?.mailComposeKey) window.history.replaceState({ ...state, mailComposeKey: key }, '');
+  const needsOriginal = source?.kind === 'reply' || (props.orderId && source?.kind === 'copy');
+  const original = source && needsOriginal ? (previous?.id === source.id ? previous : await mailApi.get(source.id)) : null;
+  if (!current()) return null;
+  if (original) assertOrder(original);
   if (source?.kind === 'copy') return mailApi.copy(source.id, source.version, key);
   let fields: MailDraftFields = {};
-  if (source?.kind === 'reply') fields = replyFields(previous?.id === source.id ? previous : await mailApi.get(source.id));
+  if (source?.kind === 'reply' && original) fields = replyFields(original);
   else {
     if (orderId) fields.order_id = Number(orderId);
     if (customerId) fields.customer_id = Number(customerId);
@@ -129,6 +137,10 @@ async function createDraft(previous: MailMessage | null, current: () => boolean)
   await initialAccounts;
   if (!current()) return null;
   return mailApi.create({ account_id: accounts.value[0]?.id || 'system', ...fields }, key);
+}
+
+function assertOrder(message: MailMessage) {
+  if (props.orderId && message.order_id !== props.orderId) throw new Error('Письмо недоступно в этом заказе');
 }
 
 async function loadDetail() {
@@ -143,6 +155,7 @@ async function loadDetail() {
   try {
     const message = emailId !== null ? await mailApi.get(emailId) : await createDraft(previous, current);
     if (!message || !current()) return;
+    assertOrder(message);
     showMessage(message);
     if (emailId === null && message.folder === route.value.folder) void loadList();
   } catch (cause) {
@@ -177,17 +190,17 @@ watch(location, async () => {
 
 onBeforeUnmount(() => { ++listRequest; ++detailRequest; });
 
-const open = (id: number) => openMailDetail(mailHref(route.value, id), detailOpen.value, undefined, id);
+const open = (id: number) => openMailDetail(hrefFor(route.value, id), detailOpen.value, undefined, id);
 const compose = (kind?: MailComposeSource['kind']) => {
   const original = kind ? selected.value : null;
   const source = original && kind ? { kind, id: original.id, version: original.version } : undefined;
   const list = { ...emptyMailFilters(), folder: 'drafts' as const, page: 1, orderId: original?.order_id ? String(original.order_id) : '' };
-  return openMailDetail(mailHref(list, 'compose'), detailOpen.value, source);
+  return openMailDetail(hrefFor(list, 'compose'), detailOpen.value, source);
 };
-const back = () => returnToMailList(route.value);
-const switchFolder = (folder: MailFolder) => navigateManager(mailHref({ ...route.value, folder, status: '', page: 1 }));
-const applyFilters = (filters: MailFilters) => navigateManager(mailHref({ ...route.value, ...filters, page: 1 }), {}, true);
-const paginate = (page: number) => navigateManager(mailHref({ ...route.value, page }), {}, true);
+const back = () => returnToMailList(route.value, hrefFor(route.value));
+const switchFolder = (folder: MailFolder) => navigateManager(hrefFor({ ...route.value, folder, status: '', page: 1 }));
+const applyFilters = (filters: MailFilters) => navigateManager(hrefFor({ ...route.value, ...filters, page: 1 }), {}, true);
+const paginate = (page: number) => navigateManager(hrefFor({ ...route.value, page }), {}, true);
 const saved = (message: MailMessage) => {
   if (message.folder === route.value.folder) selected.value = message;
   else showMessage(message);
@@ -197,9 +210,9 @@ const saved = (message: MailMessage) => {
 </script>
 
 <template>
-  <div class="min-h-screen bg-slate-50 p-3 text-slate-900 dark:bg-slate-950 dark:text-slate-100 sm:p-6">
+  <div :class="orderId ? '' : 'min-h-screen'" class="bg-slate-50 p-3 text-slate-900 dark:bg-slate-950 dark:text-slate-100 sm:p-6">
     <div class="mx-auto max-w-7xl">
-      <MailToolbar :class="detailOpen ? 'hidden lg:block' : ''" class="mb-3 sm:mb-4" :folder="route.folder" :filters="route"
+      <MailToolbar :class="detailOpen ? 'hidden lg:block' : ''" class="mb-3 sm:mb-4" :order-scoped="Boolean(orderId)" :folder="route.folder" :filters="route"
         :creating="route.compose && detailLoading" @folder="switchFolder" @compose="compose()" @apply="applyFilters" />
       <div class="grid min-w-0 items-start gap-4" :class="detailOpen ? 'lg:grid-cols-[minmax(260px,1fr)_minmax(0,2fr)]' : ''">
         <section ref="listPane" aria-label="Список писем" class="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
@@ -207,7 +220,7 @@ const saved = (message: MailMessage) => {
           <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-3 py-1 text-xs text-slate-500 dark:border-slate-800">
             <span role="status">{{ loading ? 'Загружаем письма…' : listError ? 'Ошибка загрузки' : `Писем: ${total}` }}</span>
             <div class="flex items-center gap-1">
-              <button v-if="route.folder === 'inbox'" type="button" class="min-h-9 rounded-lg px-2 font-semibold text-brand-700 disabled:opacity-50 dark:text-brand-300" :disabled="syncing" @click="sync">{{ syncing ? 'Обновляем почту…' : 'Обновить почту' }}</button>
+              <button v-if="!orderId && route.folder === 'inbox'" type="button" class="min-h-9 rounded-lg px-2 font-semibold text-brand-700 disabled:opacity-50 dark:text-brand-300" :disabled="syncing" @click="sync">{{ syncing ? 'Обновляем почту…' : 'Обновить почту' }}</button>
               <button type="button" class="inline-flex h-9 w-9 items-center justify-center rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Обновить список писем" title="Обновить список писем" :disabled="loading" @click="loadList()"><RefreshCw class="h-4 w-4" :class="{ 'animate-spin': loading }" /></button>
             </div>
           </div>
@@ -244,7 +257,7 @@ const saved = (message: MailMessage) => {
             <div v-else role="alert" class="space-y-2 text-sm"><p class="text-red-700 dark:text-red-300">{{ detailError }}</p><button type="button" class="min-h-10 rounded-lg border px-3 font-semibold" @click="loadDetail">Повторить</button></div>
             <button type="button" class="mt-2 hidden text-sm font-semibold text-slate-500 lg:inline-block" @click="back">Назад к письмам</button>
           </div>
-          <MailDraftEditor v-else-if="selected?.status === 'draft'" :key="selected.id" :initial="selected" :accounts="accounts" :accounts-loading="accountsLoading" mailbox @saved="saved" @close="back" @deleted="back" />
+          <MailDraftEditor ref="editor" :fixed-order="Boolean(orderId)" v-else-if="selected?.status === 'draft'" :key="selected.id" :initial="selected" :accounts="accounts" :accounts-loading="accountsLoading" mailbox @saved="saved" @close="back" @deleted="back" />
           <div v-else-if="selected" class="min-w-0 space-y-4 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900 sm:p-5">
             <header class="flex items-start justify-between gap-3"><h2 class="min-w-0 break-words text-lg font-bold">{{ selected.subject || 'Без темы' }}</h2><button type="button" class="hidden shrink-0 text-sm font-semibold text-slate-500 lg:inline-block" @click="back">Закрыть</button></header>
             <MailMessageContent :message="selected" />

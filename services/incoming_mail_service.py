@@ -13,6 +13,7 @@ from core.command_actor import CommandActor
 from core.config import settings
 from models.incoming_mail import IncomingMail, IncomingMailAttachment
 from models.tenancy import TenantScope
+from services.mail_thread_order import thread_orders
 from services.tenant_entity_access_service import TenantEntityAccessService
 
 
@@ -73,18 +74,23 @@ class IncomingMailService:
         existing = (await session.execute(select(IncomingMail).where(
             IncomingMail.tenant_id == tenant_scope.tenant_id,
             IncomingMail.account_id == "system", IncomingMail.source_key == source_key,
-        ))).scalar_one_or_none()
+        ).with_for_update().execution_options(populate_existing=True))).scalar_one_or_none()
         from services.mail_headers import message_ids, reply_addresses
-        parent = message_ids(str(message.get("In-Reply-To") or ""))
+        parent = message_ids(" ".join(str(value) for value in message.get_all("In-Reply-To", [])))
+        references = [str(value) for value in message.get_all("References", [])]
+        # Preserve all recognized parents when a sender supplies several, so
+        # conflicting orders cannot be hidden by picking just the last parent.
+        references.extend(parent[:-1])
         headers = dict(reply_to=reply_addresses(str(message.get("Reply-To") or "")),
                        in_reply_to=parent[-1] if parent else None,
-                       references=message_ids(str(message.get("References") or "")))
+                       references=message_ids(" ".join(references)))
         if existing:
             # Explicit refresh of the identical raw message can safely hydrate
             # newly introduced headers in legacy rows. Keep saved body, links and
             # attachment history intact, and count this as existing, not captured.
             for field, value in headers.items():
                 setattr(existing, field, value)
+            await IncomingMailService._link_thread(session, tenant_scope, existing)
             return existing, False
         sender_name, sender_email = parseaddr(MailImapService._decode_header_value(message.get("From")))
         text = MailImapService._extract_body(message)
@@ -107,6 +113,7 @@ class IncomingMailService:
             async with session.begin_nested():
                 session.add(row)
                 await session.flush()
+                await IncomingMailService._link_thread(session, tenant_scope, row)
                 metadata = []
                 for position, attachment in enumerate(MailImapService._extract_original_attachments(message)):
                     filename = attachment.filename.replace("\r", "").replace("\n", "").replace("\x00", "")[:255] or "attachment"
@@ -134,8 +141,22 @@ class IncomingMailService:
             return row, False
         return row, True
 
+    @staticmethod
+    async def _resolved_order(session, row):
+        if row.order_id is not None or not (row.in_reply_to or row.references):
+            return row.order_id
+        inferred = thread_orders(session, row.tenant_id, row.account_id, inbox_ids=[row.id]).subquery()
+        return await session.scalar(select(inferred.c.order_id))
+
     @classmethod
-    async def _projection(cls, session: AsyncSession, actor: CommandActor, row: IncomingMail):
+    async def _link_thread(cls, session, scope, row):
+        if row.order_id is None:
+            order_id = await cls._resolved_order(session, row)
+            if order_id and await TenantEntityAccessService.get_order(session, order_id, tenant_scope=scope):
+                row.order_id = order_id
+
+    @classmethod
+    async def _projection(cls, session: AsyncSession, actor: CommandActor, row: IncomingMail, *, resolved_order_id: int | None):
         from schemas_mail import MailMessageResponse
 
         from services.mail_headers import message_ids
@@ -144,7 +165,8 @@ class IncomingMailService:
         parent = message_ids(row.message_id)
         reply_parent = message_ids(row.in_reply_to)
         references = message_ids(" ".join(row.references or []))
-        order_id, customer_id = row.order_id, row.customer_id
+        order_id = row.order_id or resolved_order_id
+        customer_id = row.customer_id
         if order_id and not await TenantEntityAccessService.get_order(session, order_id, tenant_scope=actor.tenant_scope):
             order_id = None
         if customer_id and not await TenantEntityAccessService.get_customer(session, customer_id, tenant_scope=actor.tenant_scope):
@@ -179,7 +201,9 @@ class IncomingMailService:
         if order_id is not None:
             if not await TenantEntityAccessService.get_order(session, order_id, tenant_scope=actor.tenant_scope):
                 raise LookupError("Заказ недоступен")
-            filters.append(IncomingMail.order_id == order_id)
+            inferred = thread_orders(session, actor.tenant_scope.tenant_id, "system").subquery()
+            historic_ids = select(inferred.c.inbox_id).where(inferred.c.order_id == order_id)
+            filters.append(or_(IncomingMail.order_id == order_id, IncomingMail.id.in_(historic_ids)))
         if customer_id is not None:
             if not await TenantEntityAccessService.get_customer(session, customer_id, tenant_scope=actor.tenant_scope):
                 raise LookupError("Клиент недоступен")
@@ -190,7 +214,14 @@ class IncomingMailService:
         rows = (await session.execute(select(IncomingMail).where(*filters).order_by(
             IncomingMail.received_at.desc(), IncomingMail.id.desc(),
         ).offset((page - 1) * limit).limit(min(limit, 100)))).scalars().all()
-        items = [await cls._projection(session, actor, row) for row in rows]
+        historic_orders = {}
+        if order_id is None:
+            unresolved = [row.id for row in rows if not row.order_id and (row.in_reply_to or row.references)]
+            if unresolved:
+                query = thread_orders(session, actor.tenant_scope.tenant_id, "system", inbox_ids=unresolved)
+                historic_orders = dict((await session.execute(query)).all())
+        items = [await cls._projection(session, actor, row, resolved_order_id=order_id or historic_orders.get(row.id))
+                 for row in rows]
         return [item.model_copy(update={"body_text": item.body_text[:300]}) for item in items], int(total)
 
     @classmethod
@@ -202,7 +233,7 @@ class IncomingMailService:
         ))).scalar_one_or_none()
         if row is None:
             raise LookupError("Письмо не найдено")
-        return await cls._projection(session, actor, row)
+        return await cls._projection(session, actor, row, resolved_order_id=await cls._resolved_order(session, row))
 
     @classmethod
     async def read_attachment(cls, session: AsyncSession, *, actor: CommandActor, email_id: int, attachment_id: int):

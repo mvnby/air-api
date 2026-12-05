@@ -16,10 +16,10 @@ const button = (text: string) => wrapper!.findAll('button').find(item => item.te
 
 const currentHref = () => window.location.pathname + window.location.search;
 let stopNavigation: (() => void) | undefined;
-function mountMailbox() {
+function mountMailbox(orderId?: number) {
   const updateLocation = (location: string) => { void wrapper!.setProps({ location }); };
   stopNavigation = startManagerNavigation(updateLocation, currentHref);
-  return mount(MailView, { attachTo: document.body, props: { location: currentHref(), 'onUpdate:location': updateLocation } });
+  return mount(MailView, { attachTo: document.body, props: { orderId, location: currentHref(), 'onUpdate:location': updateLocation } });
 }
 
 beforeEach(() => {
@@ -320,6 +320,39 @@ describe('standalone mailbox', () => {
     }), expect.any(String));
   });
 
+  it('opens a threaded reply on the first click and creates its draft inside the same order', async () => {
+    window.history.replaceState({}, '', '/manager/orders/42?section=correspondence');
+    const reply = draft({ id: -7, folder: 'inbox', status: 'received', order_id: 42,
+      sender_email: 'customer@example.test', subject: 'Ответ', message_id: '<reply@example.test>',
+      attachments: [{ id: 9, filename: 'plan.pdf', size: 12, available: true, mime_type: 'application/pdf', sha256: 'hash' }] });
+    vi.mocked(mailApi.list).mockResolvedValue({ items: [reply], total: 1, page: 1, limit: 30 });
+    vi.mocked(mailApi.get).mockResolvedValue(reply);
+    vi.mocked(mailApi.create).mockResolvedValue(draft({ order_id: 42 }));
+    wrapper = mountMailbox(42);
+    await flushPromises();
+    expect(mailApi.list).toHaveBeenCalledWith(expect.objectContaining({ folder: 'inbox', order_id: 42 }));
+    await wrapper.get('[data-mail-id="-7"]').trigger('click');
+    await flushPromises();
+    expect(window.location.pathname).toBe('/manager/orders/42');
+    expect(wrapper.get('[aria-label="Открытое письмо"]').text()).toContain('plan.pdf');
+    await button('Ответить').trigger('click');
+    await flushPromises();
+    expect(mailApi.create).toHaveBeenCalledWith(expect.objectContaining({ order_id: 42, in_reply_to: '<reply@example.test>' }), expect.any(String));
+    expect(wrapper.findComponent(MailDraftEditor).exists()).toBe(true);
+    expect(currentHref()).toContain('emailId=80');
+    expect(mailApi.send).not.toHaveBeenCalled();
+  });
+
+  it('rejects a direct link to a second order sharing the recipient', async () => {
+    window.history.replaceState({}, '', '/manager/orders/42?section=correspondence&orderId=43&emailId=80');
+    vi.mocked(mailApi.get).mockResolvedValue(draft({ order_id: 43, subject: 'Чужая тема', to: ['customer@example.test'] }));
+    wrapper = mountMailbox(42);
+    await flushPromises();
+    expect(wrapper.text()).not.toContain('Чужая тема');
+    expect(wrapper.findComponent(MailDraftEditor).exists()).toBe(false);
+    expect(mailApi.list).toHaveBeenCalledWith(expect.objectContaining({ order_id: 42 }));
+  });
+
   it('shows active and uncertain send results in order history without offering a blind retry', async () => {
     vi.spyOn(ManagerMailService, 'listManagerOrderOutgoingEmails').mockResolvedValue({ items: [
       { id: 80, status: 'sending', created_at: '2026-10-13T10:00:00Z', subject: 'Документы', recipient_email: 'client@example.com' },
@@ -333,6 +366,7 @@ describe('standalone mailbox', () => {
     expect(wrapper.text()).toContain('Результат требует проверки');
     expect(wrapper.text()).toContain('Письмо могло быть принято сервером');
     expect(wrapper.findAll('button').some(item => /Повторить|Retry/.test(item.text()))).toBe(false);
+    window.history.replaceState({}, '', '/manager/orders/42?proposalId=27&section=documents');
     await wrapper.findAll('article')[1]!.trigger('click');
     expect(window.location.pathname + window.location.search).toBe('/manager/mail/outbox?orderId=42&emailId=81');
     expect(retry).not.toHaveBeenCalled();

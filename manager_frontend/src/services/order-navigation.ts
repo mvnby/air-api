@@ -20,7 +20,7 @@ export const orderReturnUrl = (value?: string | null): string => {
 export const readOrderWorkspaceSection = (location: string): OrderWorkspaceSection => {
   const values = new URL(location, window.location.origin).searchParams.getAll('section');
   const section = values.length === 1 ? values[0] : null;
-  return section === 'documents' || section === 'work' || section === 'payments' ? section : 'proposal';
+  return section === 'documents' || section === 'correspondence' || section === 'work' || section === 'payments' ? section : 'proposal';
 };
 
 export const orderPageUrl = (orderId: number, returnTo?: string, proposalId?: string | null, section?: OrderWorkspaceSection) => {

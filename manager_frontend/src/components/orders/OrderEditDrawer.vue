@@ -21,7 +21,8 @@ import OrderSourceEquipmentAction from './OrderSourceEquipmentAction.vue';
 import { sourceEquipmentPrefillMessage, type SourceAppliedEvent } from '../../services/order-source-review';
 import type OrderDocumentsWorkspace from './OrderDocumentsWorkspace.vue';
 import OrderAsyncPanel from './OrderAsyncPanel.vue';
-import { loadProposalWorkspace, loadDocumentsWorkspace, loadWorkWorkspace, loadPaymentsWorkspace } from './order-workspace-loaders';
+import { navigateManager as openManagerPage } from '../../services/manager-navigation-history';
+import { loadCorrespondenceWorkspace, loadProposalWorkspace, loadDocumentsWorkspace, loadWorkWorkspace, loadPaymentsWorkspace } from './order-workspace-loaders';
 import type { OrderWorkspaceSection } from './OrderWorkspaceNav.vue';
 import OrderManagerLabels from './OrderManagerLabels.vue';
 import type OrderProposalWorkspace from './OrderProposalWorkspace.vue';
@@ -84,13 +85,16 @@ const keyboardFooter = ref<HTMLElement | null>(null);
 provide(orderLineKeyboardFooterKey, { activeForm, target: keyboardFooter });
 const workspaceScrollContainer = ref<HTMLElement | null>(null);
 const proposalClientPreview = ref(false);
+const correspondenceEditor = ref<{ save: () => boolean | Promise<boolean> } | null>(null);
+const correspondencePanelRef = ref<InstanceType<typeof OrderAsyncPanel> | null>(null);
+const correspondenceLocation = ref(window.location.pathname + window.location.search);
 const proposalPanelRef = ref<InstanceType<typeof OrderAsyncPanel> | null>(null);
 const documentsPanelRef = ref<InstanceType<typeof OrderAsyncPanel> | null>(null);
 const workPanelRef = ref<InstanceType<typeof OrderAsyncPanel> | null>(null);
 const paymentsPanelRef = ref<InstanceType<typeof OrderAsyncPanel> | null>(null);
 const ensureSection = async (section: OrderWorkspaceSection) => {
   await nextTick();
-  await ({proposal: proposalPanelRef, documents: documentsPanelRef, work: workPanelRef, payments: paymentsPanelRef}[section].value?.ready());
+  await ({correspondence: correspondencePanelRef, proposal: proposalPanelRef, documents: documentsPanelRef, work: workPanelRef, payments: paymentsPanelRef}[section].value?.ready());
 };
 const showProposalCosts = ref(false);
 const mobileContextOpen = ref(false);
@@ -384,7 +388,13 @@ const pendingLines = useOrderPendingLines({
 });
 const selectWorkspaceSection = async (section: OrderWorkspaceSection) => {
   if (section !== activeWorkspaceSection.value && !await pendingLines.finish()) return;
+  if (activeWorkspaceSection.value === 'correspondence' && section !== 'correspondence' && correspondenceEditor.value && !await correspondenceEditor.value.save()) return;
+  if (section === 'correspondence' && !isPage.value && props.order) {
+    await openManagerPage(`/manager/orders/${props.order.id}?section=correspondence`);
+    return;
+  }
   selectWorkspaceSectionDirect(section);
+  if (section === 'correspondence') correspondenceLocation.value = window.location.pathname + window.location.search;
 };
 const openWorkspaceTarget = async (...args: Parameters<typeof openWorkspaceTargetDirect>) => {
   if (args[0] !== 'proposal' && !await pendingLines.finish()) return false;
@@ -867,6 +877,13 @@ const workspaceFieldsDisabled = computed(() => draftBlocked.value || waiting.bus
               </OrderAsyncPanel>
             </section>
 
+            <section v-if="order && activeWorkspaceSection === 'correspondence'" :key="`mail-${order.id}`" class="min-w-0">
+              <OrderAsyncPanel ref="correspondencePanelRef" :load="loadCorrespondenceWorkspace" label="Переписка">
+                <template #default="{ component }">
+                  <component :is="component" ref="correspondenceEditor" v-model:location="correspondenceLocation" :order-id="order.id" />
+                </template>
+              </OrderAsyncPanel>
+            </section>
             <section v-if="documentsMounted" v-show="activeWorkspaceSection === 'documents'" :key="`documents-${order?.id}`" class="min-w-0" data-order-usage="workspace-documents-panel">
               <OrderAsyncPanel ref="documentsPanelRef" :load="loadDocumentsWorkspace" label="Документы">
                 <template #default="{ component }">
