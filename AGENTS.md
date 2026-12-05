@@ -20,8 +20,10 @@
   Keep blocking I/O off the async event loop.
 - Internal product workflows belong in `manager_frontend/` + `routers/manager_*`.
   SQLAdmin is removed; never reintroduce legacy `/admin` workflows.
-- Public storefront UI, assets, tests and deployment belong in `mvnby/mvn-web`;
-  it consumes this API over HTTP only.
+- Public storefront UI, assets, tests and deployment for `mvn.by` and partner
+  storefronts built on the shared platform belong in `mvnby/mvn-web`. This
+  repository owns the backend HTTP contracts and tenant/storefront boundaries;
+  storefronts consume the API over HTTP, never through direct database access.
 - Active staff Telegram runtime changes belong in `mvnby/mvn-telegram-bot`.
   This API owns business rules and the internal bot contract; its legacy polling
   runtime is for emergency rollback only. See the [bot service boundary](docs/bot-service-boundary.md).
