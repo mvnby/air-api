@@ -28,6 +28,26 @@
   Split when needed for this task; propose unrelated refactors separately.
 - Manager list endpoints require `limit <= 100`.
 
+## Manager Vue component reuse
+
+- Apply this rule to all Vue component work in `manager_frontend/`, regardless
+  of screen or domain. Product cards, search suggestions, forms, tables, and mail
+  are examples, not limits on the rule.
+- Before adding a component or rewriting its behavior, inspect existing
+  components, composables, and call sites. Prefer reuse or a small backward-compatible
+  extension; do not copy behavior merely because the layout or screen differs.
+- Keep shared data contracts, normalization, and stateful behavior in reusable
+  services or composables. Keep presentation separate: prefer reusable variants
+  such as detailed, compact, or mini when only density changes; use slots or
+  separate views over the same logic when markup differs substantially.
+- Keep genuinely different domain rules, permissions, or screen actions explicit.
+  Reuse the common part across those scenarios without forcing it into a
+  universal component or adding flags for individual screens.
+- Put regression tests for shared behavior at its common owner, and verify
+  an affected consumer when wiring changes. In the PR, say what was reused
+  or extended, why any new component or logic is necessary, and which
+  existing scenarios were checked. Keep reuse changes scoped to the task.
+
 ## Read by task
 
 Use [docs/README.md](docs/README.md) to locate additional topics; it is a map,
