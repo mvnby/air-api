@@ -8,8 +8,10 @@
 - Inspect the branch and working tree; preserve unrelated work. Fix the cause,
   keep the change cohesive, and review the diff before publishing.
 - After verified changes: commit, push, PR, green CI, then squash merge per
-  [Git workflow](docs/git-workflow.md). Verify any triggered deployment and its
-  smoke checks before claiming completion; never push directly to `main`.
+  [Git workflow](docs/git-workflow.md). Never push directly to `main`. For a
+  merged change, verify CI and the release gate for the exact merge SHA. If it
+  deploys, verify rollout and smoke checks; for the docs-only no-op, verify
+  release was skipped rather than running production checks.
 
 ## Boundaries
 
@@ -20,8 +22,9 @@
   SQLAdmin is removed; never reintroduce legacy `/admin` workflows.
 - Public storefront UI, assets, tests and deployment belong in `mvnby/mvn-web`;
   it consumes this API over HTTP only.
-- Active staff Telegram polling is deployed from `mvnby/mvn-telegram-bot`;
-  this API owns business rules and the internal bot contract.
+- Active staff Telegram runtime changes belong in `mvnby/mvn-telegram-bot`.
+  This API owns business rules and the internal bot contract; its legacy polling
+  runtime is for emergency rollback only. See the [bot service boundary](docs/bot-service-boundary.md).
 - Reuse `services/spec_normalizer.py`; add spec definitions/aliases to
   `services/spec_registry.py`, from which the normalizer derives `KEY_MAP`.
 - About 700 lines or mixed responsibilities is a signal to assess cohesion.
@@ -69,7 +72,8 @@ code and live state before treating them as present-day facts or authorization.
 
 - Run checks appropriate to the changed behavior. Documentation-only edits need
   link/Markdown checks and review of moved instructions, not local application
-  builds or database tests. Required CI still applies before merge.
+  builds or database tests. The required CI gate still applies; see the
+  [CI routes](docs/development-workflow.md#ci-routes).
 - API route/operation ID/schema changes require OpenAPI and Manager client
   regeneration, a Manager build and changed generated artifacts in the commit;
   commands live in [verification](docs/development-workflow.md#verification-by-change).
@@ -86,5 +90,5 @@ code and live state before treating them as present-day facts or authorization.
   (Belarus API), and `mvn` (storefront host); see
   [SSH access](docs/deployment.md#ssh-access). Internal Patroni names, CLI node
   selectors and paths still use `mvn-api` and `zakup`.
-- A deployment is successful only after `/api/health`,
+- When an API deployment actually runs, it is successful only after `/api/health`,
   `/api/v1/products?limit=5` and `/api/v1/filters/config` smoke checks pass.
