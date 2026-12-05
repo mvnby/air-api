@@ -5,14 +5,16 @@ object-storage, OCR, or backend application credentials.
 
 ## Ownership
 
-- `bot_app/` owns aiogram polling, FSM adapter, handlers, keyboards, Telegram
-  delivery, formatting, environment parsing, and the HTTP gateway.
+- The active polling client in `mvnby/mvn-telegram-bot` owns aiogram polling, FSM
+  adapter, handlers, keyboards, Telegram delivery, formatting, environment
+  parsing, and the HTTP gateway. This repository's `bot_app/` is the legacy
+  rollback client, not the normal target for active bot UI and handler work.
 - `/api/internal/bot/v1` owns staff authorization, business rules, persistence,
   file storage, OCR, catalog mutations, repair workflows, durable FSM state,
   and the single-active runtime lease.
-- `api_contracts/bot.py` is the versioned transport contract. When the bot moves
-  to its own repository, publish this contract as a small shared package or
-  generate the client from `openapi.json`; do not copy backend services.
+- `api_contracts/bot.py` is the versioned transport contract in this repository.
+  Keep active clients compatible with the HTTP contract; do not copy backend
+  services into the bot runtime.
 
 ## Existing orders
 
