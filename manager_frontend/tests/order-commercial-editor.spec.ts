@@ -423,6 +423,47 @@ describe('useOrderCommercialEditor', () => {
     expect(editor.buildLinesPayload(17).products[0]).toMatchObject({ product_id: 9, price: 2200 });
   });
 
+  it('keeps a mobile preview out of the draft and discards late results after cancellation or a newer query', async () => {
+    vi.useFakeTimers();
+    const editor = createEditor();
+    editor.addProductLine();
+    const line = editor.productLines.value[0]!;
+    line.price = 77;
+    let resolveOlder!: (items: unknown[]) => void;
+    apiMock.searchOrderProducts
+      .mockReturnValueOnce(new Promise(resolve => { resolveOlder = resolve; }))
+      .mockResolvedValueOnce([{ id: 8, title: 'XAB 12', price: 1100 }]);
+    editor.onProductQueryInput(0, 'MDV');
+    expect(line.product_query).toBe('');
+    expect(line.price).toBe(77);
+    await vi.advanceTimersByTimeAsync(450);
+    editor.onProductQueryInput(0, 'XAB');
+    expect(editor.productOptions.value).toEqual([]);
+    await vi.advanceTimersByTimeAsync(450);
+    expect(editor.productOptions.value.map(option => option.id)).toEqual([8]);
+    editor.stopProductLookup(0);
+    resolveOlder([{ id: 9, title: 'MDV', price: 2200 }]);
+    await vi.advanceTimersByTimeAsync(450);
+    expect(editor.activeSuggestionIndex.value).toBeNull();
+    expect(editor.productLookupLoading.value).toBe(false);
+    expect(editor.productOptions.value).toEqual([]);
+    expect(editor.buildLinesPayload(17).products).toEqual([]);
+  });
+
+  it('keeps the existing agreed price on reselecting the original catalog item', async () => {
+    vi.useFakeTimers();
+    apiMock.searchOrderProducts.mockResolvedValue([{ id: 9, title: 'Каталожный', price: 2200 }]);
+    const editor = createEditor();
+    editor.productLines.value = [{ product_id: 9, product_query: 'Каталожный', quantity: 1, price: 1800, cost: 1100 }];
+    const row = editor.productLines.value[0]!;
+    beginLineEdit(row);
+    row.product_query = 'Ката';
+    editor.onProductQueryInput(0);
+    await vi.advanceTimersByTimeAsync(450);
+    editor.selectProductForLine(0, editor.productOptions.value[0]!);
+    expect(row).toMatchObject({ product_id: 9, product_query: 'Каталожный', price: 1800 });
+  });
+
   it('keeps stock filtering and product lookup inside the commercial boundary', async () => {
     vi.useFakeTimers();
     apiMock.searchOrderProducts.mockResolvedValue([

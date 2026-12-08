@@ -2,9 +2,10 @@
 import ProductSearchMiniCard from '../products/ProductSearchMiniCard.vue';
 import OrderMoney from './OrderMoney.vue';
 import OrderLineEditorActions from './OrderLineEditorActions.vue';
-import { Pencil, Trash2 } from 'lucide-vue-next';
+import { Pencil, Trash2, X } from 'lucide-vue-next';
+import { useMediaQuery } from '@vueuse/core';
 import LineFormattedText from './LineFormattedText.vue';
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, onScopeDispose, ref, shallowRef, watch } from 'vue';
 import { beginLineEdit, cancelLineEdit, commitLineEdit, focusInvalidLineEditor, focusLineEditor, hasLineEdits, lineErrors, lineKey } from './order-line-drafts';
 import type { ProductLine, ProductOption } from './order-editor-types';
 import { formatMoney, toIntegerMoney } from './order-utils';
@@ -33,7 +34,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   focus: [index: number];
-  input: [index: number];
+  input: [index: number, previewQuery?: string];
+  stopSearch: [index: number];
   blur: [index: number];
   select: [payload: { index: number; option: ProductOption }];
   open: [index: number];
@@ -85,9 +87,134 @@ const focusEditor = async (line: ProductLine, field?: ProductEditField) => {
 const focusInvalidEditor = (line: ProductLine) => focusInvalidLineEditor(rows.get(lineKey(line)));
 const visibleCosts = computed(() => Boolean(props.showCosts && !demoReadOnly.value));
 
+// Promote the already-focused textarea to the top layer; mounting a second
+// input or teleporting the live one would lose focus/IME on mobile browsers.
+const mobile = useMediaQuery('(max-width: 767px)');
+type MobileSearch = {
+  line: ProductLine;
+  panel: HTMLElement;
+  field: HTMLTextAreaElement;
+  scroll: HTMLElement | null;
+  scrollTop: number;
+  anchorHeight: number;
+};
+const mobileSearch = shallowRef<MobileSearch | null>(null);
+const searchQuery = ref('');
+const searchAvailableHeight = ref('');
+const searchViewportTop = ref('');
+let focusedBlankLine: ProductLine | null = null;
+const isMobileSearching = (line: ProductLine) => mobileSearch.value?.line === line;
+const queryFor = (line: ProductLine) => isMobileSearching(line) ? searchQuery.value : line.product_query;
+const updateSearchViewport = () => {
+  const visual = window.visualViewport;
+  searchAvailableHeight.value = visual && visual.height > 0 ? `${visual.height}px` : '';
+  searchViewportTop.value = visual ? `${visual.offsetTop}px` : '';
+};
+const trackSearchViewport = (active: boolean) => {
+  const method = active ? 'addEventListener' : 'removeEventListener';
+  window.visualViewport?.[method]('resize', updateSearchViewport);
+  window.visualViewport?.[method]('scroll', updateSearchViewport);
+  window[method]('resize', updateSearchViewport);
+};
+
+const closeMobileSearch = (choice?: ProductOption | 'manual', returnFocus = true) => {
+  const search = mobileSearch.value;
+  if (!search) return;
+  const index = lines.value.indexOf(search.line);
+  const title = searchQuery.value.trim();
+  if (index >= 0) {
+    if (choice === 'manual' && title) {
+      search.line.product_query = title;
+      emit('input', index);
+    } else if (choice && choice !== 'manual') {
+      emit('select', { index, option: choice });
+    }
+    emit('stopSearch', index);
+  }
+  focusedBlankLine = null;
+  trackSearchViewport(false);
+  if (search.panel.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+  search.panel.hidePopover();
+  search.panel.removeAttribute('popover');
+  // The actual DOM input was reused. Restore its text immediately, even when
+  // Vue sees the same model value it held before the overlay opened.
+  search.field.value = search.line.product_query;
+  mobileSearch.value = null;
+  searchQuery.value = '';
+  if (returnFocus) {
+    search.panel.focus({ preventScroll: true });
+    if (search.scroll) search.scroll.scrollTop = search.scrollTop;
+    void nextTick(() => {
+      if (search.scroll?.isConnected && !mobileSearch.value) search.scroll.scrollTop = search.scrollTop;
+    });
+  }
+};
+const onTitleFocus = (line: ProductLine, index: number) => {
+  if (mobileSearch.value) return;
+  focusedBlankLine = !line.product_id && !line.product_query.trim() ? line : null;
+  emit('focus', index);
+};
+const onTitleBlur = (line: ProductLine, index: number) => {
+  if (isMobileSearching(line)) return;
+  focusedBlankLine = null;
+  touch(line, 'title');
+  emit('blur', index);
+};
+const onTitleInput = (line: ProductLine, index: number, event: Event) => {
+  if ((event as InputEvent).isComposing) return;
+  const field = event.target as HTMLTextAreaElement;
+  const value = field.value;
+  const panel = field.closest<HTMLElement>('[data-order-product-search]');
+  if (!mobileSearch.value && props.compact && mobile.value && focusedBlankLine === line
+    && value.trim() && panel && typeof panel.showPopover === 'function') {
+    const scroll = field.closest<HTMLElement>('[data-order-scroll]');
+    const anchorHeight = panel.getBoundingClientRect().height;
+    mobileSearch.value = { line, panel, field, scroll, scrollTop: scroll?.scrollTop ?? 0, anchorHeight };
+    updateSearchViewport();
+    trackSearchViewport(true);
+    panel.setAttribute('popover', 'manual');
+    panel.showPopover();
+  }
+  if (isMobileSearching(line)) {
+    if (searchQuery.value === value) return;
+    searchQuery.value = value;
+    emit('input', index, value);
+  } else if (value !== line.product_query) {
+    line.product_query = value;
+    emit('input', index);
+  }
+};
+const selectSuggestion = (line: ProductLine, option: ProductOption) => {
+  const index = lines.value.indexOf(line);
+  if (index < 0 || !suggestionsFor(index).includes(option)) return;
+  if (isMobileSearching(line)) closeMobileSearch(option);
+  else emit('select', { index, option });
+};
+const onSearchKeyDown = (event: KeyboardEvent) => {
+  const search = mobileSearch.value;
+  if (!search || event.isComposing) return;
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    event.stopPropagation();
+    closeMobileSearch();
+  } else if (event.key === 'Tab') {
+    const focusable = [...search.panel.querySelectorAll<HTMLElement>('textarea, button:not([disabled])')];
+    const current = focusable.indexOf(document.activeElement as HTMLElement);
+    if ((!event.shiftKey && current === focusable.length - 1) || (event.shiftKey && current <= 0)) {
+      event.preventDefault();
+      (event.shiftKey ? focusable[focusable.length - 1] : focusable[0])?.focus();
+    }
+  } else if (event.key === 'Enter' && event.target === search.field) {
+    event.preventDefault();
+  }
+};
+watch(mobile, active => { if (!active) closeMobileSearch(); });
+onScopeDispose(() => { closeMobileSearch(undefined, false); });
+
 watch(
   () => [...lines.value],
   (nextLines, previousLines) => {
+    if (mobileSearch.value && !nextLines.includes(mobileSearch.value.line)) closeMobileSearch(undefined, false);
     if (editingLine.value && !nextLines.includes(editingLine.value)) {
       editingLine.value = null;
     }
@@ -146,6 +273,7 @@ const commitDrafts = () => {
   editingLine.value = null;
 };
 const cancelDrafts = () => {
+  closeMobileSearch(undefined, false);
   for (const line of [...lines.value]) if (line.editor) {
     cancelLineEdit(lines.value, line);
     clearRevealedCost(line);
@@ -214,41 +342,69 @@ const lineTotal = (line: ProductLine) => Number(line.quantity || 0) * Number(lin
         </div>
         <div class="order-line-form grid grid-cols-6 items-start gap-3" :class="compact ? 'p-3' : ''">
           <p v-if="errorSummary(line)" data-testid="product-line-errors" role="alert" class="col-span-full rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">Проверьте строку: {{ errorSummary(line) }}</p>
-          <label class="relative min-w-0 space-y-1 col-span-full">
-            <span class="flex items-center justify-between gap-2 px-1 text-xs font-medium text-gray-500 md:h-6">
-              <span>Название</span>
-              <button v-if="line.product_id && canManagePlatform" type="button" data-order-usage="order_product_open_catalog" class="text-xs font-semibold text-brand-700 hover:text-brand-900" @click="emit('open', index)">
-                Открыть ↗
-              </button>
-            </span>
-            <textarea
-              v-model="line.product_query"
-              class="field-input min-h-[56px] w-full min-w-0 resize-y overflow-y-auto text-sm leading-snug sm:text-base"
-              :rows="productQueryRows(line.product_query)"
-              placeholder="Найти в каталоге или ввести название"
-              :aria-invalid="Boolean(fieldError(line, 'title'))"
-              :aria-describedby="fieldError(line, 'title') ? `product-title-error-${lineKey(line)}` : undefined"
-              @focus="emit('focus', index)"
-              @input="emit('input', index)"
-              @blur="touch(line, 'title'); emit('blur', index)"
-            />
-            <p v-if="fieldError(line, 'title')" :id="`product-title-error-${lineKey(line)}`" class="text-xs text-red-600" role="alert">{{ fieldError(line, 'title') }}</p>
-            <div v-if="!line.product_id && line.product_query.trim().length >= 2 && (productLookupLoading || suggestionsFor(index).length)" data-line-suggestions style="max-height:var(--order-line-suggestions-height,20rem)" class="relative mt-2 max-h-80 overflow-auto rounded-[12px] border border-gray-200 bg-white p-1 shadow-xl">
-              <div v-if="productLookupLoading" class="px-3 py-2 text-xs text-gray-500">Поиск товаров...</div>
-              <button
-                v-for="item in suggestionsFor(index)"
-                :key="`product-suggest-${index}-${item.id}`"
-                type="button"
-                :data-testid="`select-product-${item.id}`"
-                data-order-usage="order_product_select"
-                class="mb-1 block w-full rounded-[12px] px-3 py-2 text-left text-xs text-gray-700 hover:bg-slate-100 dark:hover:bg-slate-800 last:mb-0"
-                @mousedown.prevent
-                @click.prevent="emit('select', { index, option: item })"
-              >
-                <ProductSearchMiniCard :product="item" />
-              </button>
+          <div class="col-span-full min-w-0" :style="isMobileSearching(line) ? { minHeight: `${mobileSearch?.anchorHeight}px` } : undefined">
+            <div
+              data-order-product-search
+              data-line-field
+              :data-order-mobile-search-active="isMobileSearching(line) || undefined"
+              :role="isMobileSearching(line) ? 'dialog' : undefined"
+              :aria-modal="isMobileSearching(line) ? true : undefined"
+              :aria-label="isMobileSearching(line) ? 'Поиск товара в каталоге' : 'Название товара'"
+              :style="isMobileSearching(line) ? { '--search-viewport-height': searchAvailableHeight, '--search-viewport-top': searchViewportTop } : undefined"
+              class="order-product-search relative min-w-0 space-y-1"
+              tabindex="-1"
+              @keydown="onSearchKeyDown"
+            >
+              <div class="order-product-search-heading flex items-center justify-between gap-2 px-1 text-xs font-medium text-gray-500 md:h-6">
+                <label :for="`order-product-name-${lineKey(line)}`">{{ isMobileSearching(line) ? 'Поиск в каталоге' : 'Название' }}</label>
+                <button v-if="isMobileSearching(line)" type="button" class="grid h-11 w-11 shrink-0 place-items-center rounded-lg border border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300" aria-label="Закрыть поиск" @click="closeMobileSearch()">
+                  <X class="h-5 w-5" aria-hidden="true" />
+                </button>
+                <button v-else-if="line.product_id && canManagePlatform" type="button" data-order-usage="order_product_open_catalog" class="text-xs font-semibold text-brand-700 hover:text-brand-900" @click="emit('open', index)">
+                  Открыть ↗
+                </button>
+              </div>
+              <textarea
+                :id="`order-product-name-${lineKey(line)}`"
+                :value="queryFor(line)"
+                class="field-input order-product-name min-h-[56px] w-full min-w-0 resize-y overflow-y-auto text-sm leading-snug sm:text-base"
+                :rows="isMobileSearching(line) ? 1 : productQueryRows(line.product_query)"
+                placeholder="Найти в каталоге или ввести название"
+                :aria-invalid="!isMobileSearching(line) && Boolean(fieldError(line, 'title'))"
+                :aria-describedby="!isMobileSearching(line) && fieldError(line, 'title') ? `product-title-error-${lineKey(line)}` : undefined"
+                @focus="onTitleFocus(line, index)"
+                @input="onTitleInput(line, index, $event)"
+                @compositionend="onTitleInput(line, index, $event)"
+                @blur="onTitleBlur(line, index)"
+              />
+              <p v-if="!isMobileSearching(line) && fieldError(line, 'title')" :id="`product-title-error-${lineKey(line)}`" class="text-xs text-red-600" role="alert">{{ fieldError(line, 'title') }}</p>
+              <div v-if="isMobileSearching(line) || (!line.product_id && line.product_query.trim().length >= 2 && (productLookupLoading || suggestionsFor(index).length))" data-line-suggestions class="order-product-suggestions relative mt-2 max-h-80 overflow-auto rounded-[12px] border border-gray-200 bg-white p-1 shadow-xl dark:border-slate-800 dark:bg-slate-950">
+                <div v-if="productLookupLoading" role="status" class="px-3 py-2 text-xs text-gray-500">Поиск товаров...</div>
+                <div v-else-if="isMobileSearching(line) && !suggestionsFor(index).length" role="status" class="px-3 py-2 text-sm text-slate-500">
+                  {{ searchQuery.trim().length < 2 ? 'Введите ещё один символ для поиска.' : 'Нет совпадений в каталоге.' }}
+                </div>
+                <button
+                  v-for="item in suggestionsFor(index)"
+                  :key="`product-suggest-${lineKey(line)}-${item.id}`"
+                  type="button"
+                  :data-testid="`select-product-${item.id}`"
+                  data-order-usage="order_product_select"
+                  class="mb-1 block w-full rounded-[12px] px-3 py-2 text-left text-xs text-gray-700 hover:bg-slate-100 dark:hover:bg-slate-800 last:mb-0"
+                  @mousedown.prevent
+                  @click.prevent="selectSuggestion(line, item)"
+                >
+                  <ProductSearchMiniCard :product="item" />
+                </button>
+                <button
+                  v-if="isMobileSearching(line) && searchQuery.trim()"
+                  type="button"
+                  class="min-h-11 w-full rounded-lg px-3 py-2 text-left text-sm font-medium text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-950"
+                  @mousedown.prevent
+                  @click="closeMobileSearch('manual')"
+                >Использовать введённое название</button>
+              </div>
             </div>
-          </label>
+          </div>
           <label class="col-span-3 min-w-0 space-y-1">
             <span class="flex h-auto items-center px-1 text-xs font-medium text-gray-500 md:h-6">Цена</span>
             <input v-model.number="line.price" name="price" type="number" inputmode="numeric" min="0" class="field-input w-full min-w-0 px-2 text-sm" placeholder="0" :aria-invalid="Boolean(fieldError(line, 'price'))" @blur="touch(line, 'price')" />
@@ -309,6 +465,7 @@ const lineTotal = (line: ProductLine) => Number(line.quantity || 0) * Number(lin
           </div>
         </div>
         <OrderLineEditorActions
+          :in-flow="compact && mobile"
           :commit-label="line.editor?.original === null ? 'Добавить товар' : 'Применить'"
           :commit-aria-label="line.editor?.original === null ? `Добавить товар #${index + 1}` : `Применить: товар #${index + 1}`"
           :cancel-aria-label="`Отмена: товар #${index + 1}`"
@@ -361,6 +518,41 @@ const lineTotal = (line: ProductLine) => Number(line.quantity || 0) * Number(lin
 
 <style scoped>
 .order-lines { container-type: inline-size; }
+.order-product-suggestions { max-height: var(--order-line-suggestions-height, 20rem); }
+.order-product-search[data-order-mobile-search-active] {
+  box-sizing: border-box;
+  position: fixed;
+  inset: var(--search-viewport-top, 0) 0 auto;
+  width: 100%;
+  max-width: none;
+  height: var(--search-viewport-height, 100dvh);
+  max-height: none;
+  margin: 0;
+  padding: max(0.5rem, env(safe-area-inset-top)) 0.75rem 0.5rem;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: inherit;
+  background: white;
+}
+:global(.dark) .order-product-search[data-order-mobile-search-active] { background: rgb(2 6 23); }
+.order-product-search[data-order-mobile-search-active]::backdrop { background: rgb(15 23 42 / 45%); }
+.order-product-search[data-order-mobile-search-active] .order-product-search-heading { flex: 0 0 auto; }
+.order-product-search[data-order-mobile-search-active] .order-product-name {
+  flex: 0 0 auto;
+  min-height: 2.75rem;
+  max-height: 2.75rem;
+  resize: none;
+  font-size: 1rem;
+}
+.order-product-search[data-order-mobile-search-active] .order-product-suggestions {
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: none;
+  position: static;
+  overscroll-behavior: contain;
+  box-shadow: none;
+}
 .order-line-row { grid-template-columns: var(--line-columns, repeat(3, minmax(0, 1fr))); }
 .order-line-row > * { text-align: var(--line-align, left); }
 .order-line-row > .order-line-name { grid-column: var(--line-name-column, span 3 / span 3); text-align: left; }

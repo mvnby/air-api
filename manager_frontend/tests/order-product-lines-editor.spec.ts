@@ -1,6 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import OrderProductLinesEditor from '../src/components/orders/OrderProductLinesEditor.vue';
 import type { ProductLine, ProductOption } from '../src/components/orders/order-editor-types';
 import { committedLines } from '../src/components/orders/order-line-drafts';
@@ -366,4 +366,102 @@ it.each([
   expect(wrapper.findAll('textarea')).toHaveLength(editorFields);
   expect(wrapper.find('[role="alert"]').exists()).toBe(productId === 0);
   wrapper.unmount();
+});
+
+
+describe('mobile full-window product search', () => {
+  const mockMedia = (matches: boolean) => {
+    vi.stubGlobal('matchMedia', vi.fn(() => ({
+      matches, media: '(max-width: 767px)', addEventListener: vi.fn(), removeEventListener: vi.fn(),
+    })));
+  };
+  let showPopover: ReturnType<typeof vi.fn>;
+  let hidePopover: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    mockMedia(true);
+    showPopover = vi.fn();
+    hidePopover = vi.fn();
+    Object.defineProperties(HTMLElement.prototype, {
+      showPopover: { value: showPopover, configurable: true },
+      hidePopover: { value: hidePopover, configurable: true },
+    });
+  });
+  afterEach(() => {
+    Reflect.deleteProperty(HTMLElement.prototype, 'showPopover');
+    Reflect.deleteProperty(HTMLElement.prototype, 'hidePopover');
+    vi.unstubAllGlobals();
+  });
+
+  it('moves the already-focused textarea only after meaningful input and returns without committing the row', async () => {
+    const draft = line({ link_id: null, product_id: 0, product_query: '', quantity: 3, price: 250, editor: { original: null } });
+    const onSelect = vi.fn(({ option: product }: { option: ProductOption }) => { draft.product_query = product.title; draft.product_id = product.id; });
+    const wrapper = mount(OrderProductLinesEditor, {
+      attachTo: document.body,
+      props: props([draft], { onSelect }),
+    });
+    const field = wrapper.get<HTMLTextAreaElement>('textarea');
+    field.element.focus();
+    await nextTick();
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false);
+    expect(showPopover).not.toHaveBeenCalled();
+    await field.setValue(' ');
+    expect(showPopover).not.toHaveBeenCalled();
+    await field.setValue(' X');
+    expect(showPopover).toHaveBeenCalledTimes(1);
+    expect(wrapper.get('[role="dialog"] textarea').element).toBe(field.element);
+    expect(document.activeElement).toBe(field.element);
+    expect(wrapper.get('[role="status"]').text()).toContain('ещё один символ');
+    expect(draft.product_query).toBe(' ');
+    await field.setValue(' Xab 12');
+    expect(wrapper.emitted('input')?.at(-1)).toEqual([0, ' Xab 12']);
+    await wrapper.setProps({ productOptions: [option], activeSuggestionIndex: 0 });
+    await wrapper.get('[data-testid="select-product-502"]').trigger('click');
+    expect(onSelect).toHaveBeenCalledWith({ index: 0, option });
+    expect(hidePopover).toHaveBeenCalledTimes(1);
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false);
+    expect(field.element.value).toBe(option.title);
+    expect(document.activeElement).not.toBe(field.element);
+    expect(committedLines([draft])).toEqual([]);
+    expect(wrapper.get('[name=quantity]').element).not.toBeNull();
+    expect(wrapper.get('[data-line-editor-actions]').classes()).not.toContain('sticky');
+    wrapper.unmount();
+  });
+
+  it('restores a blank draft on Escape and supports explicitly keeping a manual name', async () => {
+    const draft = line({ link_id: null, product_id: 0, product_query: '', quantity: 2, price: 99, editor: { original: null } });
+    const wrapper = mount(OrderProductLinesEditor, { attachTo: document.body, props: props([draft]) });
+    const field = wrapper.get<HTMLTextAreaElement>('textarea');
+    field.element.focus();
+    await field.setValue('Несуществующий товар');
+    expect(wrapper.get('[role="status"]').text()).toContain('Нет совпадений');
+    await field.trigger('keydown', { key: 'Escape' });
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false);
+    expect(field.element.value).toBe('');
+    expect(draft).toMatchObject({ product_query: '', price: 99, quantity: 2 });
+    expect(wrapper.emitted('stopSearch')).toEqual([[0]]);
+
+    field.element.focus();
+    await field.setValue('Ручное название');
+    const manual = wrapper.findAll('button').find(button => button.text() === 'Использовать введённое название');
+    await manual!.trigger('click');
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false);
+    expect(draft.product_query).toBe('Ручное название');
+    expect(wrapper.emitted('input')?.at(-1)).toEqual([0]);
+    expect(committedLines([draft])).toEqual([]);
+    wrapper.unmount();
+  });
+
+  it.each([{ mobile: true, title: 'Изначальное название' }, { mobile: false, title: '' }])('keeps existing title edits and desktop search inline: $mobile $title', async ({ mobile, title }) => {
+    mockMedia(mobile);
+    const draft = line({ link_id: null, product_id: 0, product_query: title, editor: { original: null } });
+    const wrapper = mount(OrderProductLinesEditor, { attachTo: document.body, props: props([draft]) });
+    const field = wrapper.get<HTMLTextAreaElement>('textarea');
+    field.element.focus();
+    await field.setValue('Другое название');
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false);
+    expect(showPopover).not.toHaveBeenCalled();
+    expect(draft.product_query).toBe('Другое название');
+    wrapper.unmount();
+  });
 });

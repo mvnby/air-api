@@ -122,6 +122,8 @@ async function confirmation(page, proceed) {
         await workspace.getByTestId('add-product-line').click();
         const productTitle = workspace.getByPlaceholder('Найти в каталоге или ввести название');
         await productTitle.fill('Синтетический товар вручную');
+        const keepTitle = page.getByRole('button', { name:'Использовать введённое название' });
+        if (await keepTitle.isVisible()) await keepTitle.click();
         const productRow = workspace.getByTestId('product-line-row').first();
         await productRow.getByRole('spinbutton', { name: /Цена/ }).fill('350');
         const quantity = productRow.getByRole('spinbutton', { name: /Кол-во/ });
@@ -186,6 +188,8 @@ async function confirmation(page, proceed) {
       await workspace.getByTestId('add-product-line').click();
       const productTitle = workspace.getByPlaceholder('Найти в каталоге или ввести название');
       await productTitle.fill('Синтетический товар с подробными техническими характеристиками и комплектацией. '.repeat(8));
+      const keepTitle = page.getByRole('button', { name:'Использовать введённое название' });
+      if (await keepTitle.isVisible()) await keepTitle.click();
       const productRow = workspace.getByTestId('product-line-row').first();
       await productRow.getByRole('spinbutton', { name: /Цена/ }).fill('350');
       const quantity = productRow.getByRole('spinbutton', { name: /Кол-во/ });

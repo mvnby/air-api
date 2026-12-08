@@ -1,4 +1,4 @@
-import { computed, ref, watch, type Ref } from 'vue';
+import { computed, ref, shallowRef, watch, type Ref } from 'vue';
 import { committedLines } from '../components/orders/order-line-drafts';
 import { toIntegerMoney } from '../components/orders/order-utils';
 import { useDebounceFn } from '@vueuse/core';
@@ -146,12 +146,27 @@ const mapServiceLineFromResponse = (line: OrderServiceLineResponse): ServiceLine
 export const useOrderCommercialEditor = ({ order, setToast, persistDraft }: UseOrderCommercialEditorOptions) => {
   const productOptions = ref<ProductOption[]>([]);
   const productLookupById = ref<Record<number, ProductOption>>({});
-  const activeSuggestionIndex = ref<number | null>(null);
   const productLookupLoading = ref(false);
   const searchInStock = ref(false);
   let productSearchRequestId = 0;
 
   const productLines = ref<ProductLine[]>([]);
+  const activeProductRow = shallowRef<ProductLine | null>(null);
+  const activeSuggestionIndex = computed(() => {
+    const index = activeProductRow.value ? productLines.value.indexOf(activeProductRow.value) : -1;
+    return index >= 0 ? index : null;
+  });
+  let activeProductQuery: string | null = null;
+  const clearProductLookup = () => {
+    productSearchRequestId += 1;
+    activeProductRow.value = null;
+    activeProductQuery = null;
+    productOptions.value = [];
+    productLookupLoading.value = false;
+  };
+  watch(activeSuggestionIndex, index => {
+    if (index === null && activeProductRow.value) clearProductLookup();
+  });
   const supplyRequests = ref<any[]>([]);
   const supplyActionLoadingLineId = ref<number | null>(null);
   const serviceLines = ref<ServiceLine[]>([]);
@@ -285,11 +300,15 @@ export const useOrderCommercialEditor = ({ order, setToast, persistDraft }: UseO
     }
   };
 
-  const debouncedLoadProductOptions = useDebounceFn(async (index: number, query: string, requestId: number, row: ProductLine) => {
+  const isCurrentSearch = (row: ProductLine, query: string, requestId: number) => (
+    requestId === productSearchRequestId && activeProductRow.value === row
+    && activeSuggestionIndex.value !== null && activeProductQuery === query
+  );
+  const debouncedLoadProductOptions = useDebounceFn(async (query: string, requestId: number, row: ProductLine) => {
+    if (!isCurrentSearch(row, query, requestId)) return;
     try {
-      productLookupLoading.value = true;
       const response = await api.searchOrderProducts(query, 20);
-      if (requestId !== productSearchRequestId || activeSuggestionIndex.value !== index || productLines.value[index] !== row || row.product_query.trim() !== query) return;
+      if (!isCurrentSearch(row, query, requestId)) return;
       let options = Array.isArray(response) ? response.map(mapSmartSearchItemToOption) : [];
       if (searchInStock.value) {
         options = options.filter((option) => (
@@ -301,10 +320,11 @@ export const useOrderCommercialEditor = ({ order, setToast, persistDraft }: UseO
       productOptions.value = options;
       rememberProductOptions(options);
     } catch (error) {
-      setToast(`Ошибка поиска товаров: ${getApiErrorMessage(error)}`, 'error');
-      if (requestId === productSearchRequestId) productOptions.value = [];
+      if (isCurrentSearch(row, query, requestId)) {
+        setToast(`Ошибка поиска товаров: ${getApiErrorMessage(error)}`, 'error');
+      }
     } finally {
-      if (requestId === productSearchRequestId) productLookupLoading.value = false;
+      if (isCurrentSearch(row, query, requestId)) productLookupLoading.value = false;
     }
   }, 400);
   const onProductChanged = (index: number, applyCatalogPrice = false) => {
@@ -316,54 +336,72 @@ export const useOrderCommercialEditor = ({ order, setToast, persistDraft }: UseO
     if (applyCatalogPrice) row.price = selected.price;
   };
 
-  const onProductQueryInput = (index: number) => {
+  const requestProductOptions = (row: ProductLine, query: string) => {
+    activeProductRow.value = row;
+    activeProductQuery = query;
+    productSearchRequestId += 1;
+    productOptions.value = [];
+    productLookupLoading.value = query.length >= 2;
+    if (query.length >= 2) debouncedLoadProductOptions(query, productSearchRequestId, row);
+  };
+
+  const onProductQueryInput = (index: number, previewQuery?: string) => {
     const row = productLines.value[index];
     if (!row) return;
-    activeSuggestionIndex.value = index;
-    const query = row.product_query.trim();
-    row.product_id = 0;
-    row.catalog_price = null;
-    row.product_country = null;
-    row.product_logistics_components = [];
-    row.logistics_components = null;
-    productSearchRequestId += 1;
-    if (query.length < 2) {
-      productOptions.value = [];
-      productLookupLoading.value = false;
-      return;
+    // The full-window mobile search previews candidates without modifying the line
+    // until the user chooses a result or explicitly keeps their manual title.
+    if (previewQuery === undefined) {
+      row.product_id = 0;
+      row.catalog_price = null;
+      row.product_country = null;
+      row.product_logistics_components = [];
+      row.logistics_components = null;
     }
-    debouncedLoadProductOptions(index, query, productSearchRequestId, row);
+    requestProductOptions(row, (previewQuery ?? row.product_query).trim());
   };
 
   watch(searchInStock, () => {
-    const index = activeSuggestionIndex.value;
-    if (index !== null && !productLines.value[index]?.product_id) onProductQueryInput(index);
+    const row = activeProductRow.value;
+    if (row && activeProductQuery !== null && activeSuggestionIndex.value !== null) {
+      requestProductOptions(row, activeProductQuery);
+    }
   });
 
   const onProductInputBlur = (index: number) => {
+    const row = productLines.value[index];
+    const requestId = productSearchRequestId;
     window.setTimeout(() => {
-      if (activeSuggestionIndex.value === index) activeSuggestionIndex.value = null;
+      if (row && activeProductRow.value === row && requestId === productSearchRequestId) clearProductLookup();
     }, 120);
   };
 
   const onProductInputFocus = (index: number) => {
-    activeSuggestionIndex.value = index;
+    const row = productLines.value[index];
+    if (row && activeProductRow.value !== row) {
+      clearProductLookup();
+      activeProductRow.value = row;
+    }
+  };
+
+  const stopProductLookup = (index: number) => {
+    if (activeSuggestionIndex.value === index) clearProductLookup();
   };
 
   const selectProductForLine = (index: number, option: ProductOption) => {
     const row = productLines.value[index];
     if (!row) return;
+    const original = row.editor?.original as ProductLine | null | undefined;
+    const sameProduct = row.product_id === option.id || original?.product_id === option.id;
     row.product_id = option.id;
     row.product_query = option.title;
     row.client_description = buildKnownProductClientDescription(option) || null;
-    row.price = option.price;
+    if (!sameProduct) row.price = option.price;
     row.product_country = getProductCountryFromSpecs(option.specs);
     row.product_logistics_components = normalizeProductLogisticsTemplate(option.specs?.logistics_components);
     row.logistics_components = null;
     row.cost = option.cost ?? 0;
     rememberProductOption(option);
-    activeSuggestionIndex.value = null;
-    productOptions.value = [];
+    clearProductLookup();
     onProductChanged(index, false);
   };
 
@@ -527,11 +565,8 @@ export const useOrderCommercialEditor = ({ order, setToast, persistDraft }: UseO
     if (line.editor?.original !== null && !await confirmDialog({ title: 'Удалить товар из предложения?', description: line.product_query, confirmText: 'Удалить', variant: 'danger' })) return;
     const currentIndex = productLines.value.indexOf(line);
     if (currentIndex < 0) return;
+    if (activeProductRow.value === line) clearProductLookup();
     productLines.value.splice(currentIndex, 1);
-    if (activeSuggestionIndex.value === index) {
-      activeSuggestionIndex.value = null;
-      productOptions.value = [];
-    }
   };
 
   const editInstallationLine = (index: number, displayIndex = 0, draft = false) => {
@@ -639,9 +674,7 @@ export const useOrderCommercialEditor = ({ order, setToast, persistDraft }: UseO
   const resetLookupState = () => {
     productLookupById.value = {};
     syncProductLookupFromLines();
-    productOptions.value = [];
-    activeSuggestionIndex.value = null;
-    productLookupLoading.value = false;
+    clearProductLookup();
     serviceTariffOptions.value = [];
     activeServiceSuggestionIndex.value = null;
     serviceTariffLookupLoading.value = false;
@@ -675,6 +708,7 @@ export const useOrderCommercialEditor = ({ order, setToast, persistDraft }: UseO
     onProductInputBlur,
     onProductInputFocus,
     onProductQueryInput,
+    stopProductLookup,
     onServiceTitleBlur,
     onServiceTitleFocus,
     onServiceTitleInput,
