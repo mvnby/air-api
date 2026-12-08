@@ -151,6 +151,8 @@ export const useOrderCommercialEditor = ({ order, setToast, persistDraft }: UseO
   let productSearchRequestId = 0;
 
   const productLines = ref<ProductLine[]>([]);
+  // Typing disconnects the catalog item before selection, but not its price.
+  const pricedProductByRow = new WeakMap<ProductLine, number>();
   const activeProductRow = shallowRef<ProductLine | null>(null);
   const activeSuggestionIndex = computed(() => {
     const index = activeProductRow.value ? productLines.value.indexOf(activeProductRow.value) : -1;
@@ -351,6 +353,7 @@ export const useOrderCommercialEditor = ({ order, setToast, persistDraft }: UseO
     // The full-window mobile search previews candidates without modifying the line
     // until the user chooses a result or explicitly keeps their manual title.
     if (previewQuery === undefined) {
+      if (row.product_id) pricedProductByRow.set(row, row.product_id);
       row.product_id = 0;
       row.catalog_price = null;
       row.product_country = null;
@@ -391,11 +394,13 @@ export const useOrderCommercialEditor = ({ order, setToast, persistDraft }: UseO
     const row = productLines.value[index];
     if (!row) return;
     const original = row.editor?.original as ProductLine | null | undefined;
-    const sameProduct = row.product_id === option.id || original?.product_id === option.id;
+    const pricedProductId = row.product_id || pricedProductByRow.get(row);
+    if (pricedProductId !== option.id) {
+      row.price = original?.product_id === option.id ? original.price : option.price;
+    }
     row.product_id = option.id;
     row.product_query = option.title;
     row.client_description = buildKnownProductClientDescription(option) || null;
-    if (!sameProduct) row.price = option.price;
     row.product_country = getProductCountryFromSpecs(option.specs);
     row.product_logistics_components = normalizeProductLogisticsTemplate(option.specs?.logistics_components);
     row.logistics_components = null;
