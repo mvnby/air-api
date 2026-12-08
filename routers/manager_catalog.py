@@ -407,6 +407,7 @@ async def get_all_tags(
     "/products/smart-search",
     response_model=ManagerCatalogProductListResponse,
     operation_id=SMART_SEARCH_PRODUCTS,
+    response_model_exclude_unset=True,
 )
 async def smart_search_products(
     q: str = Query(..., min_length=1, description="Free-text search query, e.g. 'mdv loft 18'"),

@@ -4,6 +4,10 @@ export type ProductOption = {
   id: number;
   title: string;
   price: number;
+  main_image?: string | null;
+  search_features?: import('../../client').ProductSearchFeatures | null;
+  min_cost_byn?: number | null;
+  recommended_price_byn?: number | null;
   catalog_price_known?: boolean;
   cost?: number;
   product_kind?: string;

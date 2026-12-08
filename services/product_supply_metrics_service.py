@@ -36,6 +36,8 @@ class ProductSupplyMetricsService:
     async def compute_for_products(
         session: AsyncSession,
         products: list[Any],
+        *,
+        available_cost_only: bool = False,
     ) -> dict[int, dict[str, Any]]:
         product_ids = [int(p.id) for p in products if getattr(p, "id", None)]
         if not product_ids:
@@ -127,7 +129,7 @@ class ProductSupplyMetricsService:
                 fx_rate=fx_rate,
                 eur_byn_rate=eur_byn_rate,
             )
-            if cost_byn is not None:
+            if cost_byn is not None and (not available_cost_only or cost_byn > 0):
                 if offer.qty > 0:
                     if slot["min_cost_byn"] is None or cost_byn < slot["min_cost_byn"]:
                         slot["min_cost_byn"] = cost_byn
@@ -153,7 +155,7 @@ class ProductSupplyMetricsService:
                     slot["minsk_incoming"] = True
 
         for pid, slot in metrics.items():
-            if slot["min_cost_byn"] is None:
+            if not available_cost_only and slot["min_cost_byn"] is None:
                 slot["min_cost_byn"] = slot["min_cost_byn_fallback"]
             slot.pop("min_cost_byn_fallback", None)
             site_price = float(price_map.get(pid, 0))

@@ -2,7 +2,14 @@
 /* istanbul ignore file */
 /* tslint:disable */
 /* eslint-disable */
+import type { ProductSearchFeatures } from './ProductSearchFeatures';
 export type ManagerProductCollectionProductOptionResponse = {
+    availability_status?: (string | null);
+    vitebsk_qty?: (number | null);
+    minsk_qty?: (number | null);
+    min_cost_byn?: (number | null);
+    recommended_price_byn?: (number | null);
+    search_features?: (ProductSearchFeatures | null);
     id: number;
     title: string;
     slug: string;

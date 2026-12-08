@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Literal
 
+from api_contracts.product_search import ProductSearchFeatures
 from pydantic import BaseModel, Field
 
 from api_contracts.catalog_decision import CatalogDecisionProductResponse
@@ -9,6 +10,7 @@ from schemas_common import Meta
 
 
 class ManagerTenantCatalogProductResponse(BaseModel):
+    search_features: ProductSearchFeatures | None = None
     id: int
     title: str
     slug: str

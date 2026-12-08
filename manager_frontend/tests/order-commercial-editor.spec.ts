@@ -487,3 +487,21 @@ it('ignores a catalog description response after the line edit was cancelled', a
   await filling;
   expect(row.client_description).toBeNull();
 });
+
+it('restores agreed equipment and installation prices after cancelling a replacement', () => {
+  const editor = createEditor();
+  editor.loadLines(
+    [{ id: 1, product_id: 9, product_title: 'Исходная модель', quantity: 1, price: 2350, cost: 1900, line_total: 2350, catalog_price: 2750, is_installation_included: false, installation_price: 0 }],
+    [{ id: 2, service_title: 'Монтаж', quantity: 1, price: 600, line_total: 600 }],
+  );
+  const row = editor.productLines.value[0]!;
+  beginLineEdit(row);
+  editor.selectProductForLine(0, {
+    id: 10, title: 'Другая модель', price: 2750, is_inverter: false, power_cooling: null,
+    availability_status: 'in_stock_now', vitebsk_qty: 1, minsk_qty: 0, min_cost_byn: null,
+  });
+  expect(row).toMatchObject({ product_id: 10, price: 2750, cost: 0 });
+  cancelLineEdit(editor.productLines.value, row);
+  expect(editor.buildLinesPayload(17).products[0]).toMatchObject({ product_id: 9, price: 2350, cost: 1900 });
+  expect(editor.buildLinesPayload(17).services[0]!.price).toBe(600);
+});

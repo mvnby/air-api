@@ -201,11 +201,15 @@ export const useOrderCommercialEditor = ({ order, setToast, persistDraft }: UseO
     id: Number(item.id),
     title: String(item.title ?? ''),
     price: Number(item.price ?? 0),
-    cost: Number(item.min_cost_byn ?? 0),
+    cost: item.min_cost_byn ?? undefined,
+    main_image: item.main_image,
+    search_features: item.search_features,
+    ...('min_cost_byn' in item ? { min_cost_byn: item.min_cost_byn } : {}),
+    ...('recommended_price_byn' in item ? { recommended_price_byn: item.recommended_price_byn } : {}),
     product_kind: String(item.product_kind ?? 'unknown'),
     is_inverter: Boolean(item.is_inverter),
     power_cooling: item.power_cooling == null ? null : Number(item.power_cooling),
-    availability_status: String(item.availability_status ?? 'out_of_stock'),
+    availability_status: String(item.availability_status ?? ''),
     vitebsk_qty: Number(item.vitebsk_qty ?? 0),
     minsk_qty: Number(item.minsk_qty ?? 0),
     specs: ((item.specs || {}) as Record<string, any>),
@@ -356,7 +360,7 @@ export const useOrderCommercialEditor = ({ order, setToast, persistDraft }: UseO
     row.product_country = getProductCountryFromSpecs(option.specs);
     row.product_logistics_components = normalizeProductLogisticsTemplate(option.specs?.logistics_components);
     row.logistics_components = null;
-    if (option.cost && option.cost > 0) row.cost = option.cost;
+    row.cost = option.cost ?? 0;
     rememberProductOption(option);
     activeSuggestionIndex.value = null;
     productOptions.value = [];

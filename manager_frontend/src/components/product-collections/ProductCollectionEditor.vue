@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ProductSearchMiniCard from '../products/ProductSearchMiniCard.vue';
 import MoneyAmount from '../money/MoneyAmount.vue';
 import { computed, ref, watch } from 'vue';
 import {
@@ -183,7 +184,7 @@ watch(() => props.active?.id, () => {
               data-testid="search-product"
               @click="chooseProduct(product)"
             >
-              <span class="min-w-0"><strong class="block break-words text-sm">{{ product.title }}</strong><span class="text-xs text-slate-500">{{ kindLabel(product.product_kind) }} · <MoneyAmount class="dark:text-slate-300" :value="product.price" :formatted-value="String(product.price)" /></span></span>
+              <ProductSearchMiniCard :product="product" />
               <RefreshCw v-if="replacementItem" class="h-4 w-4 shrink-0" /><Plus v-else class="h-4 w-4 shrink-0" />
             </button>
           </div>

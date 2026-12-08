@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from sqlalchemy import and_, exists, func, or_
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from services.product_search_features import product_search_features
 from sqlmodel import select
 
 from models import Brand, Product, ProductSeries, TenantCatalogGrant, TenantOffer
@@ -132,6 +134,7 @@ class ManagerTenantCatalogService:
                     "offer_status": offer.status if offer is not None else None,
                     "offer_is_published": bool(offer.is_published) if offer is not None else None,
                     "effective_price": effective_price,
+                    "search_features": product_search_features(product),
                     "allowed": item_allowed,
                 }
             )

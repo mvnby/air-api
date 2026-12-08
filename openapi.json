@@ -77120,6 +77120,16 @@
       },
       "ManagerCatalogProductItemResponse": {
         "properties": {
+          "search_features": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductSearchFeatures"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "type": "integer",
             "title": "Id"
@@ -93104,6 +93114,71 @@
       },
       "ManagerProductCollectionProductOptionResponse": {
         "properties": {
+          "availability_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Availability Status"
+          },
+          "vitebsk_qty": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vitebsk Qty"
+          },
+          "minsk_qty": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minsk Qty"
+          },
+          "min_cost_byn": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Cost Byn"
+          },
+          "recommended_price_byn": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommended Price Byn"
+          },
+          "search_features": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductSearchFeatures"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "type": "integer",
             "title": "Id"
@@ -97337,6 +97412,16 @@
       },
       "ManagerTenantCatalogProductResponse": {
         "properties": {
+          "search_features": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductSearchFeatures"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "type": "integer",
             "title": "Id"
@@ -108784,6 +108869,71 @@
           "created_at"
         ],
         "title": "ProductResponse"
+      },
+      "ProductSearchFeatures": {
+        "properties": {
+          "indoor_form": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Indoor Form"
+          },
+          "cooling_kw": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cooling Kw"
+          },
+          "inverter": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inverter"
+          },
+          "heating_min_c": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heating Min C"
+          },
+          "wifi": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "builtin",
+                  "ready"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wifi"
+          }
+        },
+        "type": "object",
+        "title": "ProductSearchFeatures"
       },
       "ProductSeriesBrandFeatureResponse": {
         "properties": {

@@ -49,8 +49,10 @@ router = APIRouter(
     "/product-options",
     response_model=ManagerProductCollectionProductOptionListResponse,
     operation_id=SEARCH_MANAGER_PRODUCT_COLLECTION_PRODUCTS,
+    response_model_exclude_unset=True,
 )
 async def search_manager_product_collection_products(
+    auth: AuthenticatedUser = Depends(require_manager_access),
     search: str = Query(min_length=1, max_length=200),
     limit: int = Query(default=30, ge=1, le=100),
     session: AsyncSession = Depends(get_session),
@@ -73,6 +75,7 @@ async def search_manager_product_collection_products(
         session,
         tenant_scope=tenant_scope,
         search=search,
+        is_platform_owner=auth.is_platform_owner,
         limit=limit,
     )
 

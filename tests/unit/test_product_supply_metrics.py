@@ -106,6 +106,21 @@ async def test_compute_metrics_fallback_cost_for_zero_qty_offer(db):
     assert row["minsk_qty"] == 0
     assert row["availability_status"] == "out_of_stock"
 
+    db.add(ProductLocalStock(product_id=product.id, warehouse_code="vitebsk", qty=1))
+    await db.commit()
+    metrics = await ProductSupplyMetricsService.compute_for_products(db, [product], available_cost_only=True)
+    assert metrics[product.id]["min_cost_byn"] is None
+    assert metrics[product.id]["availability_status"] == "in_stock_now"
+
+    db.add(SupplierOffer(supplier_id=supplier.id, external_id="available", qty=1,
+                         wholesale_value=1900, wholesale_currency="BYN", is_active=True))
+    db.add(ProductSupplierMapping(product_id=product.id, supplier_id=supplier.id,
+                                  external_id="available", is_active=True))
+    await db.commit()
+    metrics = await ProductSupplyMetricsService.compute_for_products(db, [product], available_cost_only=True)
+    assert metrics[product.id]["min_cost_byn"] == 1900
+
+
 
 @pytest.mark.asyncio
 async def test_compute_metrics_byn_wholesale_and_incoming_status(db):

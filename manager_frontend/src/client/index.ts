@@ -1007,6 +1007,7 @@ export type { ProductMainImageCleanupSkipReasonsResponse } from './models/Produc
 export type { ProductManualPayload } from './models/ProductManualPayload';
 export type { ProductManualResponse } from './models/ProductManualResponse';
 export type { ProductResponse } from './models/ProductResponse';
+export type { ProductSearchFeatures } from './models/ProductSearchFeatures';
 export type { ProductSeriesBrandFeatureResponse } from './models/ProductSeriesBrandFeatureResponse';
 export type { ProductSeriesContentBlockResponse } from './models/ProductSeriesContentBlockResponse';
 export type { ProductSeriesContentDraft } from './models/ProductSeriesContentDraft';

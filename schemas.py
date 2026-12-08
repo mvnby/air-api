@@ -1,4 +1,5 @@
 from typing import Annotated, List, Optional, Any, Dict, Literal
+from api_contracts.product_search import ProductSearchFeatures
 from pydantic import (
     AliasChoices,
     BaseModel,
@@ -852,6 +853,7 @@ class ManagerCatalogProductTagResponse(BaseModel):
 
 
 class ManagerCatalogProductItemResponse(BaseModel):
+    search_features: ProductSearchFeatures | None = None
     id: int
     brand_id: Optional[int] = None
     series_id: Optional[int] = None

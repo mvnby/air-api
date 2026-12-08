@@ -6,7 +6,9 @@ import type { ManagerCatalogProductImageResponse } from './ManagerCatalogProduct
 import type { ManagerCatalogProductManualResponse } from './ManagerCatalogProductManualResponse';
 import type { ManagerCatalogProductTagResponse } from './ManagerCatalogProductTagResponse';
 import type { ManagerProductFeatureWorkspaceResponse } from './ManagerProductFeatureWorkspaceResponse';
+import type { ProductSearchFeatures } from './ProductSearchFeatures';
 export type ManagerCatalogProductItemResponse = {
+    search_features?: (ProductSearchFeatures | null);
     id: number;
     brand_id?: (number | null);
     series_id?: (number | null);

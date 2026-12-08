@@ -731,3 +731,21 @@ async def test_system_collection_preserves_internal_stock_rules(async_client):
     assert updated.json()["rule_config"]["public_stock_states"] == [
         "supplier_stock"
     ]
+
+@pytest.mark.asyncio
+async def test_same_private_mini_card_features_in_both_searches(async_client, db):
+    headers = await _auth_headers(async_client)
+    db.add(_product(title="MiniCard1350", slug="mini-card-1350", main_image=None, price=2750,
+                    specs={"capacity_cooling_kw": 3.5, "temp_range_heat": "-15 ... +25",
+                           "indoor_type": "кассетный", "wifi_state": "ready", "inverter": False}))
+    await db.commit()
+    for path, key in [("products/smart-search", "q"), ("product-collections/product-options", "search")]:
+        response = await async_client.get(f"/api/manager/{path}", params={key: "MiniCard1350"}, headers=headers)
+        assert response.status_code == 200, response.text
+        [option] = response.json()["items"]
+        assert option["price"] == 2750
+        assert option["min_cost_byn"] is None
+        assert option["search_features"] == {
+            "cooling_kw": 3.5, "indoor_form": "кассетный", "inverter": False,
+            "heating_min_c": -15, "wifi": "ready",
+        }
