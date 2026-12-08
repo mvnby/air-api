@@ -110,6 +110,7 @@ const addSuggested = (index: number) => {
 };
 
 defineExpose({
+  hasPendingProductTitle: () => productEditorRef.value?.hasPendingTitle() ?? false,
   applyLineEdits: () => {
     const productsValid = productEditorRef.value?.validateDrafts() ?? true;
     const servicesValid = serviceEditorRef.value?.validateDrafts() ?? true;
@@ -124,7 +125,7 @@ defineExpose({
   focusLineEdits: () => {
     if (invalidLineEditor === 'product') productEditorRef.value?.focusDraft();
     else if (invalidLineEditor === 'service') serviceEditorRef.value?.focusDraft();
-    else if (hasLineEdits(commercial.productLines)) productEditorRef.value?.focusDraft();
+    else if (productEditorRef.value?.hasPendingTitle() || hasLineEdits(commercial.productLines)) productEditorRef.value?.focusDraft();
     else serviceEditorRef.value?.focusDraft();
   },
   addProduct: () => commercial.addProductLine(),

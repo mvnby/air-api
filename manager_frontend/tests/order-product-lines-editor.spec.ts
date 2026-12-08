@@ -393,7 +393,7 @@ describe('mobile full-window product search', () => {
     vi.unstubAllGlobals();
   });
 
-  it('moves the already-focused textarea only after meaningful input and returns without committing the row', async () => {
+  it('moves the same focused textarea only after completed matches and does not commit the row', async () => {
     const draft = line({ link_id: null, product_id: 0, product_query: '', quantity: 3, price: 250, editor: { original: null } });
     const onSelect = vi.fn(({ option: product }: { option: ProductOption }) => { draft.product_query = product.title; draft.product_id = product.id; });
     const wrapper = mount(OrderProductLinesEditor, {
@@ -408,14 +408,16 @@ describe('mobile full-window product search', () => {
     await field.setValue(' ');
     expect(showPopover).not.toHaveBeenCalled();
     await field.setValue(' X');
+    expect(showPopover).not.toHaveBeenCalled();
+    expect(draft.product_query).toBe('');
+    await field.setValue(' Xab 12');
+    expect(wrapper.emitted('input')?.at(-1)).toEqual([0, ' Xab 12']);
+    await wrapper.setProps({ productOptions: [option], activeSuggestionIndex: 0, productLookupLoading: true });
+    expect(showPopover).not.toHaveBeenCalled();
+    await wrapper.setProps({ productLookupLoading: false });
     expect(showPopover).toHaveBeenCalledTimes(1);
     expect(wrapper.get('[role="dialog"] textarea').element).toBe(field.element);
     expect(document.activeElement).toBe(field.element);
-    expect(wrapper.get('[role="status"]').text()).toContain('ещё один символ');
-    expect(draft.product_query).toBe(' ');
-    await field.setValue(' Xab 12');
-    expect(wrapper.emitted('input')?.at(-1)).toEqual([0, ' Xab 12']);
-    await wrapper.setProps({ productOptions: [option], activeSuggestionIndex: 0 });
     await wrapper.get('[data-testid="select-product-502"]').trigger('click');
     expect(onSelect).toHaveBeenCalledWith({ index: 0, option });
     expect(hidePopover).toHaveBeenCalledTimes(1);
@@ -428,33 +430,52 @@ describe('mobile full-window product search', () => {
     wrapper.unmount();
   });
 
-  it('restores a blank draft on Escape and supports explicitly keeping a manual name', async () => {
+  it('keeps no matches inline, ignores a late response after blur and saves a manual name only in the draft', async () => {
     const draft = line({ link_id: null, product_id: 0, product_query: '', quantity: 2, price: 99, editor: { original: null } });
     const wrapper = mount(OrderProductLinesEditor, { attachTo: document.body, props: props([draft]) });
     const field = wrapper.get<HTMLTextAreaElement>('textarea');
     field.element.focus();
     await field.setValue('Несуществующий товар');
-    expect(wrapper.get('[role="status"]').text()).toContain('Нет совпадений');
-    await field.trigger('keydown', { key: 'Escape' });
+    await wrapper.setProps({ productOptions: [], activeSuggestionIndex: 0, productLookupLoading: false });
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false);
-    expect(field.element.value).toBe('');
     expect(draft).toMatchObject({ product_query: '', price: 99, quantity: 2 });
-    expect(wrapper.emitted('stopSearch')).toEqual([[0]]);
-
-    field.element.focus();
-    await field.setValue('Ручное название');
-    const manual = wrapper.findAll('button').find(button => button.text() === 'Использовать введённое название');
-    await manual!.trigger('click');
-    expect(wrapper.find('[role="dialog"]').exists()).toBe(false);
-    expect(draft.product_query).toBe('Ручное название');
-    expect(wrapper.emitted('input')?.at(-1)).toEqual([0]);
-    expect(committedLines([draft])).toEqual([]);
+    field.element.blur();
+    await wrapper.setProps({ productOptions: [option] });
+    expect(showPopover).not.toHaveBeenCalled();
+    expect(wrapper.vm.hasPendingTitle()).toBe(true);
+    expect(draft).toMatchObject({ product_query: '', price: 99, quantity: 2 });
+    expect(field.element.value).toBe('Несуществующий товар');
+    const approve = wrapper.findAll('[data-line-editor-actions] button').find(button => button.text() === 'Добавить товар');
+    await approve!.trigger('click');
+    expect(wrapper.vm.hasPendingTitle()).toBe(false);
+    expect(draft).toMatchObject({ product_query: 'Несуществующий товар', price: 99, quantity: 2 });
+    expect(committedLines([draft])).toEqual([draft]);
     wrapper.unmount();
   });
 
-  it.each([{ mobile: true, title: 'Изначальное название' }, { mobile: false, title: '' }])('keeps existing title edits and desktop search inline: $mobile $title', async ({ mobile, title }) => {
-    mockMedia(mobile);
-    const draft = line({ link_id: null, product_id: 0, product_query: title, editor: { original: null } });
+  it('opens again for an already-populated draft and keeps it unchanged on Escape', async () => {
+    const draft = line({ product_id: 501, product_query: 'TCL', quantity: 2, price: 99, editor: { original: null } });
+    const wrapper = mount(OrderProductLinesEditor, { attachTo: document.body, props: props([draft]) });
+    const field = wrapper.get<HTMLTextAreaElement>('textarea');
+    field.element.focus();
+    for (const title of ['Nord 12', 'KingHome']) {
+      await wrapper.setProps({ productOptions: [], activeSuggestionIndex: 0, productLookupLoading: true });
+      await field.setValue(title);
+      expect(wrapper.find('[role="dialog"]').exists()).toBe(false);
+      await wrapper.setProps({ productOptions: [option], productLookupLoading: false });
+      expect(wrapper.get('[role="dialog"] textarea').element).toBe(field.element);
+      await field.trigger('keydown', { key: 'Escape' });
+      expect(wrapper.find('[role="dialog"]').exists()).toBe(false);
+      expect(draft).toMatchObject({ product_id: 501, product_query: 'TCL', price: 99, quantity: 2 });
+      field.element.focus();
+    }
+    expect(showPopover).toHaveBeenCalledTimes(2);
+    wrapper.unmount();
+  });
+
+  it('keeps desktop search inline', async () => {
+    mockMedia(false);
+    const draft = line({ link_id: null, product_id: 0, product_query: '', editor: { original: null } });
     const wrapper = mount(OrderProductLinesEditor, { attachTo: document.body, props: props([draft]) });
     const field = wrapper.get<HTMLTextAreaElement>('textarea');
     field.element.focus();
