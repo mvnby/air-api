@@ -464,6 +464,31 @@ describe('useOrderCommercialEditor', () => {
     expect(row).toMatchObject({ product_id: 9, product_query: 'Каталожный', price: 1800 });
   });
 
+  it('does not carry a replacement price back to the original catalog item', async () => {
+    vi.useFakeTimers();
+    const original = { id: 9, title: 'Исходная модель', price: 2750 };
+    const replacement = { id: 10, title: 'Другая модель', price: 3600 };
+    const editor = createEditor();
+    editor.productLines.value = [{ product_id: 9, product_query: original.title, quantity: 2, price: 2350, cost: 1900 }];
+    const row = editor.productLines.value[0]!;
+    beginLineEdit(row);
+    const choose = async (item: typeof original) => {
+      apiMock.searchOrderProducts.mockResolvedValueOnce([item]);
+      row.product_query = item.title.slice(0, 3);
+      editor.onProductQueryInput(0);
+      await vi.advanceTimersByTimeAsync(450);
+      editor.selectProductForLine(0, editor.productOptions.value[0]!);
+    };
+    await choose(replacement);
+    expect(row).toMatchObject({ product_id: 10, price: 3600 });
+    await choose(original);
+    expect(row).toMatchObject({ product_id: 9, price: 2350, quantity: 2 });
+    await choose(replacement);
+    row.price = 3550;
+    await choose(replacement);
+    expect(row).toMatchObject({ product_id: 10, price: 3550 });
+  });
+
   it('keeps stock filtering and product lookup inside the commercial boundary', async () => {
     vi.useFakeTimers();
     apiMock.searchOrderProducts.mockResolvedValue([
