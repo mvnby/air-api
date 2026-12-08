@@ -87,7 +87,13 @@ let browser;
         await row.getByRole('spinbutton',{name:/Кол-во/}).fill('2'); await settle(page);
         await shot('before');
         if (cfg.action==='direct') {
-          await click(page,page.getByRole('button',{name:'Добавить товар #1',exact:true}),mobile);
+          const apply = page.getByRole('button',{name:'Добавить товар #1',exact:true});
+          if (mobile) {
+            // Product actions are in normal flow; a user scrolls to the end of the row.
+            await apply.evaluate(el => el.scrollIntoView({block:'center',behavior:'instant'}));
+            await settle(page);
+          }
+          await click(page,apply,mobile);
           await title.waitFor({state:'hidden'});
         } else {
           if (mobile) { await viewport(page,cfg.height); await settle(page); }

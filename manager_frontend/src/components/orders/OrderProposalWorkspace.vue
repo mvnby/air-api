@@ -211,6 +211,7 @@ defineExpose({
           @catalog="emit('catalog')"
           @focus="commercial.onProductInputFocus"
           @input="commercial.onProductQueryInput"
+          @stop-search="commercial.stopProductLookup"
           @blur="commercial.onProductInputBlur"
           @select="commercial.selectProductForLine($event.index, $event.option)"
           @open="commercial.openSelectedProduct"

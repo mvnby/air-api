@@ -92,6 +92,8 @@ export function useOrderKeyboardViewport(workspace: Ref<HTMLElement | null>, sco
     const field = document.activeElement;
     if (!keyboardOpen.value || !viewport || !(field instanceof HTMLElement)
       || !root?.contains(field) || !field.matches(editable)) return;
+    // Full-window search stays at the visual viewport edge, not the order scrollport.
+    if (field.closest('[data-order-mobile-search-active]')) return;
     const scroll = field.closest<HTMLElement>('[data-order-scroll]');
     if (!scroll) return;
     const area = scroll.getBoundingClientRect();
