@@ -166,6 +166,9 @@ it('groups models, previews editable room names and all installation modes, then
   const modelPrice = model.get<HTMLInputElement>('input[inputmode=decimal]');
   expect(Number(modelPrice.element.value)).toBe(1570);
   await modelPrice.setValue('1520,00');
+  expect(model.find('textarea').exists()).toBe(false);
+  await button(model, 'Добавить пояснение').trigger('click');
+  expect(document.activeElement).toBe(model.get('textarea').element);
   expect(model.get('textarea').attributes('rows')).toBe('1');
   await model.get('textarea').setValue('Короткое пояснение клиенту');
 
@@ -331,6 +334,7 @@ it('keeps a model photo, price and note with the row when ordering the offer', a
   const first = modelInRoom(wrapper, 0, products[0].title);
   expect(first.get('img').attributes('src')).toBe(products[0].main_image);
   await first.get('input').setValue('1530');
+  await button(first, 'Добавить пояснение').trigger('click');
   await first.get('textarea').setValue('Для гостиной');
 
   const last = modelInRoom(wrapper, 0, products[2].title);

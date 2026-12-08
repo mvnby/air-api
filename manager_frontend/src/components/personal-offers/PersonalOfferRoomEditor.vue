@@ -141,11 +141,11 @@ function moveModel(event: Event, from: number) {
       Показать итог комплекта
     </label>
     <p class="sr-only" role="status">{{ reorderStatus }}</p>
-    <ul v-if="room.options.length" class="flex flex-col gap-2" @dragover="dragOver" @dragleave="dragLeave" @drop="dropOption">
+    <ul v-if="room.options.length" class="divide-y divide-[var(--mv-border)]" @dragover="dragOver" @dragleave="dragLeave" @drop="dropOption">
       <li
         v-for="(option, optionIndex) in room.options"
         :key="optionKey(option)"
-        class="relative grid min-w-0 items-center gap-x-3 gap-y-1 rounded-lg border border-[var(--mv-border)] p-2.5 lg:grid-cols-[auto_minmax(0,1fr)_auto]"
+        class="relative grid min-w-0 items-center gap-x-2 gap-y-1 py-2 lg:grid-cols-[1.25rem_minmax(0,1fr)_minmax(14rem,1fr)_auto]"
         :class="{
           'insert-before': dropSlot === optionIndex,
           'insert-after': optionIndex === room.options.length - 1 && dropSlot === room.options.length,
@@ -167,7 +167,7 @@ function moveModel(event: Event, from: number) {
           :image="products.get(option.product_id)?.main_image"
           :is-package="isPackage"
         />
-        <div class="col-span-full flex flex-wrap items-center gap-1 lg:col-span-1 lg:col-start-3 lg:row-start-1 lg:flex-nowrap lg:justify-end">
+        <div class="col-span-full flex flex-wrap items-center gap-1 lg:col-span-1 lg:col-start-4 lg:row-start-1 lg:flex-nowrap lg:justify-end">
           <template v-if="room.options.length > 1">
             <button type="button" data-reorder-step class="order-step w-auto min-w-9 gap-1 px-1.5 text-xs" :aria-label="'Поднять ' + optionTitle(option.product_id)" :disabled="optionIndex === 0" @click="stepOption($event, optionIndex, -1)"><ChevronUp class="h-4 w-4" aria-hidden="true" />Выше</button>
             <button type="button" data-reorder-step class="order-step w-auto min-w-9 gap-1 px-1.5 text-xs" :aria-label="'Опустить ' + optionTitle(option.product_id)" :disabled="optionIndex + 1 === room.options.length" @click="stepOption($event, optionIndex, 1)"><ChevronDown class="h-4 w-4" aria-hidden="true" />Ниже</button>
@@ -193,6 +193,10 @@ function moveModel(event: Event, from: number) {
 <style scoped>
 .order-step {
   @apply inline-flex h-9 shrink-0 items-center justify-center rounded-md hover:bg-[var(--kitlane-accent-soft)] disabled:opacity-30;
+}
+
+@media (max-width: 1023px), (pointer: coarse) {
+  .order-step { min-width: 2.75rem; min-height: 2.75rem; }
 }
 
 .move-model { width: 8.5rem; }
