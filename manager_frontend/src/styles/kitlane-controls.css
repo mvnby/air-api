@@ -1,0 +1,65 @@
+/* Opt-in primitives: no changes to legacy controls until a flow is migrated. */
+.kitlane-field {
+  display: grid;
+  min-width: 0;
+  gap: var(--kitlane-control-gap);
+}
+.kitlane-field--compact { gap: var(--kitlane-control-gap-compact); }
+.kitlane-label { color: var(--kitlane-text); font-size: 0.875rem; font-weight: 600; }
+.kitlane-field--compact .kitlane-label { font-size: 0.75rem; }
+.kitlane-hint { color: var(--kitlane-muted); font-size: 0.8125rem; }
+.kitlane-hint[data-state="error"] { color: var(--kitlane-control-danger); }
+.kitlane-hint[data-state="success"] { color: var(--kitlane-control-success); }
+
+.kitlane-control,
+.kitlane-button {
+  min-height: var(--kitlane-control-size);
+  border: 1px solid var(--kitlane-control-border);
+  border-radius: var(--kitlane-control-radius);
+  background: var(--kitlane-surface);
+  color: var(--kitlane-text);
+  padding: var(--kitlane-control-pad);
+  font-size: var(--kitlane-control-font);
+  line-height: 1.25rem;
+}
+.kitlane-control--compact,
+.kitlane-button--compact {
+  min-height: var(--kitlane-control-size-compact);
+  padding: var(--kitlane-control-pad-compact);
+  font-size: var(--kitlane-control-font-compact);
+}
+.kitlane-control { display: block; min-width: 0; width: 100%; }
+textarea.kitlane-control { resize: vertical; }
+.kitlane-control::placeholder { color: var(--kitlane-muted); opacity: 1; }
+.kitlane-control[data-state="success"] { border-color: var(--kitlane-control-success); }
+.kitlane-control[aria-invalid="true"] { border-color: var(--kitlane-control-danger); }
+.kitlane-control:focus-visible,
+.kitlane-button:focus-visible,
+.kitlane-link:focus-visible {
+  outline: 2px solid var(--kitlane-control-focus);
+  outline-offset: 2px;
+}
+.kitlane-control:disabled,
+.kitlane-button:disabled { opacity: 0.58; cursor: not-allowed; }
+
+.kitlane-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.kitlane-button:not(:disabled):hover { background: var(--kitlane-bg); }
+.kitlane-button--primary {
+  background: var(--kitlane-accent);
+  border-color: var(--kitlane-accent);
+  color: #fff;
+}
+.kitlane-button--primary:not(:disabled):hover { background: var(--kitlane-accent-hover); }
+.kitlane-button--danger { color: var(--kitlane-control-danger); border-color: currentColor; }
+.kitlane-link { color: var(--kitlane-accent-text); text-underline-offset: 0.18em; }
+a.kitlane-link,
+.kitlane-link:not(:disabled):hover { text-decoration: underline; }
+button.kitlane-link { text-align: left; }
+.kitlane-link--compact { min-height: var(--kitlane-control-size-compact); }

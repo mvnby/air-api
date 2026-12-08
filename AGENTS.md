@@ -48,6 +48,10 @@
 - Keep genuinely different domain rules, permissions, or screen actions explicit.
   Reuse the common part across those scenarios without forcing it into a
   universal component or adding flags for individual screens.
+- For new or migrated form controls, follow the
+  [Manager design guide](manager_frontend/README.md#дизайн-гайд-manager).
+  Use the shared tokens, sizes and states instead of per-screen styling.
+  Migrate existing controls when touching their flow, not as a blanket rewrite.
 - Put regression tests for shared behavior at its common owner, and verify
   an affected consumer when wiring changes. In the PR, say what was reused
   or extended, why any new component or logic is necessary, and which

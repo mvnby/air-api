@@ -46,3 +46,27 @@
   --kitlane-border: #334155;
   --kitlane-control-border: #718198;
 }
+
+:root {
+  --kitlane-control-size: 2.75rem;
+  --kitlane-control-size-compact: 2.25rem;
+  --kitlane-control-font: 1rem;
+  --kitlane-control-font-compact: 0.875rem;
+  --kitlane-control-pad: 0.6rem 0.75rem;
+  --kitlane-control-pad-compact: 0.4rem 0.625rem;
+  --kitlane-control-gap: 0.35rem;
+  --kitlane-control-gap-compact: 0.25rem;
+  --kitlane-control-focus: var(--kitlane-accent-text);
+  --kitlane-control-danger: #b42328;
+  --kitlane-control-success: #166534;
+}
+.dark {
+  --kitlane-control-danger: #fca5a5;
+  --kitlane-control-success: #86efac;
+}
+@media (max-width: 1023px), (pointer: coarse) {
+  :root {
+    --kitlane-control-size-compact: var(--kitlane-control-size);
+    --kitlane-control-font-compact: var(--kitlane-control-font);
+  }
+}
