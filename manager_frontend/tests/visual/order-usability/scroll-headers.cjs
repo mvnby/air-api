@@ -65,7 +65,11 @@ let browser;
           assert(down.content.y <= 64, `Only section navigation remains: ${JSON.stringify(down)}`);
           assert(down.content.height >= initial.content.height + initial.order.height - 1, 'The combined header is reclaimed');
           await settle(page); assert.deepEqual(await geometry(page), down, 'No resize oscillation after settling');
-          await page.mouse.wheel(0, -60); await settle(page);
+          if (viewport.width < 768 && down.content.scrollTop > 96) {
+            await page.mouse.wheel(0, -24); await settle(page);
+            assert((await geometry(page)).order.height < 1, 'Short reverse scroll keeps the mobile header compact');
+          }
+          await page.mouse.wheel(0, viewport.width < 768 ? -120 : -60); await settle(page);
           const up = await geometry(page); await shot('up');
           assert(up.shell.height === 0 && up.order.height > 40, 'Reverse scroll restores both headers');
           await scroller.evaluate(el => { el.scrollTop = 0; }); await settle(page);
@@ -77,7 +81,7 @@ let browser;
           await nav.getByRole('button').first().focus(); await page.keyboard.press('Shift+Tab'); await settle(page);
           assert(await workspace.locator(':scope > header').evaluate(el => el.contains(document.activeElement)), 'Shift+Tab restores and enters order header');
           await scroller.evaluate(el => { el.scrollTop = 0; }); await settle(page);
-          await scroller.hover(); await page.mouse.wheel(0, 400); await page.waitForTimeout(60); await page.mouse.wheel(0, -60); await settle(page);
+          await scroller.hover(); await page.mouse.wheel(0, 400); await page.waitForTimeout(60); await page.mouse.wheel(0, viewport.width < 768 ? -120 : -60); await settle(page);
           assert((await geometry(page)).shell.height === 0 && (await geometry(page)).order.height > 40, 'Reversal during resize restores headers');
           await scroller.evaluate(el => { el.scrollTop = 0; }); await settle(page);
           const title = workspace.getByRole('button', { name: /^Изменить название:/ });

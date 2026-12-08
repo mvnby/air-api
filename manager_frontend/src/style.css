@@ -175,6 +175,6 @@ body {
   body:has(.kitlane-mobile-dock) .kitlane-main { padding-bottom: var(--kitlane-mobile-nav-space); }
   body:has(.kitlane-mobile-dock) .catalog-selection-tray { bottom: calc(.75rem + var(--kitlane-mobile-nav-space)); }
   /* Keep the action under the pointer as focus moves from the field to its button. */
-  body:has(input:focus, textarea:focus, [contenteditable=true]:focus, [data-line-editor-actions]:focus-within, [aria-modal=true]) .kitlane-mobile-dock { display: none; }
-  body:has(input:focus, textarea:focus, [contenteditable=true]:focus, [data-line-editor-actions]:focus-within, [aria-modal=true]) { --kitlane-mobile-nav-space: 0px; }
+  body:has(input:focus, textarea:focus, [contenteditable=true]:focus, [data-line-editor-actions]:focus-within, [data-order-keyboard-line], [aria-modal=true]) .kitlane-mobile-dock { display: none; }
+  body:has(input:focus, textarea:focus, [contenteditable=true]:focus, [data-line-editor-actions]:focus-within, [data-order-keyboard-line], [aria-modal=true]) { --kitlane-mobile-nav-space: 0px; }
 }

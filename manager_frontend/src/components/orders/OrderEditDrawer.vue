@@ -78,11 +78,11 @@ const emit = defineEmits<{
 }>();
 
 const drawerScrollContainer = ref<HTMLElement | null>(null);
-const { keyboardOpen, lineKeyboardOpen, activeForm, keyboardStyle } = useOrderKeyboardViewport(
-  drawerScrollContainer, () => props.modelValue ? props.order?.id : null,
+const { keyboardOpen, lineKeyboardOpen, footerForm, keyboardStyle } = useOrderKeyboardViewport(
+  drawerScrollContainer, () => props.modelValue ? props.order?.id : null, () => props.presentation === 'page',
 );
 const keyboardFooter = ref<HTMLElement | null>(null);
-provide(orderLineKeyboardFooterKey, { activeForm, target: keyboardFooter });
+provide(orderLineKeyboardFooterKey, { activeForm: footerForm, target: keyboardFooter });
 const workspaceScrollContainer = ref<HTMLElement | null>(null);
 const proposalClientPreview = ref(false);
 const correspondenceEditor = ref<{ save: () => boolean | Promise<boolean> } | null>(null);
@@ -120,7 +120,10 @@ const demoReadOnly = useDemoReadOnly();
 const isPage = computed(() => props.presentation === 'page');
 useDocumentScrollLock(() => props.modelValue && !isPage.value);
 const { captureFocus, focusContainer, restoreFocus, trapFocus } = useDrawerFocusTrap(drawerScrollContainer);
-const { compact: compactWorkspaceHeader, reset: resetWorkspaceHeader } = useSmartStickyHeader(workspaceScrollContainer, { retainCompactWhenContentFits: true });
+const { compact: compactWorkspaceHeader, reset: resetWorkspaceHeader } = useSmartStickyHeader(workspaceScrollContainer, {
+  retainCompactWhenContentFits: true,
+  expandTravel: () => window.matchMedia('(max-width: 767px)').matches ? 96 : undefined,
+});
 const effectiveWorkspaceCompact = computed(() => compactWorkspaceHeader.value || lineKeyboardOpen.value);
 useManagerWorkspaceChrome(() => isPage.value && props.modelValue && effectiveWorkspaceCompact.value);
 watch(() => [props.order?.id, props.modelValue], () => {
@@ -966,14 +969,14 @@ const workspaceFieldsDisabled = computed(() => draftBlocked.value || waiting.bus
         </div>
       </div>
       <fieldset
-        v-show="lineKeyboardOpen && activeWorkspaceSection === 'proposal' && !proposalClientPreview"
+        v-show="footerForm && activeWorkspaceSection === 'proposal' && !proposalClientPreview"
         ref="keyboardFooter"
         :disabled="workspaceFieldsDisabled"
         data-order-keyboard-actions
         class="min-w-0 shrink-0 px-3"
       />
       <OrderProposalTotalsBar
-        v-show="!lineKeyboardOpen"
+        v-show="!footerForm"
         v-if="activeWorkspaceSection === 'proposal'"
         :keyboard-open="keyboardOpen"
         :editable="!activeProposalLocked && !demoReadOnly"
@@ -1015,6 +1018,14 @@ const workspaceFieldsDisabled = computed(() => draftBlocked.value || waiting.bus
 </style>
 
 <style scoped>
+@media (max-width: 767px) {
+  [data-order-keyboard-line] .order-section-navigation { display: none; }
+  [data-order-keyboard-line] { height: var(--order-visible-height, 100%); }
+  [data-order-keyboard-actions] :deep([data-line-editor-actions]) {
+    flex-wrap: nowrap;
+    padding: 0 0.25rem;
+  }
+}
 [data-order-keyboard-line] :deep(.order-line-form textarea) {
   max-height: var(--order-line-field-max-height);
   overflow-y: auto;
