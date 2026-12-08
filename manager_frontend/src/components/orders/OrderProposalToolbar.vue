@@ -125,7 +125,7 @@ defineExpose({
       <button
         v-if="!activeProposal.is_selected || (!hidePrimary && primaryAction)"
         type="button"
-        class="btn-mini h-9 shrink-0 gap-1.5 px-3 text-xs"
+        class="kitlane-button kitlane-button--compact kitlane-button--primary shrink-0"
         :disabled="loading"
         @click="runPrimary"
       >
@@ -136,10 +136,10 @@ defineExpose({
       </button>
 
       <div class="relative shrink-0">
-        <button type="button" class="btn-mini-outline h-9 w-9 justify-center p-0" :disabled="loading" aria-label="Действия с предложением" :aria-expanded="menuOpen" @click="menuOpen = !menuOpen">
+        <button type="button" class="kitlane-button kitlane-button--compact aspect-square" :disabled="loading" aria-label="Действия с предложением" :aria-expanded="menuOpen" @click="menuOpen = !menuOpen">
           <MoreHorizontal :size="17" />
         </button>
-        <div v-if="menuOpen" class="absolute right-0 top-11 z-30 w-56 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+        <div v-if="menuOpen" class="absolute right-0 top-full z-30 mt-2 w-56 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
           <button type="button" class="menu-action" @click="emit('rename'); menuOpen = false"><Pencil :size="15" />Переименовать</button>
           <button type="button" class="menu-action" @click="emit('duplicate'); menuOpen = false"><Copy :size="15" />Создать копию</button>
           <button type="button" class="menu-action" @click="emit('create'); menuOpen = false"><Plus :size="15" />Альтернативный вариант</button>
@@ -152,11 +152,11 @@ defineExpose({
 
     <div v-if="responseOpen" class="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 p-2 dark:border-amber-500/30 dark:bg-amber-500/10">
       <span class="mr-auto text-xs font-medium text-amber-900 dark:text-amber-100">Как ответил клиент?</span>
-      <button type="button" class="btn-mini h-8 gap-1.5 px-2.5 text-xs" :disabled="loading" @click="changeResponse('approved')"><ThumbsUp :size="14" />Принято</button>
-      <button type="button" class="btn-mini-outline h-8 gap-1.5 px-2.5 text-xs text-rose-700" :disabled="loading" @click="changeResponse('rejected')"><ThumbsDown :size="14" />Отклонено</button>
+      <button type="button" class="kitlane-button kitlane-button--compact kitlane-button--primary" :disabled="loading" @click="changeResponse('approved')"><ThumbsUp :size="14" />Принято</button>
+      <button type="button" class="kitlane-button kitlane-button--compact" :disabled="loading" @click="changeResponse('rejected')"><ThumbsDown :size="14" class="text-[var(--kitlane-control-danger)]" /><span class="text-[var(--kitlane-control-danger)]">Отклонено</span></button>
     </div>
 
-    <button v-if="!proposals.length" type="button" class="btn-mini w-full justify-center" :disabled="loading" @click="emit('create')"><Plus :size="16" />Создать предложение</button>
+    <button v-if="!proposals.length" type="button" class="kitlane-button kitlane-button--primary w-full" :disabled="loading" @click="emit('create')"><Plus :size="16" />Создать предложение</button>
   </div>
 </template>
 
