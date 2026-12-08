@@ -6,7 +6,7 @@ import { beginLineEdit, cancelLineEdit, committedLines, commitLineEdit } from '.
 import { buildKnownProductClientDescription } from '../src/components/orders/product-client-description';
 
 const apiMock = vi.hoisted(() => ({
-  smartSearchProducts: vi.fn(),
+  searchOrderProducts: vi.fn(),
 }));
 const feedbackMock = vi.hoisted(() => ({
   confirmDialog: vi.fn().mockResolvedValue(true),
@@ -30,7 +30,7 @@ const createEditor = () => {
 };
 
 beforeEach(() => {
-  apiMock.smartSearchProducts.mockResolvedValue([]);
+  apiMock.searchOrderProducts.mockResolvedValue([]);
 });
 
 afterEach(() => {
@@ -377,7 +377,7 @@ describe('useOrderCommercialEditor', () => {
 
   it('ignores a late catalog response after the manager changes the product', async () => {
     let resolveSearch!: (value: unknown[]) => void;
-    apiMock.smartSearchProducts.mockReturnValueOnce(new Promise((resolve) => {
+    apiMock.searchOrderProducts.mockReturnValueOnce(new Promise((resolve) => {
       resolveSearch = resolve;
     }));
     const editor = createEditor();
@@ -407,9 +407,25 @@ describe('useOrderCommercialEditor', () => {
     expect(editor.productLookupById.value[9]).toBeUndefined();
   });
 
+  it('copies the selected storefront price from the suggestion into a new proposal row', async () => {
+    vi.useFakeTimers();
+    apiMock.searchOrderProducts.mockResolvedValue([{ id: 9, title: 'Reader complete', price: 2200 }]);
+    const editor = createEditor();
+    editor.addProductLine();
+    const line = editor.productLines.value[0]!;
+    line.product_query = 'Reader';
+    editor.onProductQueryInput(0);
+    await vi.advanceTimersByTimeAsync(450);
+    const [option] = editor.productOptions.value;
+    expect(option!.price).toBe(2200);
+    editor.selectProductForLine(0, option!);
+    commitLineEdit(line);
+    expect(editor.buildLinesPayload(17).products[0]).toMatchObject({ product_id: 9, price: 2200 });
+  });
+
   it('keeps stock filtering and product lookup inside the commercial boundary', async () => {
     vi.useFakeTimers();
-    apiMock.smartSearchProducts.mockResolvedValue([
+    apiMock.searchOrderProducts.mockResolvedValue([
       { id: 1, title: 'Есть на складе', vitebsk_qty: 1, minsk_qty: 0, availability_status: 'in_stock' },
       { id: 2, title: 'Нет на складе', vitebsk_qty: 0, minsk_qty: 0, availability_status: 'out_of_stock' },
     ]);
@@ -426,7 +442,7 @@ describe('useOrderCommercialEditor', () => {
     editor.onProductQueryInput(0);
     await vi.advanceTimersByTimeAsync(450);
 
-    expect(apiMock.smartSearchProducts).toHaveBeenCalledWith('Gree', 20);
+    expect(apiMock.searchOrderProducts).toHaveBeenCalledWith('Gree', 20);
     expect(editor.productOptions.value.map((item) => item.id)).toEqual([1]);
     expect(editor.productLookupById.value[1]?.title).toBe('Есть на складе');
   });
@@ -480,7 +496,7 @@ it('ignores a catalog description response after the line edit was cancelled', a
   const row = editor.productLines.value[0]!;
   beginLineEdit(row);
   let respond!: (value: any[]) => void;
-  apiMock.smartSearchProducts.mockReturnValueOnce(new Promise(resolve => { respond = resolve; }));
+  apiMock.searchOrderProducts.mockReturnValueOnce(new Promise(resolve => { respond = resolve; }));
   const filling = editor.fillProductClientDescription(0);
   cancelLineEdit(editor.productLines.value, row);
   respond([{ id: 9, title: 'Каталожный', specs: { area_m2: 35 } }]);

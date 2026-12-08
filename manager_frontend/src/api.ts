@@ -932,6 +932,10 @@ export const api = {
         return await ApiService.adminSearchProductsApiAdminProductsSearchGet(q);
     },
 
+    searchOrderProducts(query: string, limit: number) {
+        return ManagerTenantCatalogService.searchManagerOrderProductOptions(query, limit);
+    },
+
     async smartSearchProducts(
         q: string,
         limit = 40,

@@ -9,6 +9,23 @@ from api_contracts.catalog_decision import CatalogDecisionProductResponse
 from schemas_common import Meta
 
 
+class ManagerOrderProductOptionResponse(BaseModel):
+    id: int
+    title: str
+    price: int
+    product_kind: str
+    main_image: str | None = None
+    search_features: ProductSearchFeatures | None = None
+    is_inverter: bool
+    power_cooling: float | None = None
+    specs: dict | None = None
+    min_cost_byn: float | None = None
+    recommended_price_byn: float | None = None
+    availability_status: str | None = None
+    minsk_qty: int | None = None
+    vitebsk_qty: int | None = None
+
+
 class ManagerTenantCatalogProductResponse(BaseModel):
     search_features: ProductSearchFeatures | None = None
     id: int

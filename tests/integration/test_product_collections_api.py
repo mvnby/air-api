@@ -12,6 +12,7 @@ from models import (
     StorefrontCatalogRevision,
     TenantAuditEvent,
 )
+from models.supplier import ProductLocalStock, ProductSupplierMapping, Supplier, SupplierOffer
 from services.tenant_scope_service import SystemTenantScopeResolver
 
 
@@ -735,17 +736,35 @@ async def test_system_collection_preserves_internal_stock_rules(async_client):
 @pytest.mark.asyncio
 async def test_same_private_mini_card_features_in_both_searches(async_client, db):
     headers = await _auth_headers(async_client)
-    db.add(_product(title="MiniCard1350", slug="mini-card-1350", main_image=None, price=2750,
-                    specs={"capacity_cooling_kw": 3.5, "temp_range_heat": "-15 ... +25",
-                           "indoor_type": "кассетный", "wifi_state": "ready", "inverter": False}))
+    product = _product(title="MiniCard1350", slug="mini-card-1350", main_image=None, price=2750,
+                       specs={"capacity_cooling_kw": "125", "temp_range_heat": "-15 ... +25",
+                              "__typed_specs": {"indoor_type": {"value": "cassette"}},
+                              "__filter_indoor_type": "duct", "wifi_state": "ready", "inverter": False})
+    product.power_cooling = 125
+    supplier = Supplier(code="disabled-mini", name="Disabled", is_active=False)
+    db.add_all([product, supplier])
+    await db.flush()
+    db.add_all([
+        ProductLocalStock(product_id=product.id, warehouse_code="vitebsk", qty=1),
+        SupplierOffer(supplier_id=supplier.id, external_id="disabled", qty=4, wholesale_value=1200,
+                      wholesale_currency="BYN", rrc_byn=3000, is_active=True),
+        ProductSupplierMapping(product_id=product.id, supplier_id=supplier.id, external_id="disabled", is_active=True),
+    ])
     await db.commit()
-    for path, key in [("products/smart-search", "q"), ("product-collections/product-options", "search")]:
+    for path, key in [("products/smart-search", "q"), ("product-collections/product-options", "search"),
+                      ("tenant-catalog/order-product-options", "search")]:
         response = await async_client.get(f"/api/manager/{path}", params={key: "MiniCard1350"}, headers=headers)
         assert response.status_code == 200, response.text
-        [option] = response.json()["items"]
+        body = response.json()
+        [option] = body if isinstance(body, list) else body["items"]
+        if path == "products/smart-search":
+            assert option["series_assignment_source"] == "derived"
+            assert option["features_workspace"] is None
         assert option["price"] == 2750
         assert option["min_cost_byn"] is None
+        assert option["recommended_price_byn"] is None
+        assert (option["minsk_qty"], option["vitebsk_qty"], option["availability_status"]) == (0, 1, "in_stock_now")
         assert option["search_features"] == {
-            "cooling_kw": 3.5, "indoor_form": "кассетный", "inverter": False,
+            "cooling_kw": 125, "indoor_form": "кассетный", "inverter": False,
             "heating_min_c": -15, "wifi": "ready",
         }

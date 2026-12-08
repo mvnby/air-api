@@ -15,14 +15,21 @@ def product_search_features(product: Product) -> dict:
         inverter = False
     elif compressor in ("inverter", "full_dc") or product.is_inverter:
         inverter = True
-    form = specs.get("__filter_indoor_type") or raw.get("__filter_indoor_type")
+    typed = raw.get("__typed_specs")
+    typed_form = typed.get("indoor_type") if isinstance(typed, dict) else None
+    form = (
+        canonical_indoor_type_slug(raw.get("indoor_type"))
+        or canonical_indoor_type_slug(typed_form.get("value") if isinstance(typed_form, dict) else None)
+        or canonical_indoor_type_slug(raw.get("__filter_indoor_type"))
+        or canonical_indoor_type_slug(specs.get("__filter_indoor_type"))
+    )
     heating_min = specs.get("__filter_min_heat", raw.get("__filter_min_heat"))
     if type(heating_min) not in (int, float) or not math.isfinite(heating_min):
         heating_min = None
     wifi = specs.get("wifi_state")
     return {
-        "indoor_form": INDOOR_TYPE_LABELS.get(canonical_indoor_type_slug(form)),
-        "cooling_kw": nominal_cooling_capacity(specs, fallback=product.power_cooling),
+        "indoor_form": INDOOR_TYPE_LABELS.get(form),
+        "cooling_kw": nominal_cooling_capacity(raw if "capacity_cooling_kw" in raw else specs, fallback=product.power_cooling),
         "inverter": inverter,
         "heating_min_c": heating_min,
         "wifi": wifi if wifi in ("builtin", "ready") else None,

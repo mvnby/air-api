@@ -65,6 +65,17 @@ async def test_product_reader_has_complete_safe_content_and_current_demo_selecti
         ProductSupplierMapping(product_id=product.id, supplier_id=supplier.id, external_id="READER-1"),
     ])
     await db.commit()
+    membership = (await db.execute(select(TenantMembership).where(TenantMembership.staff_user_id == user.id))).scalar_one()
+    membership.permissions = ["catalog.master.edit"]
+    db.add(membership)
+    await db.commit()
+    order_options = await async_client.get("/api/manager/tenant-catalog/order-product-options",
+                                           params={"search": "Reader complete"}, headers=_headers(user))
+    assert order_options.status_code == 200, order_options.text
+    [suggestion] = order_options.json()
+    assert suggestion["price"] == 2200
+    assert product.price == 2000
+    assert "min_cost_byn" not in suggestion
     options = await async_client.get("/api/manager/product-collections/product-options",
                                      params={"search": "Reader complete"}, headers=_headers(user))
     assert options.status_code == 200, options.text

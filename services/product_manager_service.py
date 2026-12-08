@@ -203,6 +203,8 @@ class ProductManagerService:
             {
                 "id": p.id,
                 "search_features": product_search_features(p),
+                "series_assignment_source": p.series_assignment_source,
+                "features_workspace": None,
                 "brand_id": p.brand_id,
                 "series_id": p.series_id,
                 "title": p.title,

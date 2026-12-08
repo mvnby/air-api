@@ -5,11 +5,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api_contracts.manager_tenant_catalog import (
     ManagerTenantCatalogListResponse,
+    ManagerOrderProductOptionResponse,
     ManagerTenantCatalogProductDetailResponse,
 )
 from core.database import get_session
 from core.security import AuthenticatedUser, get_current_manager_tenant_scope, require_manager_access
-from routers.manager_operation_ids import GET_MANAGER_TENANT_CATALOG_PRODUCT, LIST_MANAGER_TENANT_CATALOG_PRODUCTS
+from routers.manager_operation_ids import GET_MANAGER_TENANT_CATALOG_PRODUCT, LIST_MANAGER_TENANT_CATALOG_PRODUCTS, SEARCH_MANAGER_ORDER_PRODUCT_OPTIONS
 from services.manager_capability_service import ManagerCapabilityService
 from services.manager_tenant_catalog_reader import ManagerTenantCatalogReader
 from services.manager_tenant_catalog_service import ManagerTenantCatalogService
@@ -20,6 +21,32 @@ router = APIRouter(
     prefix="/api/manager/tenant-catalog",
     tags=["manager tenant catalog"],
 )
+
+
+@router.get(
+    "/order-product-options",
+    response_model=list[ManagerOrderProductOptionResponse],
+    response_model_exclude_unset=True,
+    operation_id=SEARCH_MANAGER_ORDER_PRODUCT_OPTIONS,
+)
+async def search_manager_order_product_options(
+    search: str = Query(min_length=1, max_length=200),
+    limit: int = Query(default=20, ge=1, le=100),
+    session: AsyncSession = Depends(get_session),
+    auth: AuthenticatedUser = Depends(require_manager_access),
+):
+    """Search proposal options for the authenticated company and selected storefront.
+    Requires crm.manage. Only the canonical storefront can use master prices and
+    supplier metrics, with the existing catalog and commercial access checks.
+    """
+    capabilities = ManagerCapabilityService.for_auth(auth)
+    if ManagerCapabilityService.CRM_MANAGE not in capabilities:
+        raise HTTPException(status_code=403, detail="CRM access required")
+    return await ManagerTenantCatalogService.order_product_options(
+        session, tenant_scope=auth.tenant_scope(), search=search, limit=limit,
+        can_edit_catalog=ManagerCapabilityService.CATALOG_MASTER_EDIT in capabilities,
+        is_platform_owner=auth.is_platform_owner,
+    )
 
 
 @router.get(

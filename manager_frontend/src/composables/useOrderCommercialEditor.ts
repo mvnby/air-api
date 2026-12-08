@@ -288,7 +288,7 @@ export const useOrderCommercialEditor = ({ order, setToast, persistDraft }: UseO
   const debouncedLoadProductOptions = useDebounceFn(async (index: number, query: string, requestId: number, row: ProductLine) => {
     try {
       productLookupLoading.value = true;
-      const response = await api.smartSearchProducts(query, 20);
+      const response = await api.searchOrderProducts(query, 20);
       if (requestId !== productSearchRequestId || activeSuggestionIndex.value !== index || productLines.value[index] !== row || row.product_query.trim() !== query) return;
       let options = Array.isArray(response) ? response.map(mapSmartSearchItemToOption) : [];
       if (searchInStock.value) {
