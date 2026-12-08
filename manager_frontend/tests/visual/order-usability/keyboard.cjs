@@ -139,7 +139,7 @@ async function checkProductSearch(browser, width, offset) {
       const url = new URL(route.request().url());
       if (url.origin !== base) return route.abort();
       if (url.pathname === '/api/manager/tenant-catalog/order-product-options') {
-        return route.fulfill({ json: url.searchParams.get('search')?.toLowerCase().includes('xab') ? products : [] });
+        return route.fulfill({ json: /xab|nord/i.test(url.searchParams.get('search') || '') ? products : [] });
       }
       return route.continue();
     });
@@ -162,11 +162,11 @@ async function checkProductSearch(browser, width, offset) {
     await field.tap();
     await field.evaluate(el => { window.__searchField = el; });
     await page.keyboard.insertText('X');
-    await dialog.waitFor();
-    assert(await field.evaluate(el => document.activeElement === el && el === window.__searchField),
-      'First input moves the same focused element without remounting');
+    assert.equal(await dialog.count(), 0, 'First input alone must not open the search');
     await page.keyboard.insertText('ab 12');
     await dialog.getByTestId('select-product-101').waitFor();
+    assert(await field.evaluate(el => document.activeElement === el && el === window.__searchField),
+      'Matching results move the same focused element without remounting');
     await viewport(page, visible, offset);
     const geometry = await dialog.evaluate(panel => {
       const rect = panel.getBoundingClientRect();
@@ -203,12 +203,30 @@ async function checkProductSearch(browser, width, offset) {
     assert.equal(await field.count(),0,'Apply remains a separate action');
     assert.equal(fixture.getState().patches.length,0,'Manual-mode changes do not write until saving the order');
     await page.locator('[data-order-usage="order_product_edit"]').first().tap();
-    await field.fill('Название существующего товара');
-    assert.equal(await dialog.count(),0,'Editing a populated name stays inline');
+    await field.fill('Nord 12');
+    await dialog.getByTestId('select-product-101').waitFor();
+    await dialog.getByRole('button',{name:'Закрыть поиск'}).tap();
+    await dialog.waitFor({state:'hidden'});
+    assert.equal(await field.inputValue(),'Вентилятор','Closing a replacement search restores the existing title');
+    await Promise.all([
+      page.waitForResponse(r => r.url().includes('order-product-options') && r.request().url().includes('no-matches')),
+      field.fill('no-matches'),
+    ]);
+    assert.equal(await dialog.count(),0,'An empty result does not move an existing field');
     await page.locator('[data-testid="product-line-row"]').first().getByRole('button',{name:/Отмена/}).tap();
-    assert((await page.locator('[data-order-scroll]').innerText()).includes('Вентилятор'));
+    await page.getByText('Вентилятор', { exact:true }).waitFor({ timeout:4000 }).catch(async error => {
+      await page.screenshot({path:path.join(output,`product-cancel-${width}-failure.png`)});
+      throw error;
+    });
+    await add.tap();
+    await field.fill('Nord 12');
+    await dialog.getByTestId('select-product-103').tap();
+    await dialog.waitFor({state:'hidden'});
+    assert.equal(await field.inputValue(), products[2].title, 'Second new draft also uses the full-window search');
+    await page.locator('[data-testid="product-line-row"]').last().getByRole('button',{name:/Отмена/}).tap();
+    assert.equal(fixture.getState().patches.length,0,'Repeat edit or cancel never saves while in manual mode');
     results.push({ name:`product-search-${width}`, geometry });
-    console.log(`${width}px product search: starts on typing, scrolls, cancels and selects into draft`);
+    console.log(`${width}px product search: opens on matches for new and existing lines, cancels and selects into draft`);
   } finally { await context.close(); }
 }
 

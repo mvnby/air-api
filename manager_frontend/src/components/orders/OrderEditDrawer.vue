@@ -182,7 +182,9 @@ const {
   total: totalPreview,
   validateLines: validateProposalLines,
 } = commercialEditor;
-const unfinishedLineEdits = computed(() => hasLineEdits(productLines.value) || hasLineEdits(serviceLines.value));
+const proposalWorkspaceRef = ref<InstanceType<typeof OrderProposalWorkspace> | null>(null);
+const unfinishedLineEdits = computed(() => hasLineEdits(productLines.value) || hasLineEdits(serviceLines.value)
+  || Boolean(proposalWorkspaceRef.value?.hasPendingProductTitle?.()));
 const drawerForm = useOrderDrawerForm({
   total: totalPreview, productLines, serviceLines, serviceTariffOptions, activeServiceSuggestionIndex,
   applyTariffTemplateToLine, buildLinesPayload: () => buildLinesPayload(activeProposalId.value),
@@ -215,7 +217,6 @@ const workerAssignmentBusy = ref(false), workerPayBusy = ref(false), workerPayRe
 const setWorkerAssignmentBusy = (value: boolean) => { if (workerAssignmentBusy.value && !value) workerPayRevision.value++; workerAssignmentBusy.value = value; };
 const equipmentPanelRef = ref<InstanceType<typeof OrderEquipmentPanel> | null>(null);
 const documentsWorkspaceRef = ref<InstanceType<typeof OrderDocumentsWorkspace> | null>(null);
-const proposalWorkspaceRef = ref<InstanceType<typeof OrderProposalWorkspace> | null>(null);
 
 const proposalLifecycle = useOrderProposalLifecycle({
   order: computed(() => props.order),
