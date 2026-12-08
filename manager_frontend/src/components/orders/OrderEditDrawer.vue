@@ -184,7 +184,7 @@ const {
 } = commercialEditor;
 const proposalWorkspaceRef = ref<InstanceType<typeof OrderProposalWorkspace> | null>(null);
 const unfinishedLineEdits = computed(() => hasLineEdits(productLines.value) || hasLineEdits(serviceLines.value)
-  || Boolean(proposalWorkspaceRef.value?.hasPendingProductTitle()));
+  || Boolean(proposalWorkspaceRef.value?.hasPendingProductTitle?.()));
 const drawerForm = useOrderDrawerForm({
   total: totalPreview, productLines, serviceLines, serviceTariffOptions, activeServiceSuggestionIndex,
   applyTariffTemplateToLine, buildLinesPayload: () => buildLinesPayload(activeProposalId.value),
