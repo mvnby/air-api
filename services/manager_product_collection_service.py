@@ -8,6 +8,10 @@ from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from services.catalog_access_service import CatalogAccessService
+from services.product_supply_metrics_service import ProductSupplyMetricsService
+from services.product_search_features import product_search_features
+
 from crud.product_collection import ProductCollectionDAO
 from core.request_context import current_request_id
 from models import ProductCollection, TenantAuditEvent
@@ -48,6 +52,7 @@ class ManagerProductCollectionService:
         tenant_scope: TenantScope,
         search: str,
         limit: int,
+        is_platform_owner: bool = False,
     ) -> dict:
         projections = await ProductCollectionCatalogAccess.search_visible(
             session,
@@ -55,20 +60,31 @@ class ManagerProductCollectionService:
             search=search,
             limit=limit,
         )
-        return {
-            "items": [
-                {
-                    "id": int(projection.product.id),
-                    "title": projection.product.title,
-                    "slug": projection.product.slug,
-                    "product_kind": projection.product.product_kind,
-                    "is_published": bool(projection.product.is_published),
-                    "price": projection.price,
-                    "main_image": projection.product.main_image,
-                }
-                for projection in projections
-            ]
-        }
+        canonical_products = [
+            row.product for row in projections if row.disclosure_policy.expose_legacy_availability
+        ]
+        metrics = await ProductSupplyMetricsService.compute_for_products(
+            session, canonical_products, available_cost_only=True,
+        )
+        items = []
+        for projection in projections:
+            product = projection.product
+            item = {
+                "id": int(product.id),
+                "title": product.title,
+                "slug": product.slug,
+                "product_kind": product.product_kind,
+                "is_published": bool(product.is_published),
+                "price": projection.price,
+                "main_image": product.main_image,
+                "search_features": product_search_features(product),
+            }
+            supply = metrics.get(product.id)
+            if supply is not None:
+                for key in ("availability_status", "vitebsk_qty", "minsk_qty", "min_cost_byn", "recommended_price_byn"):
+                    item[key] = supply.get(key)
+            items.append(item)
+        return CatalogAccessService.project_product({"items": items}, is_platform_owner=is_platform_owner)
 
     @staticmethod
     async def get_rule_options(

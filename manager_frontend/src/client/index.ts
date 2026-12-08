@@ -699,6 +699,7 @@ export type { ManagerOrderImportProductMatch } from './models/ManagerOrderImport
 export type { ManagerOrderListItemResponse } from './models/ManagerOrderListItemResponse';
 export type { ManagerOrderListResponse } from './models/ManagerOrderListResponse';
 export type { ManagerOrderProductLinePayload } from './models/ManagerOrderProductLinePayload';
+export type { ManagerOrderProductOptionResponse } from './models/ManagerOrderProductOptionResponse';
 export type { ManagerOrderRequestContext } from './models/ManagerOrderRequestContext';
 export type { ManagerOrderResponsiblePerson } from './models/ManagerOrderResponsiblePerson';
 export type { ManagerOrderResponsiblesResponse } from './models/ManagerOrderResponsiblesResponse';
@@ -1007,6 +1008,7 @@ export type { ProductMainImageCleanupSkipReasonsResponse } from './models/Produc
 export type { ProductManualPayload } from './models/ProductManualPayload';
 export type { ProductManualResponse } from './models/ProductManualResponse';
 export type { ProductResponse } from './models/ProductResponse';
+export type { ProductSearchFeatures } from './models/ProductSearchFeatures';
 export type { ProductSeriesBrandFeatureResponse } from './models/ProductSeriesBrandFeatureResponse';
 export type { ProductSeriesContentBlockResponse } from './models/ProductSeriesContentBlockResponse';
 export type { ProductSeriesContentDraft } from './models/ProductSeriesContentDraft';

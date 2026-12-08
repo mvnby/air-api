@@ -1,6 +1,7 @@
 from datetime import datetime
 from typing import Literal
 
+from api_contracts.product_search import ProductSearchFeatures
 from pydantic import BaseModel, Field, model_validator
 
 from schemas import ProductKind, ProductResponse, PublicStockState
@@ -191,6 +192,12 @@ class ManagerProductCollectionListResponse(BaseModel):
 
 
 class ManagerProductCollectionProductOptionResponse(BaseModel):
+    availability_status: str | None = None
+    vitebsk_qty: int | None = None
+    minsk_qty: int | None = None
+    min_cost_byn: float | None = None
+    recommended_price_byn: float | None = None
+    search_features: ProductSearchFeatures | None = None
     id: int
     title: str
     slug: str

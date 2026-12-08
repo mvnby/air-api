@@ -42770,6 +42770,72 @@
         }
       }
     },
+    "/api/manager/tenant-catalog/order-product-options": {
+      "get": {
+        "tags": [
+          "manager tenant catalog"
+        ],
+        "summary": "Search Manager Order Product Options",
+        "description": "Search proposal options for the authenticated company and selected storefront.\nRequires crm.manage. Only the canonical storefront can use master prices and\nsupplier metrics, with the existing catalog and commercial access checks.",
+        "operationId": "search_manager_order_product_options",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "search",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "title": "Search"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ManagerOrderProductOptionResponse"
+                  },
+                  "title": "Response Search Manager Order Product Options"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/manager/tenant-catalog/products": {
       "get": {
         "tags": [
@@ -77120,6 +77186,16 @@
       },
       "ManagerCatalogProductItemResponse": {
         "properties": {
+          "search_features": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductSearchFeatures"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "type": "integer",
             "title": "Id"
@@ -89062,6 +89138,138 @@
         ],
         "title": "ManagerOrderProductLinePayload"
       },
+      "ManagerOrderProductOptionResponse": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "price": {
+            "type": "integer",
+            "title": "Price"
+          },
+          "product_kind": {
+            "type": "string",
+            "title": "Product Kind"
+          },
+          "main_image": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Main Image"
+          },
+          "search_features": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductSearchFeatures"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "is_inverter": {
+            "type": "boolean",
+            "title": "Is Inverter"
+          },
+          "power_cooling": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Power Cooling"
+          },
+          "specs": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Specs"
+          },
+          "min_cost_byn": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Cost Byn"
+          },
+          "recommended_price_byn": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommended Price Byn"
+          },
+          "availability_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Availability Status"
+          },
+          "minsk_qty": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minsk Qty"
+          },
+          "vitebsk_qty": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vitebsk Qty"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "price",
+          "product_kind",
+          "is_inverter"
+        ],
+        "title": "ManagerOrderProductOptionResponse"
+      },
       "ManagerOrderRequestContext": {
         "properties": {
           "sources": {
@@ -93104,6 +93312,71 @@
       },
       "ManagerProductCollectionProductOptionResponse": {
         "properties": {
+          "availability_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Availability Status"
+          },
+          "vitebsk_qty": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vitebsk Qty"
+          },
+          "minsk_qty": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minsk Qty"
+          },
+          "min_cost_byn": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Cost Byn"
+          },
+          "recommended_price_byn": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommended Price Byn"
+          },
+          "search_features": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductSearchFeatures"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "type": "integer",
             "title": "Id"
@@ -97337,6 +97610,16 @@
       },
       "ManagerTenantCatalogProductResponse": {
         "properties": {
+          "search_features": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductSearchFeatures"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "type": "integer",
             "title": "Id"
@@ -108784,6 +109067,71 @@
           "created_at"
         ],
         "title": "ProductResponse"
+      },
+      "ProductSearchFeatures": {
+        "properties": {
+          "indoor_form": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Indoor Form"
+          },
+          "cooling_kw": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cooling Kw"
+          },
+          "inverter": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inverter"
+          },
+          "heating_min_c": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heating Min C"
+          },
+          "wifi": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "builtin",
+                  "ready"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wifi"
+          }
+        },
+        "type": "object",
+        "title": "ProductSearchFeatures"
       },
       "ProductSeriesBrandFeatureResponse": {
         "properties": {

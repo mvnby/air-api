@@ -81,6 +81,11 @@ async def test_partner_catalog_editor_can_edit_catalog_without_crm_or_platform_a
     product = await async_client.post("/api/manager/products", json={"title": "Delegated product", "brand_id": brand.json()["id"]}, headers=headers)
     assert product.status_code == 200, product.text
     stored = (await db.execute(select(Product).where(Product.title == "Delegated product"))).scalar_one()
+    search = await async_client.get("/api/manager/products/smart-search", params={"q": stored.title}, headers=headers)
+    assert search.status_code == 200, search.text
+    [result] = search.json()["items"]
+    assert result["id"] == stored.id
+    assert not {"min_cost_byn", "recommended_price_byn", "margin_abs_preview", "margin_pct_preview"}.intersection(result)
     product_path = f"/api/manager/products/{stored.id}"
     edited = await async_client.patch(product_path, json={"description": "Updated by collaborator"}, headers=headers)
     assert edited.status_code == 200, edited.text

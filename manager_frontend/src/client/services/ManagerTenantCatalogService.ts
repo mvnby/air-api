@@ -2,12 +2,39 @@
 /* istanbul ignore file */
 /* tslint:disable */
 /* eslint-disable */
+import type { ManagerOrderProductOptionResponse } from '../models/ManagerOrderProductOptionResponse';
 import type { ManagerTenantCatalogListResponse } from '../models/ManagerTenantCatalogListResponse';
 import type { ManagerTenantCatalogProductDetailResponse } from '../models/ManagerTenantCatalogProductDetailResponse';
 import type { CancelablePromise } from '../core/CancelablePromise';
 import { OpenAPI } from '../core/OpenAPI';
 import { request as __request } from '../core/request';
 export class ManagerTenantCatalogService {
+    /**
+     * Search Manager Order Product Options
+     * Search proposal options for the authenticated company and selected storefront.
+     * Requires crm.manage. Only the canonical storefront can use master prices and
+     * supplier metrics, with the existing catalog and commercial access checks.
+     * @param search
+     * @param limit
+     * @returns ManagerOrderProductOptionResponse Successful Response
+     * @throws ApiError
+     */
+    public static searchManagerOrderProductOptions(
+        search: string,
+        limit: number = 20,
+    ): CancelablePromise<Array<ManagerOrderProductOptionResponse>> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/api/manager/tenant-catalog/order-product-options',
+            query: {
+                'search': search,
+                'limit': limit,
+            },
+            errors: {
+                422: `Validation Error`,
+            },
+        });
+    }
     /**
      * List Manager Tenant Catalog Products
      * Read published master products with the selected storefront’s offer projection,

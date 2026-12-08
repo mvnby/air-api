@@ -1,4 +1,4 @@
-// Exact catalog values, real master-search capability, synthetic localhost saves only.
+// Exact catalog values, scoped order-product search, synthetic localhost saves only.
 const { chromium } = require(process.env.KITLANE_PLAYWRIGHT_MODULE || 'playwright');
 const { createFixtureServer } = require('../order-request/server.cjs');
 const assert = require('node:assert/strict');
@@ -63,8 +63,8 @@ let browser;
           const response=await route.fetch(), data=await response.json();
           return route.fulfill({ json:{...data,capabilities:[...data.capabilities,'catalog.master.edit']} });
         }
-        if (url.pathname==='/api/manager/products/smart-search') { searches++; return route.fulfill({ json:{items:[product],total:1} }); }
-        if (url.pathname==='/api/manager/tenant-catalog/products') assert.fail('Master-search regression must not silently use the tenant mapper that omits purchase cost');
+        if (url.pathname==='/api/manager/tenant-catalog/order-product-options') { searches++; return route.fulfill({ json:[product] }); }
+        if (['/api/manager/products/smart-search','/api/manager/tenant-catalog/products'].includes(url.pathname)) assert.fail('Expected the scoped proposal picker');
         if (url.pathname==='/api/manager/orders/590') {
           const response=await route.fetch(); hydrate(); return route.fulfill({ json:fixture.getState().order });
         }
@@ -87,7 +87,7 @@ let browser;
         await row.getByRole('spinbutton',{name:/Кол-во/}).fill('2'); await settle(page);
         await shot('before');
         if (cfg.action==='direct') {
-          await click(page,row.locator('[data-line-editor-actions] button').last(),mobile);
+          await click(page,page.getByRole('button',{name:'Добавить товар #1',exact:true}),mobile);
           await title.waitFor({state:'hidden'});
         } else {
           if (mobile) { await viewport(page,cfg.height); await settle(page); }

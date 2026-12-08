@@ -1,11 +1,17 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 from sqlalchemy import and_, exists, func, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
 from models import Brand, Product, ProductSeries, TenantCatalogGrant, TenantOffer
 from models.tenancy import TenantScope
+from services.catalog_access_service import CatalogAccessService
+from services.product_manager_service import ProductManagerService
+from services.product_search_features import product_search_features
+from services.public_catalog_visibility_service import PublicCatalogVisibilityService
 
 
 class ManagerTenantCatalogService:
@@ -58,6 +64,21 @@ class ManagerTenantCatalogService:
                 active_grant,
             ),
         )
+
+    @classmethod
+    async def order_product_options(
+        cls, session: AsyncSession, *, tenant_scope: TenantScope, search: str, limit: int,
+        can_edit_catalog: bool, is_platform_owner: bool,
+    ) -> list[dict]:
+        canonical = tenant_scope.is_system and await PublicCatalogVisibilityService.is_canonical_scope(session, tenant_scope)
+        if canonical and can_edit_catalog:
+            result = await ProductManagerService.smart_search(session, q=search, limit=limit, available_cost_only=True)
+            return CatalogAccessService.project_product(result["items"], is_platform_owner=is_platform_owner)
+        result = await cls.list_products(
+            session, tenant_scope=replace(tenant_scope, is_system=canonical),
+            page=1, limit=limit, search=search, allowed=True,
+        )
+        return [{**item, "price": item["effective_price"]} for item in result["items"]]
 
     @classmethod
     async def list_products(
@@ -132,6 +153,7 @@ class ManagerTenantCatalogService:
                     "offer_status": offer.status if offer is not None else None,
                     "offer_is_published": bool(offer.is_published) if offer is not None else None,
                     "effective_price": effective_price,
+                    "search_features": product_search_features(product),
                     "allowed": item_allowed,
                 }
             )

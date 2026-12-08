@@ -2,7 +2,9 @@
 /* istanbul ignore file */
 /* tslint:disable */
 /* eslint-disable */
+import type { ProductSearchFeatures } from './ProductSearchFeatures';
 export type ManagerTenantCatalogProductResponse = {
+    search_features?: (ProductSearchFeatures | null);
     id: number;
     title: string;
     slug: string;

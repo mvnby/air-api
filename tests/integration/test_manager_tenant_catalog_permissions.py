@@ -65,6 +65,24 @@ async def test_product_reader_has_complete_safe_content_and_current_demo_selecti
         ProductSupplierMapping(product_id=product.id, supplier_id=supplier.id, external_id="READER-1"),
     ])
     await db.commit()
+    membership = (await db.execute(select(TenantMembership).where(TenantMembership.staff_user_id == user.id))).scalar_one()
+    membership.permissions = ["catalog.master.edit"]
+    db.add(membership)
+    await db.commit()
+    order_options = await async_client.get("/api/manager/tenant-catalog/order-product-options",
+                                           params={"search": "Reader complete"}, headers=_headers(user))
+    assert order_options.status_code == 200, order_options.text
+    [suggestion] = order_options.json()
+    assert suggestion["price"] == 2200
+    assert product.price == 2000
+    assert "min_cost_byn" not in suggestion
+    options = await async_client.get("/api/manager/product-collections/product-options",
+                                     params={"search": "Reader complete"}, headers=_headers(user))
+    assert options.status_code == 200, options.text
+    [option] = options.json()["items"]
+    assert option["price"] == 2200
+    assert option["search_features"]["cooling_kw"] == 3.5
+    assert not {"min_cost_byn", "recommended_price_byn", "vitebsk_qty", "minsk_qty"}.intersection(option)
     response = await async_client.get(f"/api/manager/tenant-catalog/products/{product.id}", headers=_headers(user))
     assert response.status_code == 200, response.text
     payload = response.json()
@@ -447,6 +465,7 @@ async def test_tenant_catalog_is_published_supplier_free_and_exactly_storefront_
         "product_kind": "unknown",
         "is_inverter": False,
         "power_cooling": None,
+        "search_features": dict.fromkeys(("indoor_form", "cooling_kw", "inverter", "heating_min_c", "wifi")),
         "offer_id": by_slug["allowed-model"]["offer_id"],
         "offer_status": "active",
         "offer_is_published": True,
@@ -648,6 +667,7 @@ async def test_system_tenant_catalog_keeps_canonical_master_behavior(
             "offer_id": None,
             "offer_status": None,
             "offer_is_published": None,
+            "search_features": dict.fromkeys(("indoor_form", "cooling_kw", "inverter", "heating_min_c", "wifi")),
             "effective_price": 4100,
             "allowed": True,
         }

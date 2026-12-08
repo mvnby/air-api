@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ProductSearchMiniCard from '../products/ProductSearchMiniCard.vue';
 import OrderMoney from './OrderMoney.vue';
 import OrderLineEditorActions from './OrderLineEditorActions.vue';
 import { Pencil, Trash2 } from 'lucide-vue-next';
@@ -244,18 +245,7 @@ const lineTotal = (line: ProductLine) => Number(line.quantity || 0) * Number(lin
                 @mousedown.prevent
                 @click="emit('select', { index, option: item })"
               >
-                <p class="break-words font-medium text-gray-900 dark:text-slate-100">{{ item.title }}</p>
-                <p class="mt-1 flex flex-wrap items-center gap-1 text-[11px] text-gray-500 dark:text-slate-300">
-                  <span><OrderMoney :value="item.price" /></span><span>·</span><span>{{ item.is_inverter ? 'Инвертор' : 'On/Off' }}</span><span>·</span>
-                  <template v-if="item.vitebsk_qty > 0 || item.minsk_qty > 0">
-                    <span v-if="item.vitebsk_qty > 0" class="rounded bg-emerald-50 px-1 font-medium text-emerald-600">Вит: {{ item.vitebsk_qty }}</span>
-                    <span v-if="item.minsk_qty > 0" class="rounded bg-blue-50 px-1 font-medium text-blue-500">Минск: {{ item.minsk_qty }}</span>
-                  </template>
-                  <template v-else>
-                    <span v-if="item.availability_status === 'check_availability'" class="font-medium text-amber-500">Уточнять</span>
-                    <span v-else class="text-gray-400">Нет в наличии</span>
-                  </template>
-                </p>
+                <ProductSearchMiniCard :product="item" />
               </button>
             </div>
           </label>

@@ -932,6 +932,10 @@ export const api = {
         return await ApiService.adminSearchProductsApiAdminProductsSearchGet(q);
     },
 
+    searchOrderProducts(query: string, limit: number) {
+        return ManagerTenantCatalogService.searchManagerOrderProductOptions(query, limit);
+    },
+
     async smartSearchProducts(
         q: string,
         limit = 40,
@@ -954,7 +958,10 @@ export const api = {
                 price: item.effective_price ?? 0,
                 is_inverter: item.is_inverter,
                 power_cooling: item.power_cooling,
-                availability_status: 'available',
+                main_image: item.main_image,
+                search_features: item.search_features,
+                product_kind: item.product_kind,
+                availability_status: 'unknown',
                 vitebsk_qty: 0,
                 minsk_qty: 0,
             })) as Product[];

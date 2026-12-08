@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from services.product_search_features import product_search_features
 from sqlalchemy.orm import selectinload
 from sqlmodel import select
 
@@ -150,6 +152,8 @@ class ProductManagerService:
         has_fresh_air: Optional[bool] = None,
         brand_slugs: Optional[List[str]] = None,
         category_slug: Optional[str] = None,
+        *,
+        available_cost_only: bool = False,
     ) -> List[Dict[str, Any]]:
         """Parse a free-text query and return matching products.
 
@@ -195,11 +199,16 @@ class ProductManagerService:
         stmt = stmt.limit(limit)
         result = await session.execute(stmt)
         products = result.scalars().all()
-        supply_metrics = await ProductSupplyMetricsService.compute_for_products(session, list(products))
+        supply_metrics = await ProductSupplyMetricsService.compute_for_products(
+            session, list(products), available_cost_only=available_cost_only,
+        )
 
         formatted_items = [
             {
                 "id": p.id,
+                "search_features": product_search_features(p),
+                "series_assignment_source": p.series_assignment_source,
+                "features_workspace": None,
                 "brand_id": p.brand_id,
                 "series_id": p.series_id,
                 "title": p.title,

@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
 from crud.supplier import ProductLocalStockDAO, SupplierMappingDAO
-from models.supplier import BIOCOND_MHI_SOURCE_TYPE, SupplierOffer, SupplierPriceSource
+from models.supplier import BIOCOND_MHI_SOURCE_TYPE, Supplier, SupplierOffer, SupplierPriceSource
 from services.fx_rate_service import FxRateService
 from services.supplier_availability import classify_availability
 
@@ -36,6 +36,8 @@ class ProductSupplyMetricsService:
     async def compute_for_products(
         session: AsyncSession,
         products: list[Any],
+        *,
+        available_cost_only: bool = False,
     ) -> dict[int, dict[str, Any]]:
         product_ids = [int(p.id) for p in products if getattr(p, "id", None)]
         if not product_ids:
@@ -66,12 +68,12 @@ class ProductSupplyMetricsService:
             )
             for supplier_id, external_id in keys
         ]
-        offers_res = await session.execute(
-            select(SupplierOffer).where(
-                SupplierOffer.is_active.is_(True),
-                or_(*offer_clauses),
+        offer_query = select(SupplierOffer).where(SupplierOffer.is_active.is_(True), or_(*offer_clauses))
+        if available_cost_only:
+            offer_query = offer_query.join(Supplier, Supplier.id == SupplierOffer.supplier_id).where(
+                Supplier.is_active.is_(True)
             )
-        )
+        offers_res = await session.execute(offer_query)
         offers = list(offers_res.scalars().all())
         offer_map = {(o.supplier_id, o.external_id): o for o in offers}
         fx_rate = None
@@ -127,7 +129,7 @@ class ProductSupplyMetricsService:
                 fx_rate=fx_rate,
                 eur_byn_rate=eur_byn_rate,
             )
-            if cost_byn is not None:
+            if cost_byn is not None and (not available_cost_only or cost_byn > 0):
                 if offer.qty > 0:
                     if slot["min_cost_byn"] is None or cost_byn < slot["min_cost_byn"]:
                         slot["min_cost_byn"] = cost_byn
@@ -153,7 +155,7 @@ class ProductSupplyMetricsService:
                     slot["minsk_incoming"] = True
 
         for pid, slot in metrics.items():
-            if slot["min_cost_byn"] is None:
+            if not available_cost_only and slot["min_cost_byn"] is None:
                 slot["min_cost_byn"] = slot["min_cost_byn_fallback"]
             slot.pop("min_cost_byn_fallback", None)
             site_price = float(price_map.get(pid, 0))

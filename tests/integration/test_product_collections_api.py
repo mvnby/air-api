@@ -1,3 +1,4 @@
+import json
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -12,6 +13,7 @@ from models import (
     StorefrontCatalogRevision,
     TenantAuditEvent,
 )
+from models.supplier import ProductLocalStock, ProductSupplierMapping, Supplier, SupplierOffer
 from services.tenant_scope_service import SystemTenantScopeResolver
 
 
@@ -731,3 +733,89 @@ async def test_system_collection_preserves_internal_stock_rules(async_client):
     assert updated.json()["rule_config"]["public_stock_states"] == [
         "supplier_stock"
     ]
+
+@pytest.mark.asyncio
+async def test_same_private_mini_card_features_in_both_searches(async_client, db):
+    headers = await _auth_headers(async_client)
+    product = _product(title="MiniCard1350", slug="mini-card-1350", main_image=None, price=2750,
+                       specs={"capacity_cooling_kw": "125", "temp_range_heat": "-15 ... +25",
+                              "__typed_specs": {"indoor_type": {"value": "cassette"}},
+                              "__filter_indoor_type": "duct", "wifi_state": "ready", "inverter": False})
+    product.power_cooling = 125
+    supplier = Supplier(code="disabled-mini", name="Disabled", is_active=False)
+    db.add_all([product, supplier])
+    await db.flush()
+    db.add_all([
+        ProductLocalStock(product_id=product.id, warehouse_code="vitebsk", qty=1),
+        SupplierOffer(supplier_id=supplier.id, external_id="disabled", qty=4, wholesale_value=1200,
+                      wholesale_currency="BYN", rrc_byn=3000, is_active=True),
+        ProductSupplierMapping(product_id=product.id, supplier_id=supplier.id, external_id="disabled", is_active=True),
+    ])
+    await db.commit()
+    for path, key in [("products/smart-search", "q"), ("product-collections/product-options", "search"),
+                      ("tenant-catalog/order-product-options", "search")]:
+        response = await async_client.get(f"/api/manager/{path}", params={key: "MiniCard1350"}, headers=headers)
+        assert response.status_code == 200, response.text
+        body = response.json()
+        [option] = body if isinstance(body, list) else body["items"]
+        if path == "products/smart-search":
+            assert option["series_assignment_source"] == "derived"
+            assert option["features_workspace"] is None
+        assert option["price"] == 2750
+        if path == "products/smart-search":
+            assert option["min_cost_byn"] == 1200
+            assert option["margin_abs_preview"] == 1550
+        else:
+            assert option["min_cost_byn"] is None
+            assert option["recommended_price_byn"] is None
+            assert (option["minsk_qty"], option["vitebsk_qty"], option["availability_status"]) == (0, 1, "in_stock_now")
+        assert option["search_features"] == {
+            "cooling_kw": 125, "indoor_form": "кассетный", "inverter": False,
+            "heating_min_c": -15, "wifi": "ready",
+        }
+
+@pytest.mark.asyncio
+async def test_search_features_decode_legacy_json_and_skip_invalid_specs(async_client, db):
+    headers = await _auth_headers(async_client)
+    specs = {"__typed_specs": {"indoor_type": {"value": "cassette"}}, "capacity_cooling_kw": "3.5",
+             "temp_range_heat": "-15 ... +25", "wifi_state": "ready", "unused": None}
+    fixtures = {"dict": specs, "json": json.dumps(specs), "broken": "{not JSON"}
+    for suffix, value in fixtures.items():
+        product = _product(title=f"LegacyMini1350 {suffix}", slug=f"legacy-mini-{suffix}", main_image=None)
+        product.specs = value
+        db.add(product)
+    await db.commit()
+    expected = {"indoor_form": "кассетный", "cooling_kw": 3.5, "heating_min_c": -15, "wifi": "ready", "inverter": None}
+    for url in ("tenant-catalog/order-product-options", "product-collections/product-options"):
+        response = await async_client.get(f"/api/manager/{url}", params={"search": "LegacyMini1350"}, headers=headers)
+        assert response.status_code == 200, response.text
+        body = response.json()
+        items = body if isinstance(body, list) else body["items"]
+        facts = {item["title"].split()[-1]: item["search_features"] for item in items}
+        assert facts == {"dict": expected, "json": expected, "broken": dict.fromkeys(expected)}
+
+
+@pytest.mark.asyncio
+async def test_smart_search_keeps_fallback_cost_and_margin_only_for_legacy_consumers(async_client, db):
+    headers = await _auth_headers(async_client)
+    product = _product(title="Fallback1350", slug="fallback-1350", price=2500)
+    supplier = Supplier(code="fallback-mini", name="Fallback", is_active=True)
+    db.add_all([product, supplier])
+    await db.flush()
+    db.add_all([
+        SupplierOffer(supplier_id=supplier.id, external_id="empty", qty=0, wholesale_value=1500,
+                      wholesale_currency="BYN", is_active=True),
+        ProductSupplierMapping(product_id=product.id, supplier_id=supplier.id, external_id="empty", is_active=True),
+    ])
+    await db.commit()
+    for path, key in [("products/smart-search", "q"), ("tenant-catalog/order-product-options", "search"),
+                      ("product-collections/product-options", "search")]:
+        response = await async_client.get(f"/api/manager/{path}", params={key: "Fallback1350"}, headers=headers)
+        assert response.status_code == 200, response.text
+        body = response.json()
+        [item] = body if isinstance(body, list) else body["items"]
+        if key == "q":
+            assert (item["min_cost_byn"], item["margin_abs_preview"], item["margin_pct_preview"]) == (1500, 1000, 0.4)
+        else:
+            assert item["min_cost_byn"] is None
+            assert "margin_abs_preview" not in item

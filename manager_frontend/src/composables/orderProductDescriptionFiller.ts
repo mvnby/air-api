@@ -31,7 +31,7 @@ export const createOrderProductDescriptionFiller = ({
     let product = productLookupById.value[productId];
     if (!product?.specs || !Object.keys(product.specs).length) {
       try {
-        const response = await api.smartSearchProducts(row.product_query, 20);
+        const response = await api.searchOrderProducts(row.product_query, 20);
         if (!isCurrentLine()) return;
         const matched = (Array.isArray(response) ? response : [])
           .map(mapSmartSearchItemToOption)

@@ -9,6 +9,7 @@
     "reviewed_stage"
   ],
   "review_stages": {
+    "49": "Private Manager proposal product search: crm.manage, selected storefront pricing and permission-filtered commercial fields. Reviewed 2026-12-08 for issue 1350",
     "48": "Telegram order fulfilment: scoped reservation actions, manual payment records, confirmed native document issuance and private stored PDFs. Reviewed 2026-11-28",
     "47": "Telegram order desk: scoped saved proposals and lines, contacts and planning, lifecycle commands, client quote text, native invoice/offer drafts and private PDF previews. Reviewed 2026-11-28",
     "46": "Scoped Telegram manager catalog, product features and media, basket order and personal offer; unified CRM inbox, orders, clients and own assignments. Reviewed 2026-11-28",
@@ -1109,6 +1110,7 @@
       ["PUT /api/manager/tender-module", "update_manager_tender_module", false, 41]
     ],
     "routers/manager_tenant_catalog.py": [
+      ["GET /api/manager/tenant-catalog/order-product-options", "search_manager_order_product_options", false, 49],
       ["GET /api/manager/tenant-catalog/products", "list_manager_tenant_catalog_products", false, 2],
       ["GET /api/manager/tenant-catalog/products/{product_id}", "get_manager_tenant_catalog_product", false, 16]
     ],
