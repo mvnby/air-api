@@ -120,7 +120,10 @@ const demoReadOnly = useDemoReadOnly();
 const isPage = computed(() => props.presentation === 'page');
 useDocumentScrollLock(() => props.modelValue && !isPage.value);
 const { captureFocus, focusContainer, restoreFocus, trapFocus } = useDrawerFocusTrap(drawerScrollContainer);
-const { compact: compactWorkspaceHeader, reset: resetWorkspaceHeader } = useSmartStickyHeader(workspaceScrollContainer, { retainCompactWhenContentFits: true });
+const { compact: compactWorkspaceHeader, reset: resetWorkspaceHeader } = useSmartStickyHeader(workspaceScrollContainer, {
+  retainCompactWhenContentFits: true,
+  expandTravel: () => window.matchMedia('(max-width: 767px)').matches ? 96 : undefined,
+});
 const effectiveWorkspaceCompact = computed(() => compactWorkspaceHeader.value || lineKeyboardOpen.value);
 useManagerWorkspaceChrome(() => isPage.value && props.modelValue && effectiveWorkspaceCompact.value);
 watch(() => [props.order?.id, props.modelValue], () => {
@@ -1015,6 +1018,14 @@ const workspaceFieldsDisabled = computed(() => draftBlocked.value || waiting.bus
 </style>
 
 <style scoped>
+@media (max-width: 767px) {
+  [data-order-keyboard-line] .order-section-navigation { display: none; }
+  [data-order-keyboard-line] { height: var(--order-visible-height); }
+  [data-order-keyboard-actions] :deep([data-line-editor-actions]) {
+    flex-wrap: nowrap;
+    padding: 0 0.25rem;
+  }
+}
 [data-order-keyboard-line] :deep(.order-line-form textarea) {
   max-height: var(--order-line-field-max-height);
   overflow-y: auto;

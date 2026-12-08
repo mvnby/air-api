@@ -43,6 +43,7 @@ export const getStickyHeaderLayoutCompensation = (
 export const reduceStickyHeaderScroll = (
   state: StickyHeaderMotionState,
   rawScrollTop: number,
+  expandTravel = STICKY_HEADER_EXPAND_TRAVEL_PX,
 ): StickyHeaderMotionState => {
   const scrollTop = Math.max(0, rawScrollTop);
   const delta = scrollTop - state.lastScrollTop;
@@ -66,14 +67,14 @@ export const reduceStickyHeaderScroll = (
 
   const upwardTravel = state.upwardTravel + Math.abs(delta);
   return {
-    compact: state.compact && upwardTravel < STICKY_HEADER_EXPAND_TRAVEL_PX,
+    compact: state.compact && upwardTravel < expandTravel,
     lastScrollTop: scrollTop,
     downwardTravel: 0,
     upwardTravel,
   };
 };
 
-export const useSmartStickyHeader = (scrollContainer: Ref<HTMLElement | null>, options: { retainCompactWhenContentFits?: boolean } = {}) => {
+export const useSmartStickyHeader = (scrollContainer: Ref<HTMLElement | null>, options: { retainCompactWhenContentFits?: boolean; expandTravel?: () => number | undefined } = {}) => {
   const compact = ref(false);
   let motionState = initialStickyHeaderState();
   let frameId: number | null = null;
@@ -142,7 +143,7 @@ export const useSmartStickyHeader = (scrollContainer: Ref<HTMLElement | null>, o
       currentContainer.scrollTop,
       scrollCompensation,
     );
-    motionState = reduceStickyHeaderScroll(motionState, logicalScrollTop);
+    motionState = reduceStickyHeaderScroll(motionState, logicalScrollTop, options.expandTravel?.());
     compact.value = motionState.compact;
     if (wasCompact !== motionState.compact) {
       syncAfterLayoutChange(motionState.lastScrollTop, motionState.compact);
@@ -158,7 +159,7 @@ export const useSmartStickyHeader = (scrollContainer: Ref<HTMLElement | null>, o
   // even when the browser can no longer produce an upward scroll event.
   const revealFromIntent = (travel: number) => {
     upwardIntent = travel > 0 ? upwardIntent + travel : 0;
-    if (!compact.value || upwardIntent < STICKY_HEADER_EXPAND_TRAVEL_PX) return;
+    if (!compact.value || upwardIntent < (options.expandTravel?.() ?? STICKY_HEADER_EXPAND_TRAVEL_PX)) return;
     cancelLayoutSync();
     scrollCompensation = 0;
     motionState = initialStickyHeaderState(currentContainer?.scrollTop || 0);

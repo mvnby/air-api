@@ -42,8 +42,12 @@ export function useOrderKeyboardViewport(workspace: Ref<HTMLElement | null>, sco
       actions && actions.bottom > top && actions.top < area.bottom ? actions.top : area.bottom) - 8;
     if (bottom <= top) return;
     const box = field.getBoundingClientRect();
+    const suggestion = field.parentElement?.querySelector<HTMLElement>('[data-line-suggestions] button');
+    const revealBottom = suggestion && window.matchMedia('(max-width: 767px)').matches
+      ? Math.min(suggestion.getBoundingClientRect().bottom, box.top + bottom - top)
+      : box.bottom;
     const delta = box.top < top || box.height > bottom - top
-      ? box.top - top : box.bottom > bottom ? box.bottom - bottom : 0;
+      ? box.top - top : revealBottom > bottom ? revealBottom - bottom : 0;
     if (Math.abs(delta) > 1) scroll.scrollTop += delta;
   };
   const scheduleReveal = () => {
@@ -84,6 +88,10 @@ export function useOrderKeyboardViewport(workspace: Ref<HTMLElement | null>, sco
       if (scroll) observer.observe(scroll);
     }
   }, { immediate: true, flush: 'post' });
+  watch(activeForm, (form, previous) => {
+    if (previous) observer?.unobserve(previous);
+    if (form) observer?.observe(form);
+  }, { flush: 'post' });
   if (scope) watch(scope, reset, { flush: 'sync' });
   onMounted(() => {
     window.visualViewport?.addEventListener('resize', update);
@@ -111,6 +119,7 @@ export function useOrderKeyboardViewport(workspace: Ref<HTMLElement | null>, sco
     activeForm,
     keyboardStyle: computed(() => ({
       maxHeight: maxHeight.value,
+      '--order-visible-height': maxHeight.value,
       '--order-line-suggestions-height': lineKeyboardOpen.value ? `${Math.min(240, Math.max(88, viewportHeight.value * 0.4))}px` : undefined,
       '--order-line-field-max-height': lineKeyboardOpen.value ? `${Math.max(64, viewportHeight.value * 0.35)}px` : undefined,
     })),

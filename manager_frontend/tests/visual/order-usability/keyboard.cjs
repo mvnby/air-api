@@ -8,7 +8,7 @@ const output = path.resolve(process.env.KITLANE_SCREENSHOTS || '/tmp/order-keybo
 fs.mkdirSync(output, { recursive:true });
 const fixture = createFixtureServer(Number(process.env.KITLANE_FIXTURE_PORT || 5207));
 const base = `http://127.0.0.1:${fixture.port}`;
-const products = Array.from({ length:8 }, (_, i) => ({ id:101+i, title:`Кондиционер синтетический ${i+1} — настенный инверторный для тестового помещения`, price:500+i*20, min_cost_byn:300, availability_status:'available', vitebsk_qty:5, minsk_qty:3, product_kind:'unknown', is_inverter:true, effective_price:500+i*20, allowed:true, slug:`test-${i}` }));
+const products = Array.from({ length:8 }, (_, i) => ({ id:101+i, title:`Xab 12 синтетический ${i+1} — настенный инверторный для тестового помещения`, price:500+i*20, min_cost_byn:300, availability_status:'available', vitebsk_qty:5, minsk_qty:3, product_kind:'unknown', is_inverter:true, effective_price:500+i*20, allowed:true, slug:`test-${i}` }));
 const tariffs = Array.from({ length:8 }, (_, i) => ({ tariff_id:91+i, service_kind:'installation', short_name:`Монтаж ${i+1}`, title:`Монтаж оборудования — вариант ${i+1}`, full_description:'Трасса 3 м, отверстие, подключение и проверка оборудования', price:'600' }));
 const scenarios = [
   { width:390, height:844, visible:500, offset:0, kind:'service', action:'commit', focus:'quantity' },
@@ -80,9 +80,9 @@ async function chooseSuggestion(page, option, row, cfg) {
   }
   assert.fail('A real suggestion must remain selectable by internal scrolling and touch');
 }
-async function checkUnitWithMouse(browser) {
+async function checkUnitWithMouse(browser, width) {
   fixture.reset('service');
-  const context = await browser.newContext({ viewport:{ width:390, height:844 }, serviceWorkers:'block' });
+  const context = await browser.newContext({ viewport:{ width, height:844 }, serviceWorkers:'block' });
   try {
     await context.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
     const page = await context.newPage();
@@ -100,7 +100,7 @@ async function checkUnitWithMouse(browser) {
     await page.reload();
     await edit.click();
     assert.equal(await unit.inputValue(), 'выезд бригады');
-    console.log('390px mouse: one click saves the custom unit');
+    console.log(`${width}px mouse: one click saves the custom unit`);
   } finally { await context.close(); }
 }
 
@@ -109,7 +109,8 @@ let browser;
   await new Promise(resolve => fixture.server.listen(fixture.port, '127.0.0.1', resolve));
   browser = await chromium.launch({ headless:true, ...(process.env.KITLANE_CHROMIUM_PATH ? { executablePath:process.env.KITLANE_CHROMIUM_PATH } : {}) });
   try {
-    await checkUnitWithMouse(browser);
+    await checkUnitWithMouse(browser, 390);
+    await checkUnitWithMouse(browser, 1440);
     for (const cfg of scenarios) {
       const name = `${cfg.width}-${cfg.offset}-${cfg.kind}-${cfg.existing ? 'existing-' : ''}${cfg.action}`;
       if (process.env.KITLANE_CASE && process.env.KITLANE_CASE !== name) continue;
@@ -118,7 +119,7 @@ let browser;
       await context.route('**/*', route => {
         const url = new URL(route.request().url());
         if (url.origin !== base) return route.abort();
-        if (url.pathname === '/api/manager/tenant-catalog/products' || url.pathname.includes('smart-search')) return route.fulfill({ json:{ items:products, total:products.length, page:1, limit:20 } });
+        if (url.pathname === '/api/manager/tenant-catalog/order-product-options') return route.fulfill({ json:products });
         if (url.pathname.endsWith('/tariffs/quick-add')) return route.fulfill({ json:{ items:tariffs } });
         return route.continue();
       });
@@ -131,6 +132,9 @@ let browser;
         const autosave = page.getByRole('switch', { name:'Автосохранение заказа' });
         if (await autosave.getAttribute('aria-checked') === 'true') await autosave.click();
         const workspace = page.getByRole('region', { name:'Рабочая область заказа' });
+        const tabs = page.getByTestId('order-section-navigation').locator('nav button');
+        const tabTops = await tabs.evaluateAll(items => items.map(item => item.getBoundingClientRect().top));
+        assert.equal(new Set(tabTops).size, 1, 'Workspace sections fit one row');
         const workspaceHeight = (await box(workspace)).height;
         const total = () => page.getByTestId('proposal-grand-total').textContent().then(text => Number(text.replace(/[^\d.,-]/g,'').replace(',','.')));
         const beforeTotal = await total();
@@ -142,8 +146,9 @@ let browser;
         await viewport(page, cfg.visible, cfg.offset);
         await title.fill('Подробное синтетическое оборудование и обслуживание систем кондиционирования. '.repeat(4)); await settle(page);
         if (!cfg.existing && cfg.action === 'commit') {
-          await title.fill(cfg.kind === 'product' ? 'Кондиционер' : 'Монтаж');
+          await title.fill(cfg.kind === 'product' ? 'Xab 12' : 'Монтаж');
           const option = page.getByTestId(cfg.kind === 'product' ? 'select-product-101' : 'select-service-91');
+          assert.equal(await page.getByTestId('order-section-navigation').isVisible(), false);
           await chooseSuggestion(page, option, row, cfg); await settle(page);
         }
         const price = row.getByRole('spinbutton', { name:/^Цена/ }), quantity = row.getByRole('spinbutton', { name:/Кол-во/ });
@@ -224,6 +229,25 @@ let browser;
         assert.equal((await box(workspace)).height, workspaceHeight, 'Order workspace restores its original height');
         assert(await page.getByTestId('proposal-totals-bar').isVisible(), 'Normal footer returns');
         assert.equal(fixture.getState().patches.length, 0, 'Manual-mode touch checks never save the order');
+        if (cfg.kind === 'product' && cfg.action === 'commit') {
+          await page.locator('[data-order-scroll]').evaluate(el => { el.scrollTop = 0; });
+          await settle(page);
+          await Promise.all([
+            page.waitForResponse(response => response.url() === base + '/api/manager/orders/590'
+              && response.request().method() === 'PATCH' && response.ok()),
+            page.getByRole('button', { name:'Сохранить изменения', exact:true }).click(),
+          ]);
+          const saved = fixture.getState().order.proposals[0].product_lines.find(line => line.product_id === products[0].id);
+          assert.equal(saved?.quantity, 2);
+          assert.equal(saved?.price, 650);
+          await page.getByTestId('add-product-line').click();
+          await title.fill('Xab 12');
+          await viewport(page, cfg.visible, cfg.offset);
+          await settle(page);
+          await tap(page, page.locator(keyboardActions).getByRole('button', { name:/Отмен/ }));
+          assert.equal(await title.count(), 0, 'Reopened product editor cancels on first tap');
+          await viewport(page, cfg.height);
+        }
         assert.deepEqual(errors, []); results.push({ name, cfg, before, events, beforeTotal, afterTotal:await total() });
         console.log(`${name} passed`);
       } catch (error) { await shot('FAILURE').catch(() => {}); throw error; }

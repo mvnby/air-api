@@ -41,6 +41,7 @@ beforeEach(() => {
     disconnect = vi.fn();
     constructor(callback: ResizeObserverCallback) { observers.push({ callback, disconnect:this.disconnect }); }
     observe() {}
+    unobserve() {}
   });
 });
 afterEach(() => { wrapper?.unmount(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });

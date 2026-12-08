@@ -243,7 +243,7 @@ const lineTotal = (line: ProductLine) => Number(line.quantity || 0) * Number(lin
                 data-order-usage="order_product_select"
                 class="mb-1 block w-full rounded-[12px] px-3 py-2 text-left text-xs text-gray-700 hover:bg-slate-100 dark:hover:bg-slate-800 last:mb-0"
                 @mousedown.prevent
-                @click="emit('select', { index, option: item })"
+                @click.prevent="emit('select', { index, option: item })"
               >
                 <ProductSearchMiniCard :product="item" />
               </button>
