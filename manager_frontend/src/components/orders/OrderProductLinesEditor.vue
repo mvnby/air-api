@@ -90,21 +90,27 @@ const visibleCosts = computed(() => Boolean(props.showCosts && !demoReadOnly.val
 // Promote the already-focused textarea to the top layer; mounting a second
 // input or teleporting the live one would lose focus/IME on mobile browsers.
 const mobile = useMediaQuery('(max-width: 767px)');
-type MobileSearch = {
+type MobileSearchTarget = {
   line: ProductLine;
   panel: HTMLElement;
   field: HTMLTextAreaElement;
+};
+type MobileSearch = MobileSearchTarget & {
   scroll: HTMLElement | null;
   scrollTop: number;
   anchorHeight: number;
 };
 const mobileSearch = shallowRef<MobileSearch | null>(null);
+const pendingMobileSearch = shallowRef<MobileSearchTarget | null>(null);
 const searchQuery = ref('');
 const searchAvailableHeight = ref('');
 const searchViewportTop = ref('');
-let focusedBlankLine: ProductLine | null = null;
 const isMobileSearching = (line: ProductLine) => mobileSearch.value?.line === line;
-const queryFor = (line: ProductLine) => isMobileSearching(line) ? searchQuery.value : line.product_query;
+const isWaitingForSuggestions = (line: ProductLine) => pendingMobileSearch.value?.line === line;
+const queryFor = (line: ProductLine) => isMobileSearching(line) || isWaitingForSuggestions(line)
+  ? searchQuery.value : line.product_query;
+const hasPendingTitle = () => Boolean(pendingMobileSearch.value
+  && searchQuery.value !== pendingMobileSearch.value.line.product_query);
 const updateSearchViewport = () => {
   const visual = window.visualViewport;
   searchAvailableHeight.value = visual && visual.height > 0 ? `${visual.height}px` : '';
@@ -131,7 +137,6 @@ const closeMobileSearch = (choice?: ProductOption | 'manual', returnFocus = true
     }
     emit('stopSearch', index);
   }
-  focusedBlankLine = null;
   trackSearchViewport(false);
   if (search.panel.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
   search.panel.hidePopover();
@@ -149,14 +154,54 @@ const closeMobileSearch = (choice?: ProductOption | 'manual', returnFocus = true
     });
   }
 };
-const onTitleFocus = (line: ProductLine, index: number) => {
+const clearPendingMobileSearch = (keepTypedTitle: boolean) => {
+  const search = pendingMobileSearch.value;
+  if (!search) return;
+  pendingMobileSearch.value = null;
+  const index = lines.value.indexOf(search.line);
+  if (index >= 0) {
+    if (keepTypedTitle && search.line.product_query !== searchQuery.value) {
+      search.line.product_query = searchQuery.value;
+      emit('input', index);
+    }
+    emit('stopSearch', index);
+  }
+  search.field.value = search.line.product_query;
+  searchQuery.value = '';
+};
+
+// The shared lookup publishes options only for the current row and request.
+// Wait for real matches before opening, and never move a field after focus left it.
+watch(() => [props.activeSuggestionIndex, props.productOptions, props.productLookupLoading], () => {
+  const target = pendingMobileSearch.value;
+  if (!target || mobileSearch.value || !mobile.value || !props.compact
+    || target.field !== document.activeElement || !target.field.isConnected
+    || searchQuery.value.trim().length < 2 || props.productLookupLoading
+    || !props.productOptions.length || props.activeSuggestionIndex == null
+    || lines.value[props.activeSuggestionIndex] !== target.line) return;
+
+  const scroll = target.field.closest<HTMLElement>('[data-order-scroll]');
+  const anchorHeight = target.panel.getBoundingClientRect().height;
+  pendingMobileSearch.value = null;
+  mobileSearch.value = { ...target, scroll, scrollTop: scroll?.scrollTop ?? 0, anchorHeight };
+  updateSearchViewport();
+  trackSearchViewport(true);
+  target.panel.setAttribute('popover', 'manual');
+  target.panel.showPopover();
+}, { flush: 'post' });
+
+const onTitleFocus = (index: number) => {
   if (mobileSearch.value) return;
-  focusedBlankLine = !line.product_id && !line.product_query.trim() ? line : null;
   emit('focus', index);
 };
 const onTitleBlur = (line: ProductLine, index: number) => {
   if (isMobileSearching(line)) return;
-  focusedBlankLine = null;
+  if (isWaitingForSuggestions(line)) {
+    // Keep typed text local until Apply. Committing on blur would move the
+    // action buttons under the finger when catalog/validation hints appear.
+    emit('stopSearch', index);
+    return;
+  }
   touch(line, 'title');
   emit('blur', index);
 };
@@ -165,17 +210,13 @@ const onTitleInput = (line: ProductLine, index: number, event: Event) => {
   const field = event.target as HTMLTextAreaElement;
   const value = field.value;
   const panel = field.closest<HTMLElement>('[data-order-product-search]');
-  if (!mobileSearch.value && props.compact && mobile.value && focusedBlankLine === line
-    && value.trim() && panel && typeof panel.showPopover === 'function') {
-    const scroll = field.closest<HTMLElement>('[data-order-scroll]');
-    const anchorHeight = panel.getBoundingClientRect().height;
-    mobileSearch.value = { line, panel, field, scroll, scrollTop: scroll?.scrollTop ?? 0, anchorHeight };
-    updateSearchViewport();
-    trackSearchViewport(true);
-    panel.setAttribute('popover', 'manual');
-    panel.showPopover();
+  if (!mobileSearch.value && props.compact && mobile.value && panel && typeof panel.showPopover === 'function'
+    && !isWaitingForSuggestions(line) && value !== line.product_query) {
+    if (pendingMobileSearch.value) clearPendingMobileSearch(true);
+    pendingMobileSearch.value = { line, panel, field };
+    searchQuery.value = line.product_query;
   }
-  if (isMobileSearching(line)) {
+  if (isMobileSearching(line) || isWaitingForSuggestions(line)) {
     if (searchQuery.value === value) return;
     searchQuery.value = value;
     emit('input', index, value);
@@ -208,13 +249,22 @@ const onSearchKeyDown = (event: KeyboardEvent) => {
     event.preventDefault();
   }
 };
-watch(mobile, active => { if (!active) closeMobileSearch(); });
-onScopeDispose(() => { closeMobileSearch(undefined, false); });
+watch(mobile, active => {
+  if (!active) {
+    closeMobileSearch();
+    clearPendingMobileSearch(true);
+  }
+});
+onScopeDispose(() => {
+  closeMobileSearch(undefined, false);
+  clearPendingMobileSearch(false);
+});
 
 watch(
   () => [...lines.value],
   (nextLines, previousLines) => {
     if (mobileSearch.value && !nextLines.includes(mobileSearch.value.line)) closeMobileSearch(undefined, false);
+    if (pendingMobileSearch.value && !nextLines.includes(pendingMobileSearch.value.line)) clearPendingMobileSearch(false);
     if (editingLine.value && !nextLines.includes(editingLine.value)) {
       editingLine.value = null;
     }
@@ -240,6 +290,7 @@ const editLine = (line: ProductLine, field?: ProductEditField) => {
   void focusEditor(line, field);
 };
 const finishEditing = (line: ProductLine) => {
+  if (isWaitingForSuggestions(line)) clearPendingMobileSearch(true);
   prepareValidation(line);
   touched.value[lineKey(line)] = ['title', 'quantity', 'price', 'cost', 'description'];
   if (Object.keys(errorsFor(line)).length) { void focusInvalidEditor(line); return; }
@@ -248,12 +299,14 @@ const finishEditing = (line: ProductLine) => {
   editingLine.value = null;
 };
 const cancelEditing = (line: ProductLine) => {
+  if (isWaitingForSuggestions(line)) clearPendingMobileSearch(false);
   cancelLineEdit(lines.value, line);
   clearRevealedCost(line);
   editingLine.value = null;
 };
 const isEditing = (line: ProductLine) => Boolean(line.editor) || editingLine.value === line;
 const validateDrafts = () => {
+  clearPendingMobileSearch(true);
   const drafts = lines.value.filter(line => line.editor && (line.editor.original || hasLineEdits([line])));
   for (const line of drafts) {
     prepareValidation(line);
@@ -264,6 +317,7 @@ const validateDrafts = () => {
   return !invalid;
 };
 const commitDrafts = () => {
+  clearPendingMobileSearch(true);
   for (const line of [...lines.value]) {
     if (!line.editor) continue;
     if (!line.editor.original && !hasLineEdits([line])) cancelLineEdit(lines.value, line);
@@ -274,6 +328,7 @@ const commitDrafts = () => {
 };
 const cancelDrafts = () => {
   closeMobileSearch(undefined, false);
+  clearPendingMobileSearch(false);
   for (const line of [...lines.value]) if (line.editor) {
     cancelLineEdit(lines.value, line);
     clearRevealedCost(line);
@@ -282,10 +337,11 @@ const cancelDrafts = () => {
 };
 const focusDraft = () => {
   const invalid = lines.value.find(line => line.editor && touched.value[lineKey(line)]?.length && Object.keys(errorsFor(line)).length);
-  const line = invalid || lines.value.find(line => hasLineEdits([line])) || lines.value.find(line => line.editor);
+  const line = invalid || pendingMobileSearch.value?.line
+    || lines.value.find(line => hasLineEdits([line])) || lines.value.find(line => line.editor);
   if (line) void (invalid ? focusInvalidEditor(line) : focusEditor(line));
 };
-defineExpose({ validateDrafts, commitDrafts, cancelDrafts, focusDraft });
+defineExpose({ validateDrafts, commitDrafts, cancelDrafts, focusDraft, hasPendingTitle });
 
 const suggestionsFor = (index: number) => (
   props.activeSuggestionIndex === index ? props.productOptions.slice(0, 10) : []
@@ -372,13 +428,13 @@ const lineTotal = (line: ProductLine) => Number(line.quantity || 0) * Number(lin
                 placeholder="Найти в каталоге или ввести название"
                 :aria-invalid="!isMobileSearching(line) && Boolean(fieldError(line, 'title'))"
                 :aria-describedby="!isMobileSearching(line) && fieldError(line, 'title') ? `product-title-error-${lineKey(line)}` : undefined"
-                @focus="onTitleFocus(line, index)"
+                @focus="onTitleFocus(index)"
                 @input="onTitleInput(line, index, $event)"
                 @compositionend="onTitleInput(line, index, $event)"
                 @blur="onTitleBlur(line, index)"
               />
               <p v-if="!isMobileSearching(line) && fieldError(line, 'title')" :id="`product-title-error-${lineKey(line)}`" class="text-xs text-red-600" role="alert">{{ fieldError(line, 'title') }}</p>
-              <div v-if="isMobileSearching(line) || (!line.product_id && line.product_query.trim().length >= 2 && (productLookupLoading || suggestionsFor(index).length))" data-line-suggestions class="order-product-suggestions relative mt-2 max-h-80 overflow-auto rounded-[12px] border border-gray-200 bg-white p-1 shadow-xl dark:border-slate-800 dark:bg-slate-950">
+              <div v-if="isMobileSearching(line) || (!isWaitingForSuggestions(line) && !line.product_id && line.product_query.trim().length >= 2 && (productLookupLoading || suggestionsFor(index).length))" data-line-suggestions class="order-product-suggestions relative mt-2 max-h-80 overflow-auto rounded-[12px] border border-gray-200 bg-white p-1 shadow-xl dark:border-slate-800 dark:bg-slate-950">
                 <div v-if="productLookupLoading" role="status" class="px-3 py-2 text-xs text-gray-500">Поиск товаров...</div>
                 <div v-else-if="isMobileSearching(line) && !suggestionsFor(index).length" role="status" class="px-3 py-2 text-sm text-slate-500">
                   {{ searchQuery.trim().length < 2 ? 'Введите ещё один символ для поиска.' : 'Нет совпадений в каталоге.' }}

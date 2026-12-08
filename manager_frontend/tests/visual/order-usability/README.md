@@ -120,11 +120,12 @@ node manager_frontend/tests/visual/order-usability/keyboard.cjs
 The default fixture port is 5207; screenshots and `results.json` go to
 `/tmp/order-keyboard-acceptance`. `KITLANE_CASE=product-search` repeats the 393 px
 and 320 px product cases, including a nonzero viewport offset. The expanded
-search opens on meaningful input (not focus), keeps the same focused element,
+search opens once the active query returns matches (not on focus or typing alone), keeps the same focused element,
 uses the entire visible height with internally scrollable results, and restores
 the unchanged draft when closed. Selection populates the draft without saving;
 the product Apply/Cancel buttons are in the row, no longer docked to the keyboard.
-Editing a populated name stays inline.
+It also opens for matches while editing a populated name or adding the next row.
+An empty result leaves the form inline.
 
 The service scenarios still assert the docked actions meet the visible viewport
 edge, real suggestion selection, invalid Apply and first-touch delivery under
