@@ -33,7 +33,7 @@ The nine scenarios run at 973×684, 390×844, 320×684 and 1440×900. They check
   validation focus and saving applied product/service rows before opening documents;
 - correcting an invalid quantity under long product/service titles at 320×684,
   through both direct Apply and the navigation confirmation, with the field
-  visible above the sticky action row.
+  visible inside the workspace.
 
 Screenshots remain local review evidence. This fixture does not establish actual
 production deployment or replace post-deployment smoke checks.
@@ -108,45 +108,30 @@ and [after](screenshots/unified-after-973.png), expanded proposals at
 [two-line mobile customer](screenshots/unified-long-customer-390.png), and
 [save failure with direct retry at 320 px](screenshots/unified-save-error-320.png).
 
-The six keyboard scenarios keep the layout viewport fixed at 390×844 or 320×684
-while varying `visualViewport.height` and `offsetTop`. An existing product case
-also switches to the description, pans the document and closes the keyboard with
-the editor still open.
-They use actual Chromium touch events and hit tests with synthetic catalog and
-service suggestions. Run with the same Playwright/browser overrides:
+The keyboard scenarios keep the layout viewport fixed while varying
+`visualViewport.height` and `offsetTop`. They use actual Chromium touch events and
+hit tests with synthetic catalog and service suggestions. Run with the same
+Playwright/browser overrides:
 
 ```sh
 node manager_frontend/tests/visual/order-usability/keyboard.cjs
 ```
 
 The default fixture port is 5207; screenshots and `results.json` go to
-`/tmp/order-keyboard-acceptance`. `KITLANE_CASE` selects a case name printed by the
-suite. Coverage is bounded to four new-line Add/Cancel outcomes and two existing
-row Cancel/revert outcomes. It checks long titles, price/quantity/upward scroll,
-real suggestion selection, invalid Apply, first-touch command delivery and totals,
-action geometry through focusout up to click, and release after viewport restore.
-The active action bar must meet the visible viewport edge during layout and visual
-viewport scrolling, including while the user scrolls past the active fields.
-Manual mode must produce no order PATCH requests. No second tap is used.
-Automatic focus, input, resize and validation must reveal the active field above
-the actions. Intentional manual scrolling remains free to move that field out of
-view; it must preserve compact chrome and usable Add/Cancel. A genuine focus
-transition back to the quantity then verifies automatic reveal again.
+`/tmp/order-keyboard-acceptance`. `KITLANE_CASE=product-search` repeats the 393 px
+and 320 px product cases, including a nonzero viewport offset. The expanded
+search opens on meaningful input (not focus), keeps the same focused element,
+uses the entire visible height with internally scrollable results, and restores
+the unchanged draft when closed. Selection populates the draft without saving;
+the product Apply/Cancel buttons are in the row, no longer docked to the keyboard.
+Editing a populated name stays inline.
 
-Before the fix, all four original new-line touch checks left the editor open:
-focusout moved the action row before click. At 320/360, returning headers also
-reduced useful editing space to zero. Independent acceptance after the fix
-confirmed 8/8 quantity/title first-touch outcomes and useful space of 224 px at
-320/360/offset0, 287 px at offset80, and 364 px at 390/500. The ordinary nine-case
-suite, including its unchanged 100 ms validation visibility checks, also passed.
-
-This models viewport geometry and touch delivery; it does not emulate a native
-IME or establish Android/iOS Safari behavior on a physical device.
-
-Unedited evidence: the same 320/360 view [before](screenshots/keyboard-before-320.png)
-and [after](screenshots/keyboard-after-320.png),
-[catalog suggestions with accessible actions](screenshots/keyboard-catalog-320.png),
-and [a service applied after its first touch](screenshots/keyboard-first-add-390.png).
+The service scenarios still assert the docked actions meet the visible viewport
+edge, real suggestion selection, invalid Apply and first-touch delivery under
+resize, focusout and scrolling. There are also layout-resize and narrow/wide
+mouse checks. The manual-mode touch checks do not PATCH the order. The suite
+models viewport geometry and touch delivery, not a native IME or physical
+Android/iOS device.
 
 The six catalog-cost regressions reproduce the reported master-catalog selection
 with `catalog.master.edit`; the tenant mapper omits purchase-cost metadata and

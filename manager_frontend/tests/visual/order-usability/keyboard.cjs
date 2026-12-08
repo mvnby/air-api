@@ -13,10 +13,7 @@ const tariffs = Array.from({ length:8 }, (_, i) => ({ tariff_id:91+i, service_ki
 const scenarios = [
   { width:390, height:844, visible:500, offset:0, kind:'service', action:'commit', focus:'quantity' },
   { width:390, height:844, visible:500, offset:80, kind:'service', action:'cancel', focus:'title' },
-  { width:320, height:684, visible:360, offset:80, kind:'product', action:'commit', focus:'quantity' },
-  { width:320, height:684, visible:360, offset:0, kind:'product', action:'cancel', focus:'title' },
   { width:320, height:684, visible:360, offset:0, kind:'service', action:'cancel', focus:'quantity', existing:true },
-  { width:390, height:844, visible:500, offset:80, kind:'product', action:'cancel', focus:'title', existing:true },
 ];
 const results = [];
 const settle = page => page.waitForTimeout(450);
@@ -133,11 +130,97 @@ async function checkDeliveryLayoutResize(browser) {
   } finally { await page.close(); }
 }
 
+async function checkProductSearch(browser, width, offset) {
+  fixture.reset('mixed');
+  const height = 844, visible = 390;
+  const context = await browser.newContext({ viewport:{ width, height }, isMobile:true, hasTouch:true, serviceWorkers:'block' });
+  try {
+    await context.route('**/*', route => {
+      const url = new URL(route.request().url());
+      if (url.origin !== base) return route.abort();
+      if (url.pathname === '/api/manager/tenant-catalog/order-product-options') {
+        return route.fulfill({ json: url.searchParams.get('search')?.toLowerCase().includes('xab') ? products : [] });
+      }
+      return route.continue();
+    });
+    const page = await context.newPage();
+    await page.goto(base + '/manager/orders/590?company=999&site=minsk&proposalId=586');
+    const autosave = page.getByRole('switch', { name:'Автосохранение заказа' });
+    if (await autosave.getAttribute('aria-checked') === 'true') await autosave.click();
+    const add = page.getByTestId('add-product-line');
+    const field = page.getByPlaceholder('Найти в каталоге или ввести название');
+    const dialog = page.getByRole('dialog', { name:'Поиск товара в каталоге' });
+    await add.tap();
+    await field.tap();
+    assert.equal(await dialog.count(), 0, 'Focusing a blank field does not start expanded search');
+    const price = page.getByRole('spinbutton',{name:'Цена',exact:true});
+    const quantity = page.getByRole('spinbutton',{name:'Кол-во',exact:true});
+    const description = page.getByRole('textbox',{name:'Описание для клиента',exact:true});
+    await price.fill('72');
+    await quantity.fill('2');
+    await description.fill('Описание до поиска');
+    await field.tap();
+    await field.evaluate(el => { window.__searchField = el; });
+    await page.keyboard.insertText('X');
+    await dialog.waitFor();
+    assert(await field.evaluate(el => document.activeElement === el && el === window.__searchField),
+      'First input moves the same focused element without remounting');
+    await page.keyboard.insertText('ab 12');
+    await dialog.getByTestId('select-product-101').waitFor();
+    await viewport(page, visible, offset);
+    const geometry = await dialog.evaluate(panel => {
+      const rect = panel.getBoundingClientRect();
+      const list = panel.querySelector('[data-line-suggestions]');
+      return { top:rect.top, bottom:rect.bottom, listBottom:list.getBoundingClientRect().bottom, scrollable:list.scrollHeight > list.clientHeight };
+    });
+    assert(Math.abs(geometry.top - offset) <= 1 && Math.abs(geometry.bottom - visible - offset) <= 1, JSON.stringify(geometry));
+    assert(geometry.listBottom <= geometry.bottom && geometry.scrollable);
+    await page.screenshot({path:path.join(output,`product-search-${width}.png`),clip:{x:0,y:offset,width,height:visible}});
+    await dialog.locator('[data-line-suggestions]').evaluate(el => { el.scrollTop = 100; });
+    assert(await dialog.locator('[data-line-suggestions]').evaluate(el => el.scrollTop > 0));
+    await dialog.getByRole('button',{name:'Закрыть поиск'}).tap();
+    await dialog.waitFor({state:'hidden'});
+    await viewport(page, height);
+    assert.equal(await field.inputValue(), '');
+    assert.equal(await price.inputValue(), '72');
+    assert.equal(await quantity.inputValue(), '2');
+    assert.equal(await description.inputValue(), 'Описание до поиска');
+    await field.tap();
+    await page.keyboard.insertText('Xab 12');
+    await dialog.getByTestId('select-product-102').tap();
+    await dialog.waitFor({state:'hidden'});
+    assert.equal(await field.inputValue(), products[1].title);
+    assert.equal(await quantity.inputValue(), '2');
+    assert.equal(await price.inputValue(), String(products[1].price));
+    assert(await field.evaluate(el => document.activeElement !== el), 'Selecting a result releases input focus');
+    assert.equal(fixture.getState().patches.length,0,'Choosing a result does not save the order');
+    const actions = page.locator('[data-testid="product-line-row"]').last().locator('[data-line-editor-actions]');
+    assert.equal(await page.locator(keyboardActions).count(),0,'Product actions remain in the row');
+    await actions.scrollIntoViewIfNeeded();
+    await page.screenshot({path:path.join(output,`product-selected-${width}.png`)});
+    await price.fill('655');
+    await actions.getByRole('button',{name:/Добавить товар/}).tap();
+    assert.equal(await field.count(),0,'Apply remains a separate action');
+    assert.equal(fixture.getState().patches.length,0,'Manual-mode changes do not write until saving the order');
+    await page.locator('[data-order-usage="order_product_edit"]').first().tap();
+    await field.fill('Название существующего товара');
+    assert.equal(await dialog.count(),0,'Editing a populated name stays inline');
+    await page.locator('[data-testid="product-line-row"]').first().getByRole('button',{name:/Отмена/}).tap();
+    assert((await page.locator('[data-order-scroll]').innerText()).includes('Вентилятор'));
+    results.push({ name:`product-search-${width}`, geometry });
+    console.log(`${width}px product search: starts on typing, scrolls, cancels and selects into draft`);
+  } finally { await context.close(); }
+}
+
 let browser;
 (async () => {
   await new Promise(resolve => fixture.server.listen(fixture.port, '127.0.0.1', resolve));
   browser = await chromium.launch({ headless:true, ...(process.env.KITLANE_CHROMIUM_PATH ? { executablePath:process.env.KITLANE_CHROMIUM_PATH } : {}) });
   try {
+    if (!process.env.KITLANE_CASE || process.env.KITLANE_CASE === 'product-search') {
+      await checkProductSearch(browser, 393, 0);
+      await checkProductSearch(browser, 320, 80);
+    }
     await checkDeliveryLayoutResize(browser);
     await checkUnitWithMouse(browser, 390);
     await checkUnitWithMouse(browser, 1440);
@@ -149,7 +232,6 @@ let browser;
       await context.route('**/*', route => {
         const url = new URL(route.request().url());
         if (url.origin !== base) return route.abort();
-        if (url.pathname === '/api/manager/tenant-catalog/order-product-options') return route.fulfill({ json:products });
         if (url.pathname.endsWith('/tariffs/quick-add')) return route.fulfill({ json:{ items:tariffs } });
         return route.continue();
       });
@@ -168,16 +250,16 @@ let browser;
         const workspaceHeight = (await box(workspace)).height;
         const total = () => page.getByTestId('proposal-grand-total').textContent().then(text => Number(text.replace(/[^\d.,-]/g,'').replace(',','.')));
         const beforeTotal = await total();
-        const originalTitle = cfg.kind === 'product' ? fixture.getState().order.product_lines[0].product_title : fixture.getState().order.service_lines[0].service_title;
+        const originalTitle = fixture.getState().order.service_lines[0].service_title;
         if (cfg.existing) await page.locator(`[data-order-usage="order_${cfg.kind}_edit"]`).first().click();
         else await page.getByTestId(`add-${cfg.kind}-line`).click();
-        const title = cfg.kind === 'product' ? page.getByPlaceholder('Найти в каталоге или ввести название') : page.getByTestId('service-title-input');
-        const row = title.locator('xpath=ancestor::*[@data-testid="product-line-row"][1]').or(title.locator('xpath=ancestor::*[contains(concat(" ",normalize-space(@class)," ")," order-line-form ")][1]/..')).first();
+        const title = page.getByTestId('service-title-input');
+        const row = title.locator('xpath=ancestor::*[contains(concat(" ",normalize-space(@class)," ")," order-line-form ")][1]/..');
         await viewport(page, cfg.visible, cfg.offset);
         await title.fill('Подробное синтетическое оборудование и обслуживание систем кондиционирования. '.repeat(4)); await settle(page);
         if (!cfg.existing && cfg.action === 'commit') {
-          await title.fill(cfg.kind === 'product' ? 'Xab 12' : 'Монтаж');
-          const option = page.getByTestId(cfg.kind === 'product' ? 'select-product-101' : 'select-service-91');
+          await title.fill('Монтаж');
+          const option = page.getByTestId('select-service-91');
           assert.equal(await page.getByTestId('order-section-navigation').isVisible(), false);
           await chooseSuggestion(page, option, row, cfg); await settle(page);
         }
@@ -190,39 +272,6 @@ let browser;
         accessible(await measure(page, quantity), cfg, 'upward scroll', false);
         await quantity.evaluate(el => el.blur()); await quantity.focus(); await settle(page);
         accessible(await measure(page, quantity), cfg, 'refocused quantity');
-        if (cfg.kind === 'product' && cfg.existing) {
-          const description = row.getByRole('textbox', { name:/Описание для клиента/ });
-          await description.focus();
-          const textKeyboard = { ...cfg, visible:cfg.visible - 52 };
-          await viewport(page, textKeyboard.visible, textKeyboard.offset); await settle(page);
-          // Model the browser moving the layout viewport after the keyboard resize.
-          // Only the document scrolls here; the visual viewport offset is unchanged.
-          await page.evaluate(() => {
-            document.body.style.minHeight = `${innerHeight + 90}px`;
-            window.scrollTo(0, 90);
-          });
-          await settle(page);
-          const panned = await measure(page, description);
-          assert.equal(panned.pageScroll, 90);
-          accessible(panned, textKeyboard, 'text keyboard after document scroll');
-          const scrollDistance = await page.locator('[data-order-scroll]').evaluate(el => {
-            const before = el.scrollTop;
-            el.scrollTop = el.scrollHeight;
-            return el.scrollTop - before;
-          });
-          assert(scrollDistance > 0, 'Order content still scrolls with the text keyboard open');
-          await settle(page);
-          accessible(await measure(page, description), textKeyboard, 'scroll to the end of the card', false);
-          await page.evaluate(() => {
-            window.scrollTo(0, 0);
-            document.body.style.removeProperty('min-height');
-          });
-          await viewport(page, cfg.height); await settle(page);
-          assert(await description.evaluate(el => el === document.activeElement), 'Closing the keyboard keeps the field focused');
-          assert.equal(await row.locator('[data-line-editor-actions]').count(), 1, 'Actions return to the still-open row');
-          assert(await page.getByTestId('proposal-totals-bar').isVisible(), 'Normal footer returns while editing');
-          await viewport(page, cfg.visible, cfg.offset); await settle(page);
-        }
         const actions = page.locator(keyboardActions), buttons = actions.locator('button');
         const commit = buttons.last(), cancel = buttons.nth((await buttons.count())-2);
         if (cfg.action === 'commit') {
@@ -259,25 +308,6 @@ let browser;
         assert.equal((await box(workspace)).height, workspaceHeight, 'Order workspace restores its original height');
         assert(await page.getByTestId('proposal-totals-bar').isVisible(), 'Normal footer returns');
         assert.equal(fixture.getState().patches.length, 0, 'Manual-mode touch checks never save the order');
-        if (cfg.kind === 'product' && cfg.action === 'commit') {
-          await page.locator('[data-order-scroll]').evaluate(el => { el.scrollTop = 0; });
-          await settle(page);
-          await Promise.all([
-            page.waitForResponse(response => response.url() === base + '/api/manager/orders/590'
-              && response.request().method() === 'PATCH' && response.ok()),
-            page.getByRole('button', { name:'Сохранить изменения', exact:true }).click(),
-          ]);
-          const saved = fixture.getState().order.proposals[0].product_lines.find(line => line.product_id === products[0].id);
-          assert.equal(saved?.quantity, 2);
-          assert.equal(saved?.price, 650);
-          await page.getByTestId('add-product-line').click();
-          await title.fill('Xab 12');
-          await viewport(page, cfg.visible, cfg.offset);
-          await settle(page);
-          await tap(page, page.locator(keyboardActions).getByRole('button', { name:/Отмен/ }));
-          assert.equal(await title.count(), 0, 'Reopened product editor cancels on first tap');
-          await viewport(page, cfg.height);
-        }
         assert.deepEqual(errors, []); results.push({ name, cfg, before, events, beforeTotal, afterTotal:await total() });
         console.log(`${name} passed`);
       } catch (error) { await shot('FAILURE').catch(() => {}); throw error; }
