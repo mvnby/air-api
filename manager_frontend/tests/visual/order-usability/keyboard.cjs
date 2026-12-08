@@ -1,4 +1,4 @@
-// VisualViewport-only simulation: this does not emulate a device IME or Safari.
+// Layout and VisualViewport resize simulations; neither emulates a physical IME.
 const { chromium } = require(process.env.KITLANE_PLAYWRIGHT_MODULE || 'playwright');
 const { createFixtureServer } = require('../order-request/server.cjs');
 const assert = require('node:assert/strict');
@@ -104,11 +104,41 @@ async function checkUnitWithMouse(browser, width) {
   } finally { await context.close(); }
 }
 
+async function checkDeliveryLayoutResize(browser) {
+  fixture.reset('mixed');
+  const page = await browser.newPage({ viewport:{ width:360, height:620 }, isMobile:true, hasTouch:true, serviceWorkers:'block' });
+  try {
+    await page.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
+    await page.goto(base + '/manager/orders/590?company=999&site=minsk&proposalId=586');
+    await page.locator('[data-order-usage="order_service_edit"]').first().tap();
+    const title = page.getByTestId('service-title-input');
+    assert.equal(await title.inputValue(), 'Доставка');
+    await title.tap();
+    await page.setViewportSize({ width:360, height:345 });
+    const actions = page.locator(keyboardActions);
+    await actions.waitFor();
+    const geometry = await actions.evaluate(panel => ({
+      bottom:panel.getBoundingClientRect().bottom,
+      height:innerHeight,
+      maxHeight:getComputedStyle(panel.closest('aside')).maxHeight,
+    }));
+    assert.equal(geometry.maxHeight, 'none');
+    assert(Math.abs(geometry.bottom - geometry.height) < 1);
+    await page.setViewportSize({ width:360, height:620 });
+    await actions.waitFor({ state:'hidden' });
+    assert(await title.evaluate(el => el === document.activeElement));
+    await page.getByRole('button', { name:'Отмена', exact:true }).tap();
+    await title.waitFor({ state:'hidden' });
+    console.log('Delivery: layout resize, keyboard dismissal with focus retained, first-tap Cancel');
+  } finally { await page.close(); }
+}
+
 let browser;
 (async () => {
   await new Promise(resolve => fixture.server.listen(fixture.port, '127.0.0.1', resolve));
   browser = await chromium.launch({ headless:true, ...(process.env.KITLANE_CHROMIUM_PATH ? { executablePath:process.env.KITLANE_CHROMIUM_PATH } : {}) });
   try {
+    await checkDeliveryLayoutResize(browser);
     await checkUnitWithMouse(browser, 390);
     await checkUnitWithMouse(browser, 1440);
     for (const cfg of scenarios) {
