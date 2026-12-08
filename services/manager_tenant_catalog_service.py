@@ -72,7 +72,7 @@ class ManagerTenantCatalogService:
     ) -> list[dict]:
         canonical = tenant_scope.is_system and await PublicCatalogVisibilityService.is_canonical_scope(session, tenant_scope)
         if canonical and can_edit_catalog:
-            result = await ProductManagerService.smart_search(session, q=search, limit=limit)
+            result = await ProductManagerService.smart_search(session, q=search, limit=limit, available_cost_only=True)
             return CatalogAccessService.project_product(result["items"], is_platform_owner=is_platform_owner)
         result = await cls.list_products(
             session, tenant_scope=replace(tenant_scope, is_system=canonical),

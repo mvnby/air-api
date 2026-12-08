@@ -2,12 +2,13 @@ import math
 
 from models.product import Product
 from services.product_cooling_capacity import nominal_cooling_capacity
+from services.product_serialization import parse_product_specs
 from services.spec_normalizer import normalize_specs
 from services.spec_registry import INDOOR_TYPE_LABELS, canonical_indoor_type_slug
 
 
 def product_search_features(product: Product) -> dict:
-    raw = product.specs if isinstance(product.specs, dict) else {}
+    raw = parse_product_specs(product.specs)
     specs = normalize_specs(raw, keep_units=False)
     compressor = specs.get("compressor_type_norm") or raw.get("compressor_type_norm")
     inverter = None

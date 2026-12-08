@@ -1,3 +1,5 @@
+from copy import deepcopy
+
 import pytest
 
 from parsers.aircond import AircondParser
@@ -92,3 +94,14 @@ def test_mini_card_preserves_canonical_and_legacy_cooling_units(value, expected)
     facts = product_search_features(product)
     assert facts["cooling_kw"] == expected
     assert facts["indoor_form"] == "настенный"
+
+
+def test_search_projection_preserves_original_specs_and_handles_legacy_literals():
+    specs = {"capacity_cooling_kw": "125", "wifi_ready": True,
+             "__typed_specs": {"indoor_type": {"value": "cassette"}}}
+    original = deepcopy(specs)
+    product = Product(title="Raw", slug="raw", price=2000, specs=specs)
+    expected = product_search_features(product)
+    assert product.specs == original
+    product.specs = repr(specs)
+    assert product_search_features(product) == expected

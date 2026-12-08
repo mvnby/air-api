@@ -152,6 +152,8 @@ class ProductManagerService:
         has_fresh_air: Optional[bool] = None,
         brand_slugs: Optional[List[str]] = None,
         category_slug: Optional[str] = None,
+        *,
+        available_cost_only: bool = False,
     ) -> List[Dict[str, Any]]:
         """Parse a free-text query and return matching products.
 
@@ -197,7 +199,9 @@ class ProductManagerService:
         stmt = stmt.limit(limit)
         result = await session.execute(stmt)
         products = result.scalars().all()
-        supply_metrics = await ProductSupplyMetricsService.compute_for_products(session, list(products), available_cost_only=True)
+        supply_metrics = await ProductSupplyMetricsService.compute_for_products(
+            session, list(products), available_cost_only=available_cost_only,
+        )
 
         formatted_items = [
             {
