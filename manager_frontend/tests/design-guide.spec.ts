@@ -31,4 +31,35 @@ describe('Kitlane design guide', () => {
     await guide.get('button.kitlane-button--primary').trigger('click')
     expect(guide.get('[role="status"]').text()).toContain('Тестовые данные не сохраняются.')
   })
+
+  it('shows distinct icon meanings with named native buttons and only local feedback', async () => {
+    const guide = mount(DesignGuide)
+    const examples = guide.get('section[aria-labelledby="icons"]')
+    const actions = examples.findAll('button')
+    expect(actions.map((button) => button.attributes('aria-label'))).toEqual([
+      'Добавить позицию',
+      'Редактировать позицию',
+      'Удалить позицию',
+      'Перенести позицию в архив',
+      'Применить изменения',
+      'Создать копию позиции',
+      'Другие действия с позицией',
+    ])
+    for (const button of actions) {
+      expect(button.attributes('type')).toBe('button')
+      expect(button.classes()).toContain('kitlane-button--compact')
+      expect(button.get('svg[aria-hidden="true"]').attributes('focusable')).toBe('false')
+    }
+
+    const remove = examples.get('button[aria-label="Удалить позицию"]')
+    const archive = examples.get('button[aria-label="Перенести позицию в архив"]')
+    expect(remove.get('svg').classes()).toContain('lucide-trash-2')
+    expect(archive.get('svg').classes()).toContain('lucide-archive')
+    expect(remove.classes()).toContain('kitlane-button--danger')
+    expect(archive.classes()).not.toContain('kitlane-button--danger')
+    await archive.trigger('click')
+    expect(examples.get('[aria-live="polite"]').text()).toBe(
+      'Пример кнопки: Перенести позицию в архив. Тестовые данные не сохраняются.',
+    )
+  })
 })
