@@ -9,6 +9,7 @@
     "test:ui-logic": "node scripts/audit-native-dialogs.mjs && node scripts/run-ui-logic-tests.mjs",
     "test:module-recovery": "vitest run tests/manager-module-recovery.spec.ts",
     "test:components": "npm run test:ui-logic && vitest run",
+    "build:design-guide": "vite build --config vite.design-guide.config.ts && node -e \"require('node:fs').renameSync('dist-design-guide/design-guide.html', 'dist-design-guide/index.html')\"",
     "preview": "vite preview",
     "gen:api": "openapi --input ../openapi.json --output ./src/client --client fetch --useUnionTypes"
   },
