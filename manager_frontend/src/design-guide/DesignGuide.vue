@@ -1,23 +1,13 @@
 <script setup lang="ts">
-import { Archive, Check, Copy, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-vue-next'
 import { reactive, ref } from 'vue'
 import GuideButtonsSection from './GuideButtonsSection.vue'
 import GuideFieldsSection from './GuideFieldsSection.vue'
+import GuideIconsSection from './GuideIconsSection.vue'
 import PersonalOfferOptionFields from '../components/personal-offers/PersonalOfferOptionFields.vue'
 import type { DraftOption } from '../services/personal-offers'
 
 const dark = ref(false)
-const lastIconAction = ref('')
 const draft = reactive<DraftOption>({ product_id: 1, price_byn: '1290', note: null })
-const iconActions = [
-  { icon: Plus, name: 'Plus', label: 'Добавить позицию', role: 'primary', usage: 'Добавление, не копирование.' },
-  { icon: Pencil, name: 'Pencil', label: 'Редактировать позицию', role: 'neutral', usage: 'Изменение существующей позиции.' },
-  { icon: Trash2, name: 'Trash2', label: 'Удалить позицию', role: 'danger', usage: 'Удаление, не перенос в архив.' },
-  { icon: Archive, name: 'Archive', label: 'Перенести позицию в архив', role: 'neutral', usage: 'Убрать из активных, сохранив запись.' },
-  { icon: Check, name: 'Check', label: 'Применить изменения', role: 'primary', usage: 'Явное применение или подтверждение.' },
-  { icon: Copy, name: 'Copy', label: 'Создать копию позиции', role: 'neutral', usage: 'Копирование существующей позиции.' },
-  { icon: MoreHorizontal, name: 'MoreHorizontal', label: 'Другие действия с позицией', role: 'neutral', usage: 'Открытие меню, не отдельное действие.' },
-] as const
 </script>
 
 <template>
@@ -44,34 +34,7 @@ const iconActions = [
 
       <GuideFieldsSection />
 
-      <section class="guide-section" aria-labelledby="icons">
-        <header><span>04 / ИКОНКИ</span><h2 id="icons">Одна иконка для одного смысла</h2></header>
-        <div class="guide-card guide-stack">
-          <p class="guide-description">Для главного действия по умолчанию показываем текст. В плотной строке допустима кнопка без текста, но с доступным названием действия и объекта.</p>
-          <ul class="guide-grid">
-            <li v-for="example in iconActions" :key="example.name" class="guide-icon-example">
-              <button
-                type="button"
-                class="kitlane-button kitlane-button--compact aspect-square"
-                :class="{
-                  'kitlane-button--primary': example.role === 'primary',
-                  'kitlane-button--danger': example.role === 'danger',
-                }"
-                :aria-label="example.label"
-                @click="lastIconAction = example.label"
-              >
-                <component :is="example.icon" :size="20" aria-hidden="true" focusable="false" />
-              </button>
-              <div>
-                <h3>{{ example.label }}</h3>
-                <p class="guide-description"><code>{{ example.name }}</code> · {{ example.usage }}</p>
-              </div>
-            </li>
-          </ul>
-          <p class="guide-description">Значок: 16 px рядом с текстом в компактной кнопке, 20 px в обычной или без текста. Область нажатия: не менее 36 × 36 px для компактной кнопки на компьютере и 44 × 44 px на узком экране или с сенсорным указателем.</p>
-          <p aria-live="polite" class="kitlane-hint">{{ lastIconAction ? 'Пример кнопки: ' + lastIconAction + '. Тестовые данные не сохраняются.' : '' }}</p>
-        </div>
-      </section>
+      <GuideIconsSection />
 
       <section class="guide-section" aria-labelledby="selection">
         <header><span>05 / КОМПОЗИЦИЯ</span><h2 id="selection">Цена и пояснение в «Подборе»</h2></header>
@@ -104,16 +67,9 @@ h1 { margin-top: 0.35rem; font-size: clamp(1.9rem, 5vw, 3.25rem); font-weight: 7
 .guide-section header { margin-bottom: 0.65rem; }
 .guide-section header > span { color: var(--kitlane-accent-text); font-size: 0.75rem; font-weight: 750; letter-spacing: 0.08em; }
 h2 { font-size: clamp(1.25rem, 3vw, 1.65rem); font-weight: 740; line-height: 1.2; }
-h3 { font-weight: 720; }
 .guide-card { min-width: 0; padding: 1rem; border: 1px solid var(--kitlane-border); border-radius: var(--kitlane-card-radius); background: var(--kitlane-surface); }
-.guide-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 0.75rem 1rem; }
-.guide-grid > * { min-width: 0; }
-.guide-stack { display: grid; gap: 0.65rem; }
 .guide-nav { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; margin-block: 0.75rem; }
 .guide-nav a { display: inline-flex; align-items: center; min-height: var(--kitlane-control-size); }
-.guide-icon-example { display: flex; align-items: flex-start; gap: 0.65rem; }
-.guide-icon-example > button { flex-shrink: 0; }
-.guide-icon-example h3 { font-size: 0.875rem; }
 .guide-description { color: var(--kitlane-muted); font-size: 0.85rem; }
 .guide-section > .guide-description { margin-top: 0.5rem; }
 .guide footer { margin-top: 2rem; padding-top: 1rem; border-top: 1px solid var(--kitlane-border); color: var(--kitlane-muted); font-size: 0.85rem; }
