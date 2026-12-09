@@ -44,34 +44,78 @@ describe('Kitlane design guide', () => {
     expect(guide.get('[role="status"]').text()).toContain('Тестовые данные не сохраняются.')
   })
 
-  it('shows distinct icon meanings with named native buttons and only local feedback', async () => {
+  it('distinguishes duplication, simulated copying, removing from a collection and archiving', async () => {
     const guide = mount(DesignGuide)
     const examples = guide.get('section[aria-labelledby="icons"]')
-    const actions = examples.findAll('button')
-    expect(actions.map((button) => button.attributes('aria-label'))).toEqual([
-      'Добавить позицию',
-      'Редактировать позицию',
-      'Удалить позицию',
-      'Перенести позицию в архив',
-      'Применить изменения',
-      'Создать копию позиции',
-      'Другие действия с позицией',
-    ])
-    for (const button of actions) {
+    const variant = examples.get('[aria-labelledby="guide-icon-variant"]')
+    const contact = examples.get('[aria-labelledby="guide-icon-contact"]')
+    const address = contact.get('button[aria-label="Скопировать адрес заявки"]')
+    const phone = contact.get('button[aria-label="Скопировать телефон заявки"]')
+    const duplicate = variant.get('button')
+    for (const button of [address, phone, duplicate]) {
       expect(button.attributes('type')).toBe('button')
       expect(button.classes()).toContain('kitlane-button--compact')
-      expect(button.get('svg[aria-hidden="true"]').attributes('focusable')).toBe('false')
+      const icon = button.get('svg[aria-hidden="true"]')
+      expect(icon.classes()).toContain('lucide-copy')
+      expect(icon.attributes('focusable')).toBe('false')
     }
 
-    const remove = examples.get('button[aria-label="Удалить позицию"]')
-    const archive = examples.get('button[aria-label="Перенести позицию в архив"]')
+    expect(duplicate.text()).toBe('Создать копию варианта')
+    await duplicate.trigger('click')
+    expect(variant.get('[aria-live="polite"]').text()).toContain('Новых тестовых вариантов: 1')
+    await address.trigger('click')
+    expect(contact.get('[aria-live="polite"]').text()).toContain('ул. Демонстрационная, 1')
+    await phone.trigger('click')
+    expect(contact.get('[aria-live="polite"]').text()).toContain('+375 00 000-00-00')
+    expect(contact.get('[aria-live="polite"]').text()).toContain('буфер не меняется')
+    expect(variant.get('[aria-live="polite"]').text()).toContain('Новых тестовых вариантов: 1')
+
+    const remove = examples.findAll('button').find(button => button.text() === 'Убрать из коллекции')!
+    const removeLine = examples.findAll('button').find(button => button.text() === 'Удалить позицию предложения')!
+    const archive = examples.findAll('button').find(button => button.text() === 'Перенести вариант в архив')!
     expect(remove.get('svg').classes()).toContain('lucide-trash-2')
+    expect(removeLine.get('svg').classes()).toContain('lucide-trash-2')
     expect(archive.get('svg').classes()).toContain('lucide-archive')
-    expect(remove.classes()).toContain('kitlane-button--danger')
-    expect(archive.classes()).not.toContain('kitlane-button--danger')
+    await remove.trigger('click')
+    expect(examples.text()).toContain('В каталоге остался')
+    expect(examples.text()).toContain('позиция есть в предложении')
+    await removeLine.trigger('click')
+    expect(examples.text()).toContain('Строка убрана из тестового предложения. Товар в каталоге не изменён.')
+    expect(examples.text()).toContain('вариант в активном списке')
     await archive.trigger('click')
-    expect(examples.get('[aria-live="polite"]').text()).toBe(
-      'Пример кнопки: Перенести позицию в архив. Тестовые данные не сохраняются.',
-    )
+    expect(examples.text()).toContain('Запись сохранена в архиве')
+    for (const label of ['Добавить позицию', 'Редактировать позицию', 'Применить изменения']) {
+      expect(examples.get('button[aria-label="' + label + '"]').get('svg').attributes('aria-hidden')).toBe('true')
+    }
+  })
+
+  it('uses a named disclosure with native actions and restores focus on Escape or action', async () => {
+    const guide = mount(DesignGuide, { attachTo: document.body })
+    try {
+      const area = guide.get('section[aria-labelledby="icons"]')
+      const toggle = area.get<HTMLButtonElement>('button[aria-controls="guide-icon-disclosure"]')
+      const group = area.get('#guide-icon-disclosure')
+      expect(toggle.attributes('aria-expanded')).toBe('false')
+      expect(group.attributes('role')).toBe('group')
+      expect(group.isVisible()).toBe(false)
+      toggle.element.focus()
+      await toggle.trigger('click')
+      expect(toggle.attributes('aria-expanded')).toBe('true')
+      expect(document.activeElement).toBe(toggle.element)
+      expect(group.isVisible()).toBe(true)
+      const actions = group.findAll<HTMLButtonElement>('button')
+      expect(actions).toHaveLength(2)
+      actions[0]!.element.focus()
+      await actions[0]!.trigger('keydown', { key: 'Escape' })
+      expect(toggle.attributes('aria-expanded')).toBe('false')
+      expect(document.activeElement).toBe(toggle.element)
+
+      await toggle.trigger('click')
+      await actions[0]!.trigger('click')
+      expect(toggle.attributes('aria-expanded')).toBe('false')
+      expect(document.activeElement).toBe(toggle.element)
+      expect(area.text()).toContain('создан новый вариант. Исходный сохранён')
+      expect(area.find('[role="menu"]').exists()).toBe(false)
+    } finally { guide.unmount() }
   })
 })
