@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, reactive, ref, useId, watch } from 'vue';
 import { ChevronDown, Search, SlidersHorizontal } from 'lucide-vue-next';
 import type { CatalogDecisionFilters as FilterState } from '../../services/catalog-decision-api';
 import BynSymbol from '../money/BynSymbol.vue';
@@ -76,6 +76,8 @@ const rangeError = (draft: RangeDraft) => {
 };
 const coolingRangeError = computed(() => rangeError(coolingRange));
 const retailRangeError = computed(() => rangeError(retailRange));
+const searchHintId = `catalog-search-hint-${useId()}`;
+const budgetErrorId = `catalog-budget-error-${useId()}`;
 const update = (patch: Partial<FilterState>) => emit('update:modelValue', { ...props.modelValue, ...patch });
 const updateRange = (name: RangeName, bound: keyof RangeDraft, value: string) => {
   const draft = name === 'cooling' ? coolingRange : retailRange;
@@ -101,14 +103,19 @@ const setWifi = (wifi: FilterState['wifi'] | undefined) => update({ wifi, hasWif
 <template>
   <section class="space-y-3 rounded-2xl border border-gray-200 bg-white p-3 shadow-sm md:p-4" aria-label="Быстрые фильтры">
     <div class="flex flex-wrap items-center gap-2">
-      <label v-if="!hideSearch" class="relative basis-full sm:basis-72 sm:flex-1"><Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" aria-hidden="true" /><input :value="modelValue.search ?? ''" class="w-full rounded-xl border border-gray-200 py-2.5 pl-10 pr-3 text-sm outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-100" placeholder="Модель, бренд или 7 кВт" aria-label="Поиск модели, бренда или номинальной мощности" aria-describedby="catalog-search-hint" @input="update({ search: ($event.target as HTMLInputElement).value || undefined })" /></label>
+      <label v-if="!hideSearch" class="relative basis-full sm:basis-72 sm:flex-1">
+        <Search class="catalog-search-icon pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2" aria-hidden="true" />
+        <input :value="modelValue.search ?? ''" class="kitlane-control catalog-search-control" placeholder="Модель, бренд или 7 кВт"
+          aria-label="Поиск модели, бренда или номинальной мощности" :aria-describedby="searchHintId"
+          @input="update({ search: ($event.target as HTMLInputElement).value || undefined })" />
+      </label>
       <button type="button" :class="modelValue.isInverter ? 'border-brand-600 bg-brand-50 text-brand-800' : 'border-gray-200 text-gray-700'" class="inline-flex min-h-10 shrink-0 items-center justify-center rounded-xl border px-3 text-sm transition" :aria-pressed="Boolean(modelValue.isInverter)" @click="update({ isInverter: modelValue.isInverter ? undefined : true })">Только инвертор</button>
       <div class="inline-flex overflow-hidden rounded-xl border border-gray-200" aria-label="Наличие">
         <button type="button" class="min-h-10 border-r border-gray-200 px-3 text-sm transition" :class="!modelValue.includeOrderable ? 'bg-brand-600 text-white' : 'text-gray-700'" :aria-pressed="!modelValue.includeOrderable" @click="update({ includeOrderable: false })">В наличии</button>
         <button type="button" class="min-h-10 px-3 text-sm transition" :class="modelValue.includeOrderable ? 'bg-brand-600 text-white' : 'text-gray-700'" :aria-pressed="Boolean(modelValue.includeOrderable)" @click="update({ includeOrderable: true })">Все</button>
       </div>
     </div>
-    <p v-if="!hideSearch" id="catalog-search-hint" class="text-xs text-gray-500">«7 кВт» — номинальная мощность охлаждения 7 кВт. Класс БТЕ/ч выбирайте кнопками ниже.</p>
+    <p v-if="!hideSearch" :id="searchHintId" class="kitlane-hint">«7 кВт» — номинальная мощность охлаждения 7 кВт. Класс БТЕ/ч выбирайте кнопками ниже.</p>
 
     <div class="flex flex-wrap items-end gap-x-3 gap-y-3 sm:gap-x-5">
       <div class="min-w-0 basis-full space-y-1.5 xl:basis-auto xl:flex-1">
@@ -118,16 +125,16 @@ const setWifi = (wifi: FilterState['wifi'] | undefined) => update({ wifi, hasWif
         </div>
       </div>
       <div class="space-y-1.5">
-        <p class="flex items-center gap-1 text-xs font-semibold text-gray-500">Бюджет, <BynSymbol /></p>
+        <p class="kitlane-label flex items-center gap-1">Бюджет, <BynSymbol /></p>
         <div class="flex items-center gap-2 text-sm">
-          <input :value="retailRange.min" type="number" min="0" step="1" placeholder="От" aria-label="Бюджет от, BYN" class="w-[4.5rem] rounded-lg border border-gray-200 px-2 py-2 sm:w-24 sm:px-3" :aria-invalid="Boolean(retailRangeError)" @input="updateRange('retail', 'min', ($event.target as HTMLInputElement).value)" />
+          <input :value="retailRange.min" type="number" inputmode="numeric" min="0" step="1" placeholder="От" aria-label="Бюджет от, BYN" class="kitlane-control kitlane-control--compact catalog-budget-control" :aria-invalid="Boolean(retailRangeError)" :aria-describedby="retailRangeError ? budgetErrorId : undefined" @input="updateRange('retail', 'min', ($event.target as HTMLInputElement).value)" />
           <span aria-hidden="true">—</span>
-          <input :value="retailRange.max" type="number" min="0" step="1" placeholder="До" aria-label="Бюджет до, BYN" class="w-[4.5rem] rounded-lg border border-gray-200 px-2 py-2 sm:w-24 sm:px-3" :aria-invalid="Boolean(retailRangeError)" @input="updateRange('retail', 'max', ($event.target as HTMLInputElement).value)" />
+          <input :value="retailRange.max" type="number" inputmode="numeric" min="0" step="1" placeholder="До" aria-label="Бюджет до, BYN" class="kitlane-control kitlane-control--compact catalog-budget-control" :aria-invalid="Boolean(retailRangeError)" :aria-describedby="retailRangeError ? budgetErrorId : undefined" @input="updateRange('retail', 'max', ($event.target as HTMLInputElement).value)" />
         </div>
       </div>
       <button type="button" class="inline-flex min-h-10 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold sm:gap-2 sm:px-3 sm:text-sm" :class="expanded || extraCount ? 'border-brand-300 bg-brand-50 text-brand-800' : 'border-gray-200 text-gray-700'" :aria-expanded="expanded" aria-controls="catalog-extra-filters" @click="expanded = !expanded"><SlidersHorizontal class="h-4 w-4" />Все фильтры<span v-if="extraCount" class="rounded-full bg-brand-100 px-1.5 text-xs">{{ extraCount }}</span><ChevronDown class="h-4 w-4 transition-transform" :class="expanded ? 'rotate-180' : ''" /></button>
     </div>
-    <p v-if="retailRangeError" class="text-xs text-red-600" role="alert">{{ retailRangeError }}</p>
+    <p v-if="retailRangeError" :id="budgetErrorId" class="kitlane-hint" data-state="error" role="alert">{{ retailRangeError }}</p>
 
     <div v-show="expanded" id="catalog-extra-filters" class="space-y-4 border-t border-gray-100 pt-4">
     <div class="space-y-1.5">
@@ -180,3 +187,9 @@ const setWifi = (wifi: FilterState['wifi'] | undefined) => update({ wifi, hasWif
     </div>
   </section>
 </template>
+
+<style scoped>
+.catalog-search-icon { color: var(--kitlane-muted); }
+.catalog-search-control { padding-inline-start: 2.25rem; }
+.catalog-budget-control { width: 6rem; }
+</style>
