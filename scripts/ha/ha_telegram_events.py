@@ -14,8 +14,8 @@ from typing import Any, Mapping, Sequence
 STATE_VERSION = 1
 SNAPSHOT_STATES = {"healthy", "degraded", "critical", "monitoring_error"}
 NODE_LABELS = {
-    "mvn-api": "🇳🇱 Нидерланды — mvn-api",
-    "zakup": "🇧🇾 Беларусь — zakup",
+    "mvn-api": "🇳🇱 API NL",
+    "zakup": "🇧🇾 API BY",
 }
 
 
