@@ -7,6 +7,7 @@ import { ORDER_WORK_FILTERS, type OrderWorkFilter } from './order-work-filters';
 import OrdersTabSwitcher from './OrdersTabSwitcher.vue';
 import OrdersViewToggle from './OrdersViewToggle.vue';
 import ManagerContextHeader from '../manager/ManagerContextHeader.vue';
+import KitlaneActionButton from '../ui/KitlaneActionButton.vue';
 import OrderDropTargets from './OrderDropTargets.vue';
 import { useSharedOrderBoardDrag } from '../../composables/useOrderBoardDrag';
 
@@ -38,7 +39,7 @@ const drag = useSharedOrderBoardDrag();
 watch(() => drag?.source.value, source => { if (source) filtersOpen.value = false; }, { flush: 'sync' });
 const toolbar = ref<HTMLElement | null>(null);
 const searchInput = ref<HTMLInputElement | null>(null);
-const toggleButton = ref<HTMLButtonElement | null>(null);
+const toggleButton = ref<InstanceType<typeof KitlaneActionButton> | null>(null);
 const summary = computed(() => [
   { all: 'Все клиенты', b2b: 'B2B', b2c: 'B2C' }[segment.value],
   assignedToMe.value ? 'Мои заказы' : '',
@@ -71,10 +72,10 @@ onBeforeUnmount(() => document.removeEventListener('click', outside, true));
     <div class="orders-primary-controls">
       <OrderDropTargets v-if="drag?.source.value" :drag="drag" @move="emit('move', $event)" />
       <div v-else class="min-w-0 flex-1"><slot name="queues" /></div>
-      <button ref="toggleButton" type="button" class="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-gray-200 px-2 text-sm text-gray-700 dark:border-slate-600 dark:text-slate-200"
+      <KitlaneActionButton ref="toggleButton" density="compact" class="min-w-11 shrink-0"
         title="Поиск и фильтры" aria-label="Поиск и фильтры" :aria-expanded="filtersOpen" aria-controls="orders-options" @click="filtersOpen ? closeFilters() : openFilters()">
-        <X v-if="filtersOpen" class="h-4 w-4" /><Search v-else class="h-4 w-4" /><span class="orders-search-label">{{ filtersOpen ? 'Закрыть' : 'Поиск и фильтры' }}</span>
-      </button>
+        <X v-if="filtersOpen" class="h-4 w-4" aria-hidden="true" /><Search v-else class="h-4 w-4" aria-hidden="true" /><span class="orders-search-label">{{ filtersOpen ? 'Закрыть' : 'Поиск и фильтры' }}</span>
+      </KitlaneActionButton>
     </div>
     <div class="orders-secondary-controls">
       <OrdersTabSwitcher v-model="segment" />
@@ -83,10 +84,10 @@ onBeforeUnmount(() => document.removeEventListener('click', outside, true));
     </div>
     <section v-show="filtersOpen" id="orders-options" aria-label="Поиск и настройки заказов" class="orders-filter-panel space-y-3 text-sm" @keydown.esc.stop.prevent="closeFilters">
       <form class="relative" role="search" @submit.prevent="emit('searchNow')">
-        <Search class="pointer-events-none absolute left-3 top-3 h-4 w-4 text-gray-500" />
+        <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-500" aria-hidden="true" />
         <input ref="searchInput" v-model="search" type="search" aria-label="Поиск заказов" placeholder="Клиент, телефон, УНП, название или номер заказа"
-          class="h-10 w-full min-w-0 rounded-lg border border-gray-300 bg-white pl-9 pr-10 text-sm text-gray-900 dark:border-slate-600 dark:bg-slate-900 dark:text-white" />
-        <button v-if="search" type="button" aria-label="Очистить поиск заказов" class="absolute right-1 top-1 rounded p-2 text-gray-500" @click="search = ''"><X class="h-4 w-4" /></button>
+          class="h-11 w-full min-w-0 rounded-lg border border-gray-300 bg-white pl-9 pr-[3.1rem] text-sm text-gray-900 dark:border-slate-600 dark:bg-slate-900 dark:text-white" />
+        <KitlaneActionButton v-if="search" density="compact" aria-label="Очистить поиск заказов" class="absolute inset-y-0 right-0 min-w-11" @click="search = ''"><X class="h-4 w-4" aria-hidden="true" /></KitlaneActionButton>
       </form>
       <p v-if="search.trim()" class="text-xs text-gray-500">Поиск во всех очередях. Очередь указана рядом с заказом.</p>
       <div class="flex flex-wrap items-center gap-2">
@@ -105,14 +106,14 @@ onBeforeUnmount(() => document.removeEventListener('click', outside, true));
         <slot name="filters" />
       </div>
       <div class="flex flex-wrap items-center gap-x-3 gap-y-2 border-t pt-2 text-xs dark:border-slate-700">
-        <button v-if="hasActiveFilters" type="button" class="inline-flex min-h-9 items-center gap-1 hover:underline" @click="emit('reset')"><X class="h-3 w-3" /> Сбросить фильтры</button>
+        <KitlaneActionButton v-if="hasActiveFilters" density="compact" @click="emit('reset')"><X class="h-4 w-4" aria-hidden="true" /> Сбросить фильтры</KitlaneActionButton>
         <template v-if="view === 'list'">
           <button type="button" class="min-h-9 text-brand-700 disabled:opacity-50 dark:text-brand-300" :disabled="!visibleCount || loading || loadFailed" @click="emit('selectAll')">Выбрать показанные</button>
           <template v-if="selectedCount"><span>Выбрано: {{ selectedCount }}</span><button type="button" class="min-h-9" @click="emit('clearSelection')">Снять выбор</button></template>
         </template>
         <button v-if="selectedCount" type="button" class="inline-flex min-h-9 items-center gap-1 text-brand-700 disabled:opacity-50 dark:text-brand-300" :disabled="transferLoading" @click="emit('export')"><Download class="h-4 w-4" /> Экспорт {{ selectedCount }}</button>
         <button type="button" class="inline-flex min-h-9 items-center gap-1.5 text-gray-600 disabled:opacity-50 dark:text-slate-300" :disabled="transferLoading" @click="emit('import')"><Upload class="h-4 w-4" /> Импорт заказов</button>
-        <button type="button" class="ml-auto min-h-9 rounded-lg bg-brand-600 px-3 text-sm font-semibold text-white" aria-label="Закрыть фильтры" @click="closeFilters">К заказам</button>
+        <KitlaneActionButton density="compact" variant="primary" class="ml-auto" aria-label="Закрыть фильтры" @click="closeFilters">К заказам</KitlaneActionButton>
       </div>
       <p v-if="workFilter === 'unpaid'" class="text-xs text-gray-500">Остаток — сумма заказа за вычетом оплат. Он не означает просрочку платежа.</p>
       <p v-else-if="workFilter === 'planning'" class="text-xs text-gray-500">Согласованные предложения и заказы, для которых нужно назначить работы.</p>
