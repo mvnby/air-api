@@ -43,8 +43,12 @@ def test_primary_change_is_immediate_and_names_both_locations():
     )
 
     assert decision.kind == "primary_changed"
-    assert "Было: 🇳🇱 Нидерланды — mvn-api" in decision.message
-    assert "Стало: 🇧🇾 Беларусь — zakup" in decision.message
+    assert "Было: 🇳🇱 API NL" in decision.message
+    assert "Стало: 🇧🇾 API BY" in decision.message
+    assert "mvn-api" not in decision.message
+    assert "zakup" not in decision.message
+    assert decision.state["last_confirmed"]["primary"] == "zakup"
+    assert decision.state["last_confirmed"]["standby"] == "mvn-api"
     assert "Причина переключения пока не подтверждена" in decision.message
     assert "отставание WAL 0 байт" in decision.message
 
@@ -112,8 +116,8 @@ def test_monitoring_error_alerts_only_after_two_failures_then_recovers():
     assert first.kind is None
     assert second.kind == "monitoring_error"
     assert "Это не означает, что PostgreSQL остановлен" in second.message
-    assert "Primary: 🇳🇱 Нидерланды — mvn-api" in second.message
-    assert "нет ответа от 🇧🇾 Беларусь — zakup" in second.message
+    assert "Primary: 🇳🇱 API NL" in second.message
+    assert "нет ответа от 🇧🇾 API BY" in second.message
     assert "Connection closed" not in second.message
     assert repeated.kind is None
     assert recovered.kind == "monitoring_recovered"
