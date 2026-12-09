@@ -2,22 +2,13 @@
 import { Archive, Check, Copy, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-vue-next'
 import { reactive, ref } from 'vue'
 import GuideButtonsSection from './GuideButtonsSection.vue'
+import GuideFieldsSection from './GuideFieldsSection.vue'
 import PersonalOfferOptionFields from '../components/personal-offers/PersonalOfferOptionFields.vue'
 import type { DraftOption } from '../services/personal-offers'
 
 const dark = ref(false)
 const lastIconAction = ref('')
 const draft = reactive<DraftOption>({ product_id: 1, price_byn: '1290', note: null })
-const density = [
-  { id: 'normal', title: 'Обычные поля', usage: 'Самостоятельная форма или первый шаг.' },
-  { id: 'compact', title: 'Компактные поля', usage: 'Повторяющиеся строки, таблицы и карточки.' },
-] as const
-const states = [
-  { id: 'normal', label: 'Обычное', text: 'Укажите внутреннее название.' },
-  { id: 'error', label: 'Ошибка', value: '-10', text: 'Введите цену больше нуля.' },
-  { id: 'success', label: 'Проверено', value: '1290', text: 'Цена прошла проверку.' },
-  { id: 'disabled', label: 'Недоступно', value: 'Действующий тариф', text: 'Тариф нельзя менять после выпуска счёта.' },
-] as const
 const iconActions = [
   { icon: Plus, name: 'Plus', label: 'Добавить позицию', role: 'primary', usage: 'Добавление, не копирование.' },
   { icon: Pencil, name: 'Pencil', label: 'Редактировать позицию', role: 'neutral', usage: 'Изменение существующей позиции.' },
@@ -51,36 +42,7 @@ const iconActions = [
 
       <GuideButtonsSection />
 
-      <section class="guide-section" aria-labelledby="density">
-        <header><span>02 / ПЛОТНОСТЬ</span><h2 id="density">Два размера, один принцип</h2></header>
-        <div class="guide-grid">
-          <div v-for="example in density" :key="example.id" class="guide-card">
-            <h3>{{ example.title }}</h3>
-            <p class="guide-description">{{ example.usage }}</p>
-            <div class="kitlane-field" :class="{ 'kitlane-field--compact': example.id === 'compact' }">
-              <label class="kitlane-label" :for="'title-' + example.id">Наименование</label>
-              <input :id="'title-' + example.id" class="kitlane-control" :class="{ 'kitlane-control--compact': example.id === 'compact' }" placeholder="Например, монтаж" :aria-describedby="'hint-title-' + example.id" />
-              <p :id="'hint-title-' + example.id" class="kitlane-hint">Название будет видно в документе.</p>
-              <label class="kitlane-label" :for="'type-' + example.id">Тип позиции</label>
-              <select :id="'type-' + example.id" class="kitlane-control" :class="{ 'kitlane-control--compact': example.id === 'compact' }"><option>Товар</option><option>Услуга</option></select>
-              <label class="kitlane-label" :for="'note-' + example.id">Пояснение</label>
-              <textarea :id="'note-' + example.id" class="kitlane-control" :class="{ 'kitlane-control--compact': example.id === 'compact' }" rows="2" placeholder="Например, доставка включена" />
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section class="guide-section" aria-labelledby="states">
-        <header><span>03 / СОСТОЯНИЯ</span><h2 id="states">Подсказка отвечает на вопрос «что дальше?»</h2></header>
-        <div class="guide-grid guide-card">
-          <div v-for="state in states" :key="state.id" class="kitlane-field">
-            <label class="kitlane-label" :for="'state-' + state.id">{{ state.label }}</label>
-            <input :id="'state-' + state.id" class="kitlane-control" :value="'value' in state ? state.value : undefined" :disabled="state.id === 'disabled'" :aria-invalid="state.id === 'error' ? 'true' : undefined" :data-state="state.id" :aria-describedby="'hint-' + state.id" />
-            <p :id="'hint-' + state.id" class="kitlane-hint" :data-state="state.id">{{ state.text }}</p>
-          </div>
-          <p class="kitlane-hint guide-full">Нажмите Tab или кликните по полю, чтобы проверить кольцо фокуса.</p>
-        </div>
-      </section>
+      <GuideFieldsSection />
 
       <section class="guide-section" aria-labelledby="icons">
         <header><span>04 / ИКОНКИ</span><h2 id="icons">Одна иконка для одного смысла</h2></header>
@@ -116,7 +78,7 @@ const iconActions = [
         <div class="guide-card grid grid-cols-1 gap-3 lg:grid-cols-[auto_minmax(0,1.3fr)_minmax(0,1fr)]">
           <PersonalOfferOptionFields :option="draft" title="Инверторный кондиционер 3,5 кВт" :is-package="false" />
         </div>
-        <p class="guide-description">Здесь работает тот же Vue-компонент, что в карточке варианта. Данные демонстрационные.</p>
+        <p class="guide-description">Здесь работает тот же Vue-компонент, что в карточке варианта. Нажмите «Добавить пояснение»: появится поле, и фокус перейдёт в него. Данные демонстрационные.</p>
       </section>
       <footer>Токены → базовые элементы → составные блоки. Переносим существующие экраны на общие правила постепенно.</footer>
     </main>
@@ -146,7 +108,6 @@ h3 { font-weight: 720; }
 .guide-card { min-width: 0; padding: 1rem; border: 1px solid var(--kitlane-border); border-radius: var(--kitlane-card-radius); background: var(--kitlane-surface); }
 .guide-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 0.75rem 1rem; }
 .guide-grid > * { min-width: 0; }
-.guide-full { grid-column: 1 / -1; }
 .guide-stack { display: grid; gap: 0.65rem; }
 .guide-nav { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; margin-block: 0.75rem; }
 .guide-nav a { display: inline-flex; align-items: center; min-height: var(--kitlane-control-size); }
@@ -154,7 +115,6 @@ h3 { font-weight: 720; }
 .guide-icon-example > button { flex-shrink: 0; }
 .guide-icon-example h3 { font-size: 0.875rem; }
 .guide-description { color: var(--kitlane-muted); font-size: 0.85rem; }
-.guide-card > .guide-description + .kitlane-field { margin-top: 0.55rem; }
 .guide-section > .guide-description { margin-top: 0.5rem; }
 .guide footer { margin-top: 2rem; padding-top: 1rem; border-top: 1px solid var(--kitlane-border); color: var(--kitlane-muted); font-size: 0.85rem; }
 </style>
