@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Archive, Check, Copy, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-vue-next'
 import { reactive, ref } from 'vue'
+import KitlaneActionButton from '../components/ui/KitlaneActionButton.vue'
 import PersonalOfferOptionFields from '../components/personal-offers/PersonalOfferOptionFields.vue'
 import type { DraftOption } from '../services/personal-offers'
 
@@ -77,10 +78,10 @@ const iconActions = [
         <div class="guide-card guide-stack">
           <div v-for="example in density" :key="example.id" class="guide-buttons">
             <span class="guide-description">{{ example.id === 'compact' ? 'Компактные' : 'Обычные' }}</span>
-            <button type="button" class="kitlane-button kitlane-button--primary" :class="{ 'kitlane-button--compact': example.id === 'compact' }" @click="lastAction = 'Применить'"><Check :size="example.id === 'compact' ? 16 : 20" aria-hidden="true" focusable="false" />Применить</button>
-            <button type="button" class="kitlane-button" :class="{ 'kitlane-button--compact': example.id === 'compact' }" @click="lastAction = 'Отмена'">Отмена</button>
-            <button type="button" class="kitlane-button kitlane-button--danger" :class="{ 'kitlane-button--compact': example.id === 'compact' }" @click="lastAction = 'Удалить'"><Trash2 :size="example.id === 'compact' ? 16 : 20" aria-hidden="true" focusable="false" />Удалить</button>
-            <button type="button" class="kitlane-button" :class="{ 'kitlane-button--compact': example.id === 'compact' }" disabled>Недоступно</button>
+            <KitlaneActionButton variant="primary" :density="example.id === 'compact' ? 'compact' : 'normal'" @click="lastAction = 'Применить'"><Check :size="example.id === 'compact' ? 16 : 20" aria-hidden="true" focusable="false" />Применить</KitlaneActionButton>
+            <KitlaneActionButton :density="example.id === 'compact' ? 'compact' : 'normal'" @click="lastAction = 'Отмена'">Отмена</KitlaneActionButton>
+            <KitlaneActionButton variant="danger" :density="example.id === 'compact' ? 'compact' : 'normal'" @click="lastAction = 'Удалить'"><Trash2 :size="example.id === 'compact' ? 16 : 20" aria-hidden="true" focusable="false" />Удалить</KitlaneActionButton>
+            <KitlaneActionButton :density="example.id === 'compact' ? 'compact' : 'normal'" disabled>Недоступно</KitlaneActionButton>
           </div>
           <p role="status" class="kitlane-hint" data-state="success">{{ lastAction ? 'Нажата кнопка: ' + lastAction + '. Тестовые данные не сохраняются.' : '' }}</p>
           <a class="kitlane-link" href="#selection">Перейти к примеру строки предложения</a>
