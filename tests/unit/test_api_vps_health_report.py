@@ -31,6 +31,8 @@ def _environment(tmp_path):
 
 def _run(tmp_path, *, output="", status=0, public_only=False):
     script_args = ["--public-only"] if public_only else []
+    # The runner checks for curl even when public probes are disabled.
+    _executable(tmp_path / "curl", "exit 97\n")
     _executable(
         tmp_path / "ssh",
         'cat >/dev/null\nprintf "%s\\n" "$FAKE_OUTPUT"\nexit "$FAKE_STATUS"\n',
