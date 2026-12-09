@@ -99,6 +99,11 @@ describe('CatalogDecisionFilters', () => {
       expect([min, max].map(input => input!.attributes('aria-describedby'))).toEqual([alert.attributes('id'), alert.attributes('id')]);
       expect([min, max].map(input => input!.attributes('aria-invalid'))).toEqual(['true', 'true']);
       expect(min!.classes()).toContain('kitlane-control--compact');
+      for (const input of [min!, max!]) {
+        expect(input.element.type).toBe('number');
+        expect(input.attributes('step')).toBe('1');
+        expect(input.attributes('inputmode')).toBeUndefined();
+      }
       expect(max!.element.value).toBe('0500');
     }
     expect(first.get('[role="alert"]').attributes('id')).not.toBe(second.get('[role="alert"]').attributes('id'));
@@ -110,6 +115,9 @@ describe('CatalogDecisionFilters', () => {
     expect(min!.attributes('aria-invalid')).toBe('false');
     await min!.setValue('');
     expect(first.emitted('update:modelValue')?.at(-1)?.[0]).toMatchObject({ retailMinByn: undefined, retailMaxByn: 500 });
+    await max!.setValue('500.25');
+    expect(max!.element.value).toBe('500.25');
+    expect(first.emitted('update:modelValue')?.at(-1)?.[0]).toMatchObject({ retailMinByn: undefined, retailMaxByn: 500.25 });
     host.unmount();
   });
 
