@@ -288,6 +288,11 @@ run_ssh_checks() {
   fi
   ssh_cmd+=("${API_SSH_USER}@${API_SSH_HOST}")
 
+  if [[ -z "${TMP_DIR}" ]]; then
+    TMP_DIR="$(mktemp -d)"
+  fi
+  local ssh_log="${TMP_DIR}/ssh-health.log"
+
   log ssh "running optional host checks on ${API_SSH_USER}@${API_SSH_HOST}:${API_SSH_PORT}"
   if "${ssh_cmd[@]}" bash -s -- \
     "${API_PROJECT_DIR}" \
@@ -302,7 +307,7 @@ run_ssh_checks() {
     "${CHECK_BACKUPS}" \
     "${API_TLS_HOST}" \
     "${api_compose_service_checks_arg}" \
-    "${API_LOCAL_HEALTH_URL}" <<'REMOTE'
+    "${API_LOCAL_HEALTH_URL}" 2>&1 <<'REMOTE' | tee "${ssh_log}"
 set -euo pipefail
 
 PROJECT_DIR="$1"
@@ -400,7 +405,7 @@ check_pct "inode" "${inode_pct}" "${INODE_WARN_PCT}" "${INODE_CRITICAL_PCT}" "${
 
 if ! command -v docker >/dev/null 2>&1; then
   remote_fail "docker is not installed"
-elif ! docker compose version >/dev/null 2>&1; then
+elif ! docker compose version </dev/null >/dev/null 2>&1; then
   remote_fail "docker compose is not available"
 elif [[ -d "${PROJECT_DIR}" && -f "${PROJECT_DIR}/${COMPOSE_FILE}" ]]; then
   cd "${PROJECT_DIR}"
@@ -427,14 +432,14 @@ elif [[ -d "${PROJECT_DIR}" && -f "${PROJECT_DIR}/${COMPOSE_FILE}" ]]; then
   done
   API_COMPOSE_SERVICE_CHECKS="${resolved_service_checks[*]}"
 
-  if compose_ps_output="$("${COMPOSE[@]}" ps 2>&1)"; then
+  if compose_ps_output="$("${COMPOSE[@]}" ps </dev/null 2>&1)"; then
     remote_ok "docker compose ps succeeded"
     print_prefixed compose "${compose_ps_output}"
   else
     remote_fail "docker compose ps failed: ${compose_ps_output}"
   fi
 
-  running_services="$("${COMPOSE[@]}" ps --services --filter status=running 2>/dev/null || true)"
+  running_services="$("${COMPOSE[@]}" ps --services --filter status=running </dev/null 2>/dev/null || true)"
   for service in ${API_COMPOSE_SERVICE_CHECKS}; do
     if printf '%s\n' "${running_services}" | grep -Fxq "${service}"; then
       remote_ok "container running: ${service}"
@@ -443,7 +448,7 @@ elif [[ -d "${PROJECT_DIR}" && -f "${PROJECT_DIR}/${COMPOSE_FILE}" ]]; then
     fi
   done
 
-  if "${COMPOSE[@]}" exec -T db sh -lc 'pg_isready -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" >/dev/null' >/dev/null 2>&1; then
+  if "${COMPOSE[@]}" exec -T db sh -lc 'pg_isready -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" >/dev/null' </dev/null >/dev/null 2>&1; then
     remote_ok "Postgres pg_isready passed inside db container"
   else
     remote_fail "Postgres pg_isready failed inside db container"
@@ -475,7 +480,7 @@ PY
     remote_warn "curl is not installed on host; localhost app health skipped"
   fi
 
-  if media_storage_output="$("${COMPOSE[@]}" exec -T "${APP_SERVICE}" python3 scripts/check_media_storage_config.py --require-object-storage --expected-public-base-url https://cdn.mvn.by 2>&1)"; then
+  if media_storage_output="$("${COMPOSE[@]}" exec -T "${APP_SERVICE}" python3 scripts/check_media_storage_config.py --require-object-storage --expected-public-base-url https://cdn.mvn.by </dev/null 2>&1)"; then
     print_prefixed media "${media_storage_output}"
     remote_ok "media storage config uses object storage for all runtime media classes"
   else
@@ -593,7 +598,20 @@ fi
 remote_log summary "status=passed critical_failures=0 warnings=${remote_warnings}"
 REMOTE
   then
-    ok "optional SSH host checks passed"
+    # SSH can return zero after an incomplete remote shell. Require the report
+    # terminator as well as a successful exit, and reject contradictory output.
+    if awk '
+      /^\[api-vps\]\[ssh:fail\] / { failures++ }
+      /^\[api-vps\]\[ssh:summary\] / {
+        summaries++
+        if ($0 ~ /^\[api-vps\]\[ssh:summary\] status=passed critical_failures=0 warnings=[0-9]+$/) passed++
+      }
+      END { exit !(summaries == 1 && passed == 1 && failures == 0) }
+    ' "${ssh_log}"; then
+      ok "optional SSH host checks passed"
+    else
+      fail "optional SSH host checks did not return a consistent passing remote summary"
+    fi
   else
     fail "optional SSH host checks failed"
   fi
