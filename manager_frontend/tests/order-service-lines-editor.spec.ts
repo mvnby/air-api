@@ -111,6 +111,10 @@ describe('OrderServiceLinesEditor compact rows', () => {
     await wrapper.getComponent(ServiceDescriptionModeSwitch).get('button[aria-pressed="false"]').trigger('click');
     expect(wrapper.emitted('descriptionMode')).toEqual([[{ index: 1, mode: 'full' }]]);
     expect(wrapper.emitted('remove')).toBeUndefined();
+    expect(wrapper.get('[data-order-usage="order_service_edit"]').classes()).toContain('kitlane-button--compact');
+    expect(wrapper.get('[data-order-usage="order_service_remove"]').classes()).toContain('kitlane-button--danger');
+    expect(wrapper.findAll('input[type="number"]').every(field => field.classes().includes('kitlane-control--compact'))).toBe(true);
+    expect(wrapper.get('[data-testid="service-client-description"]').classes()).toContain('kitlane-control--compact');
     await wrapper.get('[data-testid="service-client-description"]').setValue('Монтаж лесов; трасса до 5 метров');
     expect(lines[1]!.description).toBe('Монтаж лесов; трасса до 5 метров');
   });

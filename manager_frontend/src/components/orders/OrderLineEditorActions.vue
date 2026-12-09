@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Check, Trash2 } from 'lucide-vue-next';
+import { Check, Plus, Trash2 } from 'lucide-vue-next';
 import { computed, inject, onMounted, shallowRef } from 'vue';
 import { orderLineKeyboardFooterKey } from '../../composables/useOrderKeyboardViewport';
 
@@ -11,6 +11,7 @@ const props = defineProps<{
   removeUsage?: string;
   inlineInset?: boolean;
   inFlow?: boolean;
+  add?: boolean;
 }>();
 defineEmits<{ commit: []; cancel: []; remove: [] }>();
 
@@ -30,9 +31,9 @@ const footer = computed(() => !props.inFlow && row.value && layout?.activeForm.v
       class="z-30 flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 bg-white px-3 py-2 shadow-[0_-3px_10px_-6px_rgba(15,23,42,0.3)] dark:border-slate-700 dark:bg-slate-950"
       :class="{ 'sticky bottom-0': !inFlow && !layout?.activeForm.value, '-mx-3 -mb-3 mt-3': !footer && inlineInset }"
     >
-      <button v-if="removeLabel" type="button" class="mr-auto inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-red-200 bg-red-50 text-red-600 hover:bg-red-100 focus-visible:ring-2 focus-visible:ring-red-500 dark:border-red-900 dark:bg-red-950/30 dark:text-red-400" :aria-label="removeLabel" :title="removeLabel" :data-order-usage="removeUsage" @click="$emit('remove')"><Trash2 class="h-5 w-5 shrink-0" aria-hidden="true" /></button>
-      <button type="button" class="btn-mini-outline min-h-11 justify-center" :aria-label="cancelAriaLabel" @click="$emit('cancel')">Отмена</button>
-      <button type="button" class="btn-mini min-h-11 justify-center" :aria-label="commitAriaLabel" @click="$emit('commit')"><Check class="h-5 w-5 shrink-0" aria-hidden="true" /><template v-if="footer && commitLabel === 'Добавить товар'"><span class="md:hidden">Добавить</span><span class="hidden md:inline">{{ commitLabel }}</span></template><template v-else>{{ commitLabel }}</template></button>
+      <button v-if="removeLabel" type="button" class="kitlane-button kitlane-button--compact kitlane-button--danger mr-auto h-11 w-11 shrink-0 p-0" :aria-label="removeLabel" :title="removeLabel" :data-order-usage="removeUsage" @click="$emit('remove')"><Trash2 class="h-5 w-5 shrink-0" aria-hidden="true" /></button>
+      <button type="button" class="kitlane-button kitlane-button--compact min-h-11" :aria-label="cancelAriaLabel" @click="$emit('cancel')">Отмена</button>
+      <button type="button" class="kitlane-button kitlane-button--compact kitlane-button--primary min-h-11" :aria-label="commitAriaLabel" @click="$emit('commit')"><component :is="add ? Plus : Check" class="h-4 w-4 shrink-0" aria-hidden="true" /><template v-if="footer && commitLabel === 'Добавить товар'"><span class="md:hidden">Добавить</span><span class="hidden md:inline">{{ commitLabel }}</span></template><template v-else>{{ commitLabel }}</template></button>
     </div>
   </Teleport>
 </template>

@@ -172,7 +172,7 @@ describe('OrderProductLinesEditor compact mode', () => {
     expect((nameField.element as HTMLTextAreaElement).value).toBe(title);
     expect(nameField.classes()).toContain('min-w-0');
     expect(nameField.classes()).toContain('w-full');
-    expect(wrapper.findAll('input[type="number"]').every((input) => input.classes().includes('min-w-0'))).toBe(true);
+    expect(wrapper.findAll('input[type="number"]').every((input) => input.classes().includes('kitlane-control'))).toBe(true);
   });
 
   it('opens a newly appended empty line and closes when the edited line leaves the array', async () => {
@@ -216,8 +216,16 @@ describe('proposal product draft lifecycle', () => {
     const wrapper = mount(OrderProductLinesEditor, { attachTo: document.body, props: props([draft]) });
     await wrapper.get('[aria-label="Добавить товар #1"]').trigger('click');
     await flushPromises();
-    expect(document.activeElement).toBe(wrapper.get('input[aria-invalid="true"]').element);
-    expect(wrapper.get('[role="alert"]').text()).toBe('Целое число больше 0');
+    const quantity = wrapper.get('input[name="quantity"]');
+    const alert = wrapper.get('[role="alert"]');
+    expect(document.activeElement).toBe(quantity.element);
+    expect(quantity.attributes('inputmode')).toBe('numeric');
+    expect(quantity.attributes('aria-invalid')).toBe('true');
+    expect(quantity.attributes('aria-describedby')).toBe(alert.attributes('id'));
+    expect(quantity.classes()).toContain('kitlane-control--compact');
+    expect(alert.attributes('data-state')).toBe('error');
+    expect(alert.text()).toBe('Целое число больше 0');
+    expect(wrapper.get('[name="client_description"]').classes()).toContain('kitlane-control--compact');
     expect(wrapper.emitted('focus')).toBeUndefined();
     expect(committedLines(wrapper.props('lines'))).toHaveLength(0);
     wrapper.unmount();

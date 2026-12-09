@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { Archive, Check, Copy, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-vue-next'
 import { reactive, ref } from 'vue'
 import PersonalOfferOptionFields from '../components/personal-offers/PersonalOfferOptionFields.vue'
 import type { DraftOption } from '../services/personal-offers'
 
 const dark = ref(false)
 const lastAction = ref('')
+const lastIconAction = ref('')
 const draft = reactive<DraftOption>({ product_id: 1, price_byn: '1290', note: null })
 const density = [
   { id: 'normal', title: 'Обычные поля', usage: 'Самостоятельная форма или первый шаг.' },
@@ -15,6 +17,15 @@ const states = [
   { id: 'error', label: 'Ошибка', value: '-10', text: 'Введите цену больше нуля.' },
   { id: 'success', label: 'Проверено', value: '1290', text: 'Цена прошла проверку.' },
   { id: 'disabled', label: 'Недоступно', value: 'Действующий тариф', text: 'Тариф нельзя менять после выпуска счёта.' },
+] as const
+const iconActions = [
+  { icon: Plus, name: 'Plus', label: 'Добавить позицию', role: 'primary', usage: 'Добавление, не копирование.' },
+  { icon: Pencil, name: 'Pencil', label: 'Редактировать позицию', role: 'neutral', usage: 'Изменение существующей позиции.' },
+  { icon: Trash2, name: 'Trash2', label: 'Удалить позицию', role: 'danger', usage: 'Удаление, не перенос в архив.' },
+  { icon: Archive, name: 'Archive', label: 'Перенести позицию в архив', role: 'neutral', usage: 'Убрать из активных, сохранив запись.' },
+  { icon: Check, name: 'Check', label: 'Применить изменения', role: 'primary', usage: 'Явное применение или подтверждение.' },
+  { icon: Copy, name: 'Copy', label: 'Создать копию позиции', role: 'neutral', usage: 'Копирование существующей позиции.' },
+  { icon: MoreHorizontal, name: 'MoreHorizontal', label: 'Другие действия с позицией', role: 'neutral', usage: 'Открытие меню, не отдельное действие.' },
 ] as const
 </script>
 
@@ -66,9 +77,9 @@ const states = [
         <div class="guide-card guide-stack">
           <div v-for="example in density" :key="example.id" class="guide-buttons">
             <span class="guide-description">{{ example.id === 'compact' ? 'Компактные' : 'Обычные' }}</span>
-            <button type="button" class="kitlane-button kitlane-button--primary" :class="{ 'kitlane-button--compact': example.id === 'compact' }" @click="lastAction = 'Применить'">Применить</button>
+            <button type="button" class="kitlane-button kitlane-button--primary" :class="{ 'kitlane-button--compact': example.id === 'compact' }" @click="lastAction = 'Применить'"><Check :size="example.id === 'compact' ? 16 : 20" aria-hidden="true" focusable="false" />Применить</button>
             <button type="button" class="kitlane-button" :class="{ 'kitlane-button--compact': example.id === 'compact' }" @click="lastAction = 'Отмена'">Отмена</button>
-            <button type="button" class="kitlane-button kitlane-button--danger" :class="{ 'kitlane-button--compact': example.id === 'compact' }" @click="lastAction = 'Удалить'">Удалить</button>
+            <button type="button" class="kitlane-button kitlane-button--danger" :class="{ 'kitlane-button--compact': example.id === 'compact' }" @click="lastAction = 'Удалить'"><Trash2 :size="example.id === 'compact' ? 16 : 20" aria-hidden="true" focusable="false" />Удалить</button>
             <button type="button" class="kitlane-button" :class="{ 'kitlane-button--compact': example.id === 'compact' }" disabled>Недоступно</button>
           </div>
           <p role="status" class="kitlane-hint" data-state="success">{{ lastAction ? 'Нажата кнопка: ' + lastAction + '. Тестовые данные не сохраняются.' : '' }}</p>
@@ -76,8 +87,37 @@ const states = [
         </div>
       </section>
 
+      <section class="guide-section" aria-labelledby="icons">
+        <header><span>04 / ИКОНКИ</span><h2 id="icons">Одна иконка для одного смысла</h2></header>
+        <div class="guide-card guide-stack">
+          <p class="guide-description">Для главного действия по умолчанию показываем текст. В плотной строке допустима кнопка без текста, но с доступным названием действия и объекта.</p>
+          <ul class="guide-grid">
+            <li v-for="example in iconActions" :key="example.name" class="guide-icon-example">
+              <button
+                type="button"
+                class="kitlane-button kitlane-button--compact aspect-square"
+                :class="{
+                  'kitlane-button--primary': example.role === 'primary',
+                  'kitlane-button--danger': example.role === 'danger',
+                }"
+                :aria-label="example.label"
+                @click="lastIconAction = example.label"
+              >
+                <component :is="example.icon" :size="20" aria-hidden="true" focusable="false" />
+              </button>
+              <div>
+                <h3>{{ example.label }}</h3>
+                <p class="guide-description"><code>{{ example.name }}</code> · {{ example.usage }}</p>
+              </div>
+            </li>
+          </ul>
+          <p class="guide-description">Значок: 16 px рядом с текстом в компактной кнопке, 20 px в обычной или без текста. Область нажатия: не менее 36 × 36 px для компактной кнопки на компьютере и 44 × 44 px на узком экране или с сенсорным указателем.</p>
+          <p aria-live="polite" class="kitlane-hint">{{ lastIconAction ? 'Пример кнопки: ' + lastIconAction + '. Тестовые данные не сохраняются.' : '' }}</p>
+        </div>
+      </section>
+
       <section class="guide-section" aria-labelledby="selection">
-        <header><span>04 / КОМПОЗИЦИЯ</span><h2 id="selection">Цена и пояснение в «Подборе»</h2></header>
+        <header><span>05 / КОМПОЗИЦИЯ</span><h2 id="selection">Цена и пояснение в «Подборе»</h2></header>
         <div class="guide-card grid grid-cols-1 gap-3 lg:grid-cols-[auto_minmax(0,1.3fr)_minmax(0,1fr)]">
           <PersonalOfferOptionFields :option="draft" title="Инверторный кондиционер 3,5 кВт" :is-package="false" />
         </div>
@@ -115,6 +155,9 @@ h3 { font-weight: 720; }
 .guide-stack { display: grid; gap: 0.65rem; }
 .guide-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; }
 .guide-buttons .guide-description { min-width: 6rem; }
+.guide-icon-example { display: flex; align-items: flex-start; gap: 0.65rem; }
+.guide-icon-example > button { flex-shrink: 0; }
+.guide-icon-example h3 { font-size: 0.875rem; }
 .guide-description { color: var(--kitlane-muted); font-size: 0.85rem; }
 .guide-card > .guide-description + .kitlane-field { margin-top: 0.55rem; }
 .guide-section > .guide-description { margin-top: 0.5rem; }

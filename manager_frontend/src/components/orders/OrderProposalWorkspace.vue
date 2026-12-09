@@ -137,7 +137,7 @@ defineExpose({
 <template>
   <section id="order-workspace-proposal" class="order-proposal-container min-w-0" :aria-label="title">
     <div v-if="clientPreview" class="mb-3 flex justify-end">
-      <button ref="previewReturnButton" type="button" class="btn-mini-outline min-h-8 text-xs" aria-pressed="true" @click="clientPreview = false">Вернуться в редактор</button>
+      <button ref="previewReturnButton" type="button" class="kitlane-button kitlane-button--compact" aria-pressed="true" @click="clientPreview = false">Вернуться в редактор</button>
     </div>
     <OrderProposalClientPreview v-if="clientPreview" :product-lines="commercial.productLines" :service-lines="commercial.serviceLines" :title="orderTitle" :customer-name="customerName" :address="objectAddress" />
     <div v-show="!clientPreview" class="min-w-0">
@@ -160,7 +160,7 @@ defineExpose({
       >
         <template #controls>
           <label v-if="!demoReadOnly" class="inline-flex min-h-8 cursor-pointer items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300"><input v-model="showCosts" type="checkbox" class="rounded border-slate-300 text-brand-600" />Себестоимость</label>
-          <button ref="previewOpenButton" type="button" class="btn-mini-outline min-h-8 text-xs" aria-pressed="false" :disabled="previewOpening" @click="openClientPreview">Предпросмотр для клиента</button>
+          <button ref="previewOpenButton" type="button" class="kitlane-button kitlane-button--compact" aria-pressed="false" :disabled="previewOpening" @click="openClientPreview">Предпросмотр для клиента</button>
         </template>
       </OrderProposalToolbar>
 
@@ -177,16 +177,16 @@ defineExpose({
       <div v-if="proposal.activeProposalLocked" class="mb-3 flex flex-col gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100 sm:flex-row sm:items-center sm:justify-between">
         <span>Эта редакция уже {{ proposal.activeProposalStatus === 'approved' ? 'принята клиентом' : 'отправлена' }}. Чтобы изменить состав или стоимость, создайте копию либо верните её в черновик.</span>
         <div class="flex shrink-0 gap-2">
-          <button type="button" class="btn-mini-outline h-8 px-2 text-xs" @click="proposal.duplicateProposal">Создать копию</button>
-          <button type="button" class="btn-mini-outline h-8 px-2 text-xs" @click="proposal.changeActiveProposalStatus('draft')">В черновик</button>
+          <button type="button" class="kitlane-button kitlane-button--compact" @click="proposal.duplicateProposal">Создать копию</button>
+          <button type="button" class="kitlane-button kitlane-button--compact" @click="proposal.changeActiveProposalStatus('draft')">В черновик</button>
         </div>
       </div>
 
       <fieldset :disabled="proposal.activeProposalLocked" :class="proposal.activeProposalLocked ? 'opacity-60' : ''">
         <div class="mb-2 flex flex-wrap items-center gap-2" aria-label="Добавить в предложение">
-          <button v-if="catalogAvailable && showProductLines" type="button" class="btn-mini-outline h-8 text-xs" :disabled="catalogOpening" @click="emit('catalog')">{{ catalogOpening ? 'Открываем подбор…' : catalogNeedsSave ? 'Сохранить и подобрать' : 'Подобрать по параметрам' }}</button>
+          <button v-if="catalogAvailable && showProductLines" type="button" class="kitlane-button kitlane-button--compact" :disabled="catalogOpening" @click="emit('catalog')">{{ catalogOpening ? 'Открываем подбор…' : catalogNeedsSave ? 'Сохранить и подобрать' : 'Подобрать по параметрам' }}</button>
           <slot name="source-equipment" />
-          <button type="button" class="h-8 px-1 text-xs text-slate-500 hover:text-brand-700" :aria-expanded="commercial.showEstimateImport" @click="commercial.toggleEstimateImport">Из сметы</button>
+          <button type="button" class="kitlane-link kitlane-link--compact px-1 text-xs" :aria-expanded="commercial.showEstimateImport" @click="commercial.toggleEstimateImport">Из сметы</button>
         </div>
         <div class="proposal-table-heading hidden gap-2 rounded-t-lg border-b border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-500 dark:border-slate-700 dark:bg-slate-900" :data-costs="showCosts && !demoReadOnly" :class="showCosts && !demoReadOnly ? 'grid-cols-[minmax(0,1fr)_3.5rem_6rem_6.5rem_6rem_3rem]' : 'grid-cols-[minmax(0,1fr)_3.5rem_6rem_6.5rem_3rem]'" aria-hidden="true">
           <span>Наименование и состав</span><span class="text-center">Кол-во</span><span class="text-right">Цена</span><span class="text-right">Сумма</span><span v-if="showCosts && !demoReadOnly" class="text-right">Себест.</span><span />

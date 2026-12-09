@@ -461,27 +461,27 @@ const lineTotal = (line: ProductLine) => Number(line.quantity || 0) * Number(lin
               </div>
             </div>
           </div>
-          <label class="col-span-3 min-w-0 space-y-1">
-            <span class="flex h-auto items-center px-1 text-xs font-medium text-gray-500 md:h-6">Цена</span>
-            <input v-model.number="line.price" name="price" type="number" inputmode="numeric" min="0" class="field-input w-full min-w-0 px-2 text-sm" placeholder="0" :aria-invalid="Boolean(fieldError(line, 'price'))" @blur="touch(line, 'price')" />
-            <p v-if="fieldError(line, 'price')" class="text-xs text-red-600" role="alert">{{ fieldError(line, 'price') }}</p>
+          <label class="col-span-3 kitlane-field kitlane-field--compact">
+            <span class="kitlane-label flex items-center px-1 md:h-6">Цена</span>
+            <input v-model.number="line.price" name="price" aria-label="Цена" type="number" inputmode="numeric" min="0" class="kitlane-control kitlane-control--compact" placeholder="0" :aria-invalid="Boolean(fieldError(line, 'price'))" :aria-describedby="fieldError(line, 'price') ? `order-product-${lineKey(line)}-price-error` : undefined" @blur="touch(line, 'price')" />
+            <p v-if="fieldError(line, 'price')" class="kitlane-hint" data-state="error" :id="`order-product-${lineKey(line)}-price-error`" role="alert">{{ fieldError(line, 'price') }}</p>
           </label>
-          <label class="col-span-3 min-w-0 space-y-1">
-            <span class="flex h-auto items-center whitespace-nowrap px-1 text-xs font-medium text-gray-500 md:h-6 md:text-[11px]">Кол-во</span>
-            <input v-model.number="line.quantity" name="quantity" type="number" inputmode="numeric" min="1" class="field-input w-full min-w-0 px-2 text-sm" placeholder="1" :aria-invalid="Boolean(fieldError(line, 'quantity'))" @blur="touch(line, 'quantity')" />
-            <p v-if="fieldError(line, 'quantity')" class="text-xs text-red-600" role="alert">{{ fieldError(line, 'quantity') }}</p>
+          <label class="col-span-3 kitlane-field kitlane-field--compact">
+            <span class="kitlane-label flex items-center px-1 md:h-6 whitespace-nowrap">Кол-во</span>
+            <input v-model.number="line.quantity" name="quantity" aria-label="Кол-во" type="number" inputmode="numeric" min="1" class="kitlane-control kitlane-control--compact" placeholder="1" :aria-invalid="Boolean(fieldError(line, 'quantity'))" :aria-describedby="fieldError(line, 'quantity') ? `order-product-${lineKey(line)}-quantity-error` : undefined" @blur="touch(line, 'quantity')" />
+            <p v-if="fieldError(line, 'quantity')" class="kitlane-hint" data-state="error" :id="`order-product-${lineKey(line)}-quantity-error`" role="alert">{{ fieldError(line, 'quantity') }}</p>
           </label>
-          <label v-if="!demoReadOnly && (!compact || visibleCosts || revealedCostRows.has(lineKey(line)))" class="col-span-3 min-w-0 space-y-1">
-            <span class="flex h-auto items-center px-1 text-xs font-medium text-gray-500 md:h-6">Себест.</span>
-            <input v-model.number="line.cost" aria-label="Себестоимость" type="number" min="0" class="field-input w-full min-w-0 px-2 text-sm" placeholder="0" :aria-invalid="Boolean(fieldError(line, 'cost'))" @blur="touch(line, 'cost')" />
-            <p v-if="fieldError(line, 'cost')" class="text-xs text-red-600" role="alert">{{ fieldError(line, 'cost') }}</p>
+          <label v-if="!demoReadOnly && (!compact || visibleCosts || revealedCostRows.has(lineKey(line)))" class="col-span-3 kitlane-field kitlane-field--compact">
+            <span class="kitlane-label flex items-center px-1 md:h-6">Себест.</span>
+            <input v-model.number="line.cost" aria-label="Себестоимость" type="number" min="0" class="kitlane-control kitlane-control--compact" placeholder="0" :aria-invalid="Boolean(fieldError(line, 'cost'))" :aria-describedby="fieldError(line, 'cost') ? `order-product-${lineKey(line)}-cost-error` : undefined" @blur="touch(line, 'cost')" />
+            <p v-if="fieldError(line, 'cost')" class="kitlane-hint" data-state="error" :id="`order-product-${lineKey(line)}-cost-error`" role="alert">{{ fieldError(line, 'cost') }}</p>
           </label>
           <div class="col-span-3 min-w-0 space-y-1">
             <span class="flex h-auto items-center px-1 text-xs font-medium text-gray-500 md:h-6">Итого</span>
             <div class="rounded-lg bg-gray-50 px-2 py-1.5 md:px-3 md:py-2"><p class="whitespace-nowrap text-sm font-semibold leading-tight text-gray-900 md:text-base"><OrderMoney :value="lineTotal(line)" /></p></div>
           </div>
-          <label class="min-w-0 space-y-1 col-span-full">
-            <span class="flex items-center justify-between gap-2 px-1 text-xs font-medium text-gray-500">
+          <label class="col-span-full kitlane-field kitlane-field--compact">
+            <span class="kitlane-label flex items-center justify-between gap-2 px-1">
               <span>Описание для клиента</span>
               <button
                 v-if="line.product_id"
@@ -496,17 +496,20 @@ const lineTotal = (line: ProductLine) => Number(line.quantity || 0) * Number(lin
             <textarea
               v-model="line.client_description"
               name="client_description"
+              aria-label="Описание для клиента"
               inputmode="text"
               enterkeyhint="enter"
-              :aria-invalid="Boolean(fieldError(line, 'description'))" @blur="touch(line, 'description')"
+              :aria-invalid="Boolean(fieldError(line, 'description'))"
+              :aria-describedby="fieldError(line, 'description') ? `order-product-${lineKey(line)}-description-error` : undefined"
+              @blur="touch(line, 'description')"
               data-order-usage="order_product_description"
-              class="field-input min-h-[64px] w-full min-w-0 resize-y text-sm leading-snug"
+              class="kitlane-control kitlane-control--compact min-h-[64px]"
               rows="2"
               maxlength="2000"
               placeholder="Ключевые характеристики и уточнения для клиента"
             />
+            <p v-if="fieldError(line, 'description')" :id="`order-product-${lineKey(line)}-description-error`" class="kitlane-hint" data-state="error" role="alert">{{ fieldError(line, 'description') }}</p>
           </label>
-          <p v-if="fieldError(line, 'description')" class="text-xs text-red-600 col-span-full" role="alert">{{ fieldError(line, 'description') }}</p>
           <p v-if="!line.product_id && line.product_query.trim()" role="note" class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-800 col-span-full">Товар не связан с каталогом; наличие и цена не подтверждены</p>
           <p v-if="isPriceDifferent(line)" class="rounded-md border border-amber-300 bg-amber-50 px-2 py-1 text-xs text-amber-700 col-span-full">
             Цена строки отличается от каталожной (<OrderMoney :value="catalogPrice(line.product_id) || 0" />).
@@ -522,6 +525,7 @@ const lineTotal = (line: ProductLine) => Number(line.quantity || 0) * Number(lin
         </div>
         <OrderLineEditorActions
           :in-flow="compact && mobile"
+          :add="line.editor?.original === null"
           :commit-label="line.editor?.original === null ? 'Добавить товар' : 'Применить'"
           :commit-aria-label="line.editor?.original === null ? `Добавить товар #${index + 1}` : `Применить: товар #${index + 1}`"
           :cancel-aria-label="`Отмена: товар #${index + 1}`"
@@ -562,8 +566,8 @@ const lineTotal = (line: ProductLine) => Number(line.quantity || 0) * Number(lin
           <p class="flex flex-col gap-1"><span class="order-line-mobile-label text-xs text-gray-500">Итого</span><span class="font-semibold text-gray-900 dark:text-slate-100"><OrderMoney :value="lineTotal(line)" /></span></p>
           <p v-if="visibleCosts" class="order-line-cost flex flex-col gap-1"><span class="order-line-mobile-label text-xs text-gray-500">Себест.</span><span class="font-medium text-gray-700 dark:text-slate-300"><OrderMoney :value="line.cost" /></span></p>
           <div class="order-line-actions flex items-center justify-end gap-2">
-            <button type="button" data-order-usage="order_product_edit" class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-brand-200 bg-brand-50 text-brand-700 hover:bg-brand-100 focus-visible:ring-2 focus-visible:ring-brand-500 dark:border-brand-800 dark:bg-brand-950 dark:text-brand-300" :aria-label="`Редактировать товар #${index + 1}`" title="Редактировать" @click="editLine(line)"><Pencil class="h-5 w-5 shrink-0" aria-hidden="true" /></button>
-            <button type="button" data-order-usage="order_product_remove" class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-red-200 bg-red-50 text-red-600 hover:bg-red-100 focus-visible:ring-2 focus-visible:ring-red-500 dark:border-red-900 dark:bg-red-950/30 dark:text-red-400" :aria-label="`Удалить товар #${index + 1}`" title="Удалить" @click="emit('remove', index)"><Trash2 class="h-5 w-5 shrink-0" aria-hidden="true" /></button>
+            <button type="button" data-order-usage="order_product_edit" class="kitlane-button kitlane-button--compact h-11 w-11 shrink-0" :aria-label="`Редактировать товар #${index + 1}`" title="Редактировать" @click="editLine(line)"><Pencil class="h-5 w-5 shrink-0" aria-hidden="true" /></button>
+            <button type="button" data-order-usage="order_product_remove" class="kitlane-button kitlane-button--compact kitlane-button--danger h-11 w-11 shrink-0" :aria-label="`Удалить товар #${index + 1}`" title="Удалить" @click="emit('remove', index)"><Trash2 class="h-5 w-5 shrink-0" aria-hidden="true" /></button>
           </div>
         </div>
       </div>
