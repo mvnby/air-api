@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import { Archive, Check, Copy, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-vue-next'
 import { reactive, ref } from 'vue'
-import KitlaneActionButton from '../components/ui/KitlaneActionButton.vue'
+import GuideButtonsSection from './GuideButtonsSection.vue'
 import PersonalOfferOptionFields from '../components/personal-offers/PersonalOfferOptionFields.vue'
 import type { DraftOption } from '../services/personal-offers'
 
 const dark = ref(false)
-const lastAction = ref('')
 const lastIconAction = ref('')
 const draft = reactive<DraftOption>({ product_id: 1, price_byn: '1290', note: null })
 const density = [
@@ -50,36 +49,7 @@ const iconActions = [
         <a class="kitlane-link" href="#selection">Пример формы</a>
       </nav>
 
-      <section class="guide-section" aria-labelledby="actions">
-        <header><span>01 / ДЕЙСТВИЯ</span><h2 id="actions">Кнопки</h2></header>
-        <p class="guide-description guide-section-intro">Сравните одни и те же действия в двух плотностях. Нажатия в примере ничего не сохраняют.</p>
-        <div class="guide-card guide-stack">
-          <div v-for="example in density" :key="example.id" class="guide-buttons">
-            <h3 class="guide-button-label">{{ example.id === 'compact' ? 'Компактные' : 'Обычные' }}</h3>
-            <KitlaneActionButton variant="primary" :density="example.id === 'compact' ? 'compact' : 'normal'" @click="lastAction = 'Применить'"><Check :size="example.id === 'compact' ? 16 : 20" aria-hidden="true" focusable="false" />Применить</KitlaneActionButton>
-            <KitlaneActionButton :density="example.id === 'compact' ? 'compact' : 'normal'" @click="lastAction = 'Отмена'">Отмена</KitlaneActionButton>
-            <KitlaneActionButton variant="danger" :density="example.id === 'compact' ? 'compact' : 'normal'" @click="lastAction = 'Удалить'"><Trash2 :size="example.id === 'compact' ? 16 : 20" aria-hidden="true" focusable="false" />Удалить</KitlaneActionButton>
-            <KitlaneActionButton :density="example.id === 'compact' ? 'compact' : 'normal'" disabled>Недоступно</KitlaneActionButton>
-          </div>
-          <p role="status" class="kitlane-hint" data-state="success">{{ lastAction ? 'Нажата кнопка: ' + lastAction + '. Тестовые данные не сохраняются.' : '' }}</p>
-
-          <dl class="guide-grid guide-button-rules">
-            <div>
-              <dt>Что делает кнопка</dt>
-              <dd>Заливка выделяет главное действие. Нейтральная кнопка подходит для отмены и второстепенных действий. Красная предупреждает об удалении, а не обозначает просто важную кнопку.</dd>
-            </div>
-            <div>
-              <dt>Где есть место для компактности</dt>
-              <dd>С мышью на широком экране: обычная кнопка от 44 px, компактная от 36 px. На узком или сенсорном экране обе от 44 px. Там экономим место за счёт коротких подписей и отступов, а не высоты нажатия.</dd>
-            </div>
-            <div>
-              <dt>Где уже используется</dt>
-              <dd>В фильтрах заказов: открыть, очистить, сбросить и закрыть. Поле поиска и массовые действия пока не переведены на этот компонент.</dd>
-            </div>
-          </dl>
-          <a class="kitlane-link" href="#selection">Перейти к примеру строки предложения</a>
-        </div>
-      </section>
+      <GuideButtonsSection />
 
       <section class="guide-section" aria-labelledby="density">
         <header><span>02 / ПЛОТНОСТЬ</span><h2 id="density">Два размера, один принцип</h2></header>
@@ -178,14 +148,8 @@ h3 { font-weight: 720; }
 .guide-grid > * { min-width: 0; }
 .guide-full { grid-column: 1 / -1; }
 .guide-stack { display: grid; gap: 0.65rem; }
-.guide-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; }
 .guide-nav { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; margin-block: 0.75rem; }
 .guide-nav a { display: inline-flex; align-items: center; min-height: var(--kitlane-control-size); }
-.guide-section-intro { margin-bottom: 0.75rem; }
-.guide-button-label { flex: 0 0 100%; }
-.guide-button-rules { padding-top: 0.65rem; border-top: 1px solid var(--kitlane-border); }
-.guide-button-rules dt { font-weight: 720; }
-.guide-button-rules dd { margin-top: 0.25rem; color: var(--kitlane-muted); font-size: 0.875rem; }
 .guide-icon-example { display: flex; align-items: flex-start; gap: 0.65rem; }
 .guide-icon-example > button { flex-shrink: 0; }
 .guide-icon-example h3 { font-size: 0.875rem; }
