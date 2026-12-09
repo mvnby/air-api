@@ -79,6 +79,7 @@ jobs:
             --github-output "${GITHUB_OUTPUT}" 2>&1 | tee api-vps-health.log
 
       - name: Run API VPS Health Check
+        id: health_check
         if: steps.maintenance.outputs.active != 'true'
         env:
           BASE_URL: https://api.mvn.by
@@ -125,22 +126,23 @@ jobs:
                 target_user="${API_SSH_USER}"
                 target_project_dir="/opt/air-api"
                 target_compose_file="docker-compose.patroni.yml"
-                API_LOCAL_HEALTH_URL="http://127.0.0.1:18080/api/health"
               elif [ "${primary_label}" = "reserve" ]; then
                 target_host="${PATRONI_ZAKUP_HOST}"
                 target_user="${API_STANDBY_USER}"
                 target_project_dir="/opt/mvn-reserve"
                 target_compose_file="docker-compose.patroni.yml"
-                API_LOCAL_HEALTH_URL="http://127.0.0.1:18000/api/health"
               else
                 echo "::error::Unexpected Patroni primary label: ${primary_label:-empty}"
                 exit 1
               fi
+              # Patroni always probes the stable proxy, not a standalone app or slot.
+              API_LOCAL_HEALTH_URL="http://127.0.0.1:18080/api/health"
             elif [ "${API_DB_HA_MODE}" != "physical" ]; then
               echo "::error::API_DB_HA_MODE must be physical or patroni"
               exit 1
             fi
 
+            printf 'api_local_health_url=%s\n' "${API_LOCAL_HEALTH_URL}" >> "${GITHUB_OUTPUT}"
             API_SSH_HOST="${target_host}" \
               API_SSH_USER="${target_user}" \
               API_PROJECT_DIR="${target_project_dir}" \
@@ -152,6 +154,8 @@ jobs:
 
       - name: Write Summary
         if: always()
+        env:
+          CHECKED_HEALTH_URL: ${{ steps.health_check.outputs.api_local_health_url || 'not probed' }}
         run: |
           {
             echo "## API VPS Health Check"
@@ -161,7 +165,7 @@ jobs:
             echo "- api_project_dir: ${{ vars.API_PROJECT_DIR || '/opt/air-api' }}"
             echo "- api_compose_file: ${{ vars.API_COMPOSE_FILE || 'docker-compose.prod.yml' }}"
             echo "- api_compose_service_checks: ${{ vars.API_COMPOSE_SERVICE_CHECKS || vars.API_SMOKE_COMPOSE_SERVICE_CHECKS || 'app db' }}"
-            echo "- api_local_health_url: ${{ vars.API_LOCAL_HEALTH_URL || 'http://127.0.0.1:18080/api/health' }}"
+            echo "- api_local_health_url: ${CHECKED_HEALTH_URL}"
             echo "- backup_max_age_hours: ${{ github.event_name == 'workflow_dispatch' && inputs.backup_max_age_hours || '36' }}"
             echo "- check_backups: ${{ github.event_name != 'workflow_dispatch' || inputs.check_backups }}"
             echo "- skip_public_checks: ${{ github.event_name != 'workflow_dispatch' || inputs.mode == 'ssh' }}"
