@@ -1,3 +1,4 @@
+import { defineComponent, h } from 'vue';
 import { mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
 
@@ -11,9 +12,9 @@ const buttonByText = (wrapper: ReturnType<typeof mount>, text: string) => wrappe
 describe('CatalogDecisionFilters', () => {
   it('starts with every form available and distinguishes nominal kW search from BTU class buttons', () => {
     const wrapper = mount(CatalogDecisionFilters, { props: { modelValue: defaultCatalogDecisionFilters(), brands, series } });
-    const search = wrapper.get('input[aria-describedby="catalog-search-hint"]');
+    const search = wrapper.get('input[aria-label^="Поиск модели"]');
     expect(search.attributes('placeholder')).toContain('7 кВт');
-    expect(wrapper.get('#catalog-search-hint').text()).toContain('номинальная мощность охлаждения 7 кВт');
+    expect(wrapper.get(`[id="${search.attributes('aria-describedby')}"]`).text()).toContain('номинальная мощность охлаждения 7 кВт');
     expect(wrapper.text()).not.toMatch(/Бытовые|Полупром/);
     expect(buttonByText(wrapper, 'Настенный').attributes('aria-pressed')).toBe('false');
     expect(buttonByText(wrapper, 'Кассетный').attributes('aria-pressed')).toBe('false');
@@ -80,6 +81,44 @@ describe('CatalogDecisionFilters', () => {
 
     await budgetInputs[1]!.setValue('1500');
     expect(wrapper.emitted('update:modelValue')?.at(-1)?.[0]).toMatchObject({ retailMinByn: 1000, retailMaxByn: 1500 });
+  });
+
+  it('links the local range error to both budget controls without repeating IDs', async () => {
+    const props = { modelValue: { isPublished: true }, brands, series };
+    const host = mount(defineComponent({
+      setup: () => () => h('div', [h(CatalogDecisionFilters, props), h(CatalogDecisionFilters, props)]),
+    }));
+    const [first, second] = host.findAllComponents(CatalogDecisionFilters) as [ReturnType<typeof mount>, ReturnType<typeof mount>];
+    for (const wrapper of [first, second]) {
+      const search = wrapper.get('input[aria-label^="Поиск модели"]');
+      expect(search.classes()).toContain('kitlane-control');
+      const [min, max] = wrapper.findAll<HTMLInputElement>('input[aria-label^="Бюджет"]');
+      await min!.setValue('1000');
+      await max!.setValue('0500');
+      const alert = wrapper.get('[role="alert"]');
+      expect([min, max].map(input => input!.attributes('aria-describedby'))).toEqual([alert.attributes('id'), alert.attributes('id')]);
+      expect([min, max].map(input => input!.attributes('aria-invalid'))).toEqual(['true', 'true']);
+      expect(min!.classes()).toContain('kitlane-control--compact');
+      for (const input of [min!, max!]) {
+        expect(input.element.type).toBe('number');
+        expect(input.attributes('step')).toBe('1');
+        expect(input.attributes('inputmode')).toBeUndefined();
+      }
+      expect(max!.element.value).toBe('0500');
+    }
+    expect(first.get('[role="alert"]').attributes('id')).not.toBe(second.get('[role="alert"]').attributes('id'));
+    expect(first.get('input[aria-label^="Поиск модели"]').attributes('aria-describedby')).not.toBe(second.get('input[aria-label^="Поиск модели"]').attributes('aria-describedby'));
+    const [min, max] = first.findAll<HTMLInputElement>('input[aria-label^="Бюджет"]');
+    await min!.setValue('0');
+    expect(first.emitted('update:modelValue')?.at(-1)?.[0]).toMatchObject({ retailMinByn: 0, retailMaxByn: 500 });
+    expect(max!.attributes('aria-describedby')).toBeUndefined();
+    expect(min!.attributes('aria-invalid')).toBe('false');
+    await min!.setValue('');
+    expect(first.emitted('update:modelValue')?.at(-1)?.[0]).toMatchObject({ retailMinByn: undefined, retailMaxByn: 500 });
+    await max!.setValue('500.25');
+    expect(max!.element.value).toBe('500.25');
+    expect(first.emitted('update:modelValue')?.at(-1)?.[0]).toMatchObject({ retailMinByn: undefined, retailMaxByn: 500.25 });
+    host.unmount();
   });
 
   it('selects a frost threshold and an equipment silhouette by direct click', async () => {

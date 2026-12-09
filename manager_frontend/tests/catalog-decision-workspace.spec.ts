@@ -30,7 +30,7 @@ const targetOrder = { id: 42, title: 'Офис', status: 'negotiation', proposal
   { id: 51, name: 'Для кабинета', status: 'draft', is_selected: false },
 ] } as any;
 let workspace: ReturnType<typeof mount> | undefined;
-const startWorkspace = async (search = '', options: { empty?: boolean; capabilities?: string[]; renderTable?: boolean; inShell?: boolean } = {}) => {
+const startWorkspace = async (search = '', options: { empty?: boolean; capabilities?: string[]; renderTable?: boolean; renderFilters?: boolean; inShell?: boolean } = {}) => {
   history.replaceState({}, '', `/manager/catalog-decision${search}`);
   managerSession.auth.value = options.capabilities ? { ...identity, capabilities: options.capabilities } : identity;
   vi.spyOn(catalogDecisionApi, 'list').mockResolvedValue({ items: options.empty ? [] : [selectedModel], meta: { page: 1, pages: 1, total: options.empty ? 0 : 1, limit: 40 } });
@@ -38,7 +38,7 @@ const startWorkspace = async (search = '', options: { empty?: boolean; capabilit
   vi.spyOn(ManagerOrdersService, 'getManagerOrderDetail').mockResolvedValue(targetOrder);
   const component = options.inShell ? defineComponent({ setup: () => () => h(KitlaneShell, { name: 'Компания', contextKey: 'test', collapsed: false, mobileOpen: false, theme: 'light' }, { default: () => h(CatalogDecisionWorkspaceView) }) }) : CatalogDecisionWorkspaceView;
   workspace = mount(component, { attachTo: document.body, global: { stubs: {
-    CatalogDecisionFilters: true, CatalogDecisionTable: !options.renderTable, CatalogDecisionSelectionTray: true,
+    CatalogDecisionFilters: !options.renderFilters, CatalogDecisionTable: !options.renderTable, CatalogDecisionSelectionTray: true,
     CatalogDecisionCollectionDialog: true, CatalogDecisionOrderDialog: true, CatalogDecisionQuickOrderDialog: true,
     CatalogDecisionCompareDialog: true, CatalogDecisionProductDetailsDialog: true,
   } } });
@@ -302,14 +302,16 @@ describe('catalog workspace usability', () => {
 describe('catalog request cancellation', () => {
   it('aborts the superseded request immediately, before search debounce expires', async () => {
     vi.useFakeTimers();
-    const wrapper = await startWorkspace();
+    const wrapper = await startWorkspace('', { renderFilters: true });
     const cancelled = vi.fn();
     const pending = new CancelablePromise<any>((_resolve, _reject, onCancel) => onCancel(cancelled));
     const list = vi.mocked(catalogDecisionApi.list);
     list.mockReturnValueOnce(pending);
-    wrapper.findComponent(CatalogDecisionFilters).vm.$emit('update:modelValue', { coolingBtuClasses: [24] });
+    await wrapper.findComponent(CatalogDecisionFilters).findAll('button').find(button => button.text() === '24')!.trigger('click');
     await flushPromises();
-    wrapper.findComponent(CatalogDecisionFilters).vm.$emit('update:modelValue', { coolingBtuClasses: [24], search: 'Gree' });
+    const search = wrapper.get<HTMLInputElement>('input[aria-label^="Поиск модели"]');
+    await search.setValue('Gree');
+    expect(search.element.value).toBe('Gree');
     await flushPromises();
     expect(cancelled).toHaveBeenCalledTimes(1);
     expect(list).toHaveBeenCalledTimes(2);
