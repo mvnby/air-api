@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { Archive, ArrowRight, Check, Copy, MoreHorizontal, Pencil, Plus, RotateCcw, Send, ThumbsDown, ThumbsUp } from 'lucide-vue-next';
 import type { OrderProposalResponse } from '../../client';
 import {
@@ -9,6 +9,7 @@ import {
   proposalPrimaryActionLabel,
 } from './proposal-lifecycle';
 import OrderMoney from './OrderMoney.vue';
+import KitlaneActionButton from '../ui/KitlaneActionButton.vue';
 
 const props = defineProps<{
   proposals: OrderProposalResponse[];
@@ -29,6 +30,7 @@ const emit = defineEmits<{
   send: [];
 }>();
 
+const menuButton = ref<InstanceType<typeof KitlaneActionButton> | null>(null);
 const menuOpen = ref(false);
 const responseOpen = ref(false);
 const activeProposal = computed(() => (
@@ -39,6 +41,24 @@ const activeProposal = computed(() => (
 ));
 const lineCount = (proposal: OrderProposalResponse) => (proposal.product_lines?.length || 0) + (proposal.service_lines?.length || 0);
 const activeStatus = computed(() => normalizeProposalStatus(activeProposal.value?.status));
+const closeTransientActions = () => {
+  menuOpen.value = false;
+  responseOpen.value = false;
+};
+watch([() => activeProposal.value?.order_id, () => activeProposal.value?.id, activeStatus], closeTransientActions, { flush: 'sync' });
+watch(() => props.loading, (loading) => { if (loading) closeTransientActions(); }, { flush: 'sync' });
+
+const closeOnEscape = async (event: KeyboardEvent) => {
+  if (!menuOpen.value && !responseOpen.value) return;
+  event.stopPropagation();
+  event.preventDefault();
+  closeTransientActions();
+  await nextTick();
+  menuButton.value?.focus({ preventScroll: true });
+};
+const openResponse = () => {
+  if (!props.loading && activeProposal.value && activeStatus.value === 'sent') responseOpen.value = true;
+};
 const activeLineCount = computed(() => activeProposal.value ? lineCount(activeProposal.value) : 0);
 const activeCanFinish = computed(() => activeLineCount.value > 0 && Number(activeProposal.value?.total_amount || 0) > 0);
 const primaryAction = computed(() => proposalPrimaryAction(activeStatus.value));
@@ -72,22 +92,26 @@ const runPrimary = () => {
   }
   if (primaryAction.value === 'finish' && activeCanFinish.value) emit('change-status', 'ready_to_send');
   else if (primaryAction.value === 'send') emit('send');
-  else if (primaryAction.value === 'record_response') responseOpen.value = !responseOpen.value;
+  else if (primaryAction.value === 'record_response') {
+    if (responseOpen.value) responseOpen.value = false;
+    else openResponse();
+  }
   else if (primaryAction.value === 'create_variant') emit('duplicate');
 };
 
 const changeResponse = (status: 'approved' | 'rejected') => {
+  if (!responseOpen.value || props.loading || !activeProposal.value || activeStatus.value !== 'sent') return;
   responseOpen.value = false;
   emit('change-status', status);
 };
 
 defineExpose({
-  openResponse: () => { responseOpen.value = true; },
+  openResponse,
 });
 </script>
 
 <template>
-  <div :class="compact ? '' : 'border-b border-slate-200 pb-3 dark:border-slate-700'" @keydown.esc="menuOpen = false; responseOpen = false">
+  <div :class="compact ? '' : 'border-b border-slate-200 pb-3 dark:border-slate-700'" @keydown.esc="closeOnEscape">
     <div v-if="proposals.length > 1" class="flex gap-2 overflow-x-auto pb-1">
       <button
         v-for="proposal in proposals"
@@ -122,59 +146,40 @@ defineExpose({
       </div>
 
       <div v-if="$slots.controls" class="order-last flex w-full min-w-0 flex-wrap items-center gap-2 sm:order-none sm:w-auto"><slot name="controls" /></div>
-      <button
+      <KitlaneActionButton
         v-if="!activeProposal.is_selected || (!hidePrimary && primaryAction)"
         type="button"
-        class="kitlane-button kitlane-button--compact kitlane-button--primary shrink-0"
+        density="compact" variant="primary" class="shrink-0 max-w-full"
         :disabled="loading"
         @click="runPrimary"
       >
-        <Check v-if="!activeProposal.is_selected || primaryAction === 'finish'" :size="15" />
-        <ArrowRight v-else-if="primaryAction === 'send'" :size="15" />
-        <Plus v-else-if="primaryAction === 'create_variant'" :size="15" />
+        <Check v-if="!activeProposal.is_selected || primaryAction === 'finish'" :size="15" aria-hidden="true" focusable="false" class="shrink-0" />
+        <ArrowRight v-else-if="primaryAction === 'send'" :size="15" aria-hidden="true" focusable="false" class="shrink-0" />
+        <Plus v-else-if="primaryAction === 'create_variant'" :size="15" aria-hidden="true" focusable="false" class="shrink-0" />
         <span>{{ !activeProposal.is_selected ? 'Сделать активным' : primaryLabel }}</span>
-      </button>
+      </KitlaneActionButton>
 
-      <div class="relative shrink-0">
-        <button type="button" class="kitlane-button kitlane-button--compact aspect-square" :disabled="loading" aria-label="Действия с предложением" :aria-expanded="menuOpen" @click="menuOpen = !menuOpen">
-          <MoreHorizontal :size="17" />
-        </button>
-        <div v-if="menuOpen" class="absolute right-0 top-full z-30 mt-2 w-56 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
-          <button type="button" class="menu-action" @click="emit('rename'); menuOpen = false"><Pencil :size="15" />Переименовать</button>
-          <button type="button" class="menu-action" @click="emit('duplicate'); menuOpen = false"><Copy :size="15" />Создать копию</button>
-          <button type="button" class="menu-action" @click="emit('create'); menuOpen = false"><Plus :size="15" />Альтернативный вариант</button>
-          <button v-if="activeStatus === 'ready_to_send'" type="button" class="menu-action" @click="emit('change-status', 'sent'); menuOpen = false"><Send :size="15" />Отметить отправленным</button>
-          <button v-if="activeStatus !== 'draft'" type="button" class="menu-action" @click="emit('change-status', 'draft'); menuOpen = false"><RotateCcw :size="15" />Вернуть в черновик</button>
-          <button v-if="proposals.length > 1" type="button" class="menu-action danger" @click="emit('archive'); menuOpen = false"><Archive :size="15" />Перенести в архив</button>
+      <div class="relative ml-auto shrink-0">
+        <KitlaneActionButton ref="menuButton" type="button" density="compact" class="aspect-square" :disabled="loading" aria-label="Действия с предложением" :aria-expanded="menuOpen" @click="menuOpen = !menuOpen">
+          <MoreHorizontal :size="17" aria-hidden="true" focusable="false" class="shrink-0" />
+        </KitlaneActionButton>
+        <div v-if="menuOpen" class="absolute right-0 top-full z-30 mt-2 w-56 rounded-xl border border-slate-200 bg-[var(--kitlane-surface)] p-1.5 shadow-xl dark:border-slate-700">
+          <KitlaneActionButton type="button" density="compact" appearance="plain" :disabled="loading" class="w-full !justify-start text-left" @click="emit('rename'); menuOpen = false"><Pencil :size="15" aria-hidden="true" focusable="false" class="shrink-0" />Переименовать</KitlaneActionButton>
+          <KitlaneActionButton type="button" density="compact" appearance="plain" :disabled="loading" class="w-full !justify-start text-left" @click="emit('duplicate'); menuOpen = false"><Copy :size="15" aria-hidden="true" focusable="false" class="shrink-0" />Создать копию</KitlaneActionButton>
+          <KitlaneActionButton type="button" density="compact" appearance="plain" :disabled="loading" class="w-full !justify-start text-left" @click="emit('create'); menuOpen = false"><Plus :size="15" aria-hidden="true" focusable="false" class="shrink-0" />Альтернативный вариант</KitlaneActionButton>
+          <KitlaneActionButton v-if="activeStatus === 'ready_to_send'" type="button" density="compact" appearance="plain" :disabled="loading" class="w-full !justify-start text-left" @click="emit('change-status', 'sent'); menuOpen = false"><Send :size="15" aria-hidden="true" focusable="false" class="shrink-0" />Отметить отправленным</KitlaneActionButton>
+          <KitlaneActionButton v-if="activeStatus !== 'draft'" type="button" density="compact" appearance="plain" :disabled="loading" class="w-full !justify-start text-left" @click="emit('change-status', 'draft'); menuOpen = false"><RotateCcw :size="15" aria-hidden="true" focusable="false" class="shrink-0" />Вернуть в черновик</KitlaneActionButton>
+          <KitlaneActionButton v-if="proposals.length > 1" type="button" density="compact" appearance="plain" :disabled="loading" variant="danger" class="w-full !justify-start text-left" @click="emit('archive'); menuOpen = false"><Archive :size="15" aria-hidden="true" focusable="false" class="shrink-0" />Перенести в архив</KitlaneActionButton>
         </div>
       </div>
     </div>
 
     <div v-if="responseOpen" class="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 p-2 dark:border-amber-500/30 dark:bg-amber-500/10">
       <span class="mr-auto text-xs font-medium text-amber-900 dark:text-amber-100">Как ответил клиент?</span>
-      <button type="button" class="kitlane-button kitlane-button--compact kitlane-button--primary" :disabled="loading" @click="changeResponse('approved')"><ThumbsUp :size="14" />Принято</button>
-      <button type="button" class="kitlane-button kitlane-button--compact" :disabled="loading" @click="changeResponse('rejected')"><ThumbsDown :size="14" class="text-[var(--kitlane-control-danger)]" /><span class="text-[var(--kitlane-control-danger)]">Отклонено</span></button>
+      <KitlaneActionButton type="button" density="compact" variant="primary" :disabled="loading" @click="changeResponse('approved')"><ThumbsUp :size="14" aria-hidden="true" focusable="false" class="shrink-0" />Принято</KitlaneActionButton>
+      <KitlaneActionButton type="button" density="compact" :disabled="loading" @click="changeResponse('rejected')"><ThumbsDown :size="14" class="shrink-0 text-[var(--kitlane-control-danger)]" aria-hidden="true" focusable="false" /><span class="text-[var(--kitlane-control-danger)]">Отклонено</span></KitlaneActionButton>
     </div>
 
-    <button v-if="!proposals.length" type="button" class="kitlane-button kitlane-button--primary w-full" :disabled="loading" @click="emit('create')"><Plus :size="16" />Создать предложение</button>
+    <KitlaneActionButton v-if="!proposals.length" type="button" variant="primary" class="w-full" :disabled="loading" @click="emit('create')"><Plus :size="16" aria-hidden="true" focusable="false" class="shrink-0" />Создать предложение</KitlaneActionButton>
   </div>
 </template>
-
-<style scoped>
-.menu-action {
-  display: flex;
-  width: 100%;
-  align-items: center;
-  gap: 0.5rem;
-  border-radius: 0.5rem;
-  padding: 0.5rem 0.75rem;
-  text-align: left;
-  font-size: 0.8125rem;
-  color: rgb(51 65 85);
-}
-.menu-action:hover { background: rgb(241 245 249); }
-.menu-action.danger { color: rgb(190 18 60); }
-:global(.dark) .menu-action { color: rgb(226 232 240); }
-:global(.dark) .menu-action.danger { color: rgb(253 164 175); }
-:global(.dark) .menu-action:hover { background: rgb(30 41 59); }
-</style>
