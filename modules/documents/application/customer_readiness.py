@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Mapping
-import re
 
 from modules.documents.domain.consumer_terms import B2C_NATIVE_DOCUMENT_TYPES
+from modules.documents.domain.customer_facts import customer_fact_present
 from modules.documents.domain.party import INDIVIDUAL, INDIVIDUAL_ENTREPRENEUR, SELF
 from modules.documents.domain.placeholder_catalog import SCALAR_PLACEHOLDERS
 from modules.documents.infrastructure.renderers import NativeDocxRenderer
@@ -54,14 +54,6 @@ def _checks_customer_fields(snapshot, document_type):
         meta = snapshot.get("meta") if isinstance(snapshot, Mapping) else None
         return isinstance(meta, Mapping) and bool(meta.get("offer_terms"))
     return document_type in READINESS_DOCUMENT_TYPES
-
-
-def _present(value) -> bool:
-    text = str(value or "").strip()
-    return bool(text) and not (
-        re.fullmatch(r"[\s_.‐‑‒–—―−-]+(?:\s*\([^()]*\))?", text)
-        or re.fullmatch(r"\{\{[^{}]*\}\}", text)
-    )
 
 
 def snapshot_customer_readiness(
@@ -124,13 +116,13 @@ def snapshot_customer_readiness(
             "critical": document_type in B2C_NATIVE_DOCUMENT_TYPES and field in B2C_IDENTITY_FIELDS,
         }
         for field in sorted(effective & applicable)
-        if not _present(values.get(field))
+        if not customer_fact_present(values.get(field))
     ]
     if document_type == "contract_amendment":
         for field in ("basis.number", "basis.date", "seller.signer_name"):
             if field == "seller.signer_name" and snapshot.get("conditions", {}).get("seller.signs_self"):
                 continue
-            if not _present(values.get(field)):
+            if not customer_fact_present(values.get(field)):
                 missing.append({"field": field, "label": LABELS[field], "critical": field.startswith("basis.")})
     return {
         "checked": True,
