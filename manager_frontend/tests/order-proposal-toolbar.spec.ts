@@ -69,3 +69,31 @@ describe('OrderProposalToolbar', () => {
     expect(toolbar.emitted('create')).toEqual([[]]);
   });
 });
+
+describe('proposal action component wiring', () => {
+  it('keeps menu events, conditional actions and decorative icons on native buttons', async () => {
+    const first = proposal('ready_to_send');
+    const second = { ...proposal('draft', false), id: 2 };
+    const toolbar = mount(OrderProposalToolbar, { props: { proposals: [first, second], activeProposalId: 1 } });
+    const toggle = toolbar.get('button[aria-label="Действия с предложением"]');
+    for (const [label, event, payload] of [
+      ['Переименовать', 'rename', []], ['Создать копию', 'duplicate', []],
+      ['Альтернативный вариант', 'create', []], ['Отметить отправленным', 'change-status', ['sent']],
+      ['Вернуть в черновик', 'change-status', ['draft']], ['Перенести в архив', 'archive', []],
+    ] as const) {
+      await toggle.trigger('click');
+      const action = buttonByText(toolbar, label);
+      expect(action.attributes('type')).toBe('button');
+      expect(action.classes()).toContain('kitlane-button--plain');
+      expect(action.get('svg').attributes()).toMatchObject({ 'aria-hidden': 'true', focusable: 'false' });
+      await action.trigger('click');
+      expect(toolbar.emitted(event)?.at(-1)).toEqual(payload);
+      expect(toggle.attributes('aria-expanded')).toBe('false');
+    }
+    await toolbar.setProps({ proposals: [proposal('draft')] });
+    await toggle.trigger('click');
+    expect(toolbar.text()).not.toContain('Перенести в архив');
+    expect(toolbar.text()).not.toContain('Отметить отправленным');
+    expect(toolbar.text()).not.toContain('Вернуть в черновик');
+  });
+});

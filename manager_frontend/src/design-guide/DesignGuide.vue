@@ -3,6 +3,7 @@ import { reactive, ref } from 'vue'
 import GuideButtonsSection from './GuideButtonsSection.vue'
 import GuideFieldsSection from './GuideFieldsSection.vue'
 import GuideIconsSection from './GuideIconsSection.vue'
+import GuideProposalActionsSection from './GuideProposalActionsSection.vue'
 import GuideProposalLineSection from './GuideProposalLineSection.vue'
 import PersonalOfferOptionFields from '../components/personal-offers/PersonalOfferOptionFields.vue'
 import type { DraftOption } from '../services/personal-offers'
@@ -30,6 +31,7 @@ const draft = reactive<DraftOption>({ product_id: 1, price_byn: '1290', note: nu
         <a class="kitlane-link" href="#icons">Иконки</a>
         <a class="kitlane-link" href="#selection">Пример в Подборе</a>
         <a class="kitlane-link" href="#proposal-line">Строка предложения</a>
+        <a class="kitlane-link" href="#proposal-actions">Действия предложения</a>
       </nav>
 
       <GuideButtonsSection />
@@ -46,6 +48,7 @@ const draft = reactive<DraftOption>({ product_id: 1, price_byn: '1290', note: nu
         <p class="guide-description">Здесь работает тот же Vue-компонент, что в карточке варианта. Нажмите «Добавить пояснение»: появится поле, и фокус перейдёт в него. Данные демонстрационные.</p>
       </section>
       <GuideProposalLineSection />
+      <GuideProposalActionsSection />
 
       <footer>Токены → базовые элементы → составные блоки. Переносим существующие экраны на общие правила постепенно.</footer>
     </main>

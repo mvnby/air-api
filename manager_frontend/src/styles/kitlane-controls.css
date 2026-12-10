@@ -58,6 +58,8 @@ textarea.kitlane-control { resize: vertical; }
 }
 .kitlane-button--primary:not(:disabled):hover { background: var(--kitlane-accent-hover); }
 .kitlane-button--danger { color: var(--kitlane-control-danger); border-color: currentColor; }
+.kitlane-button--plain:not(.kitlane-button--primary) { background: transparent; border-color: transparent; }
+.kitlane-button--plain:not(.kitlane-button--primary):not(:disabled):hover { background: var(--kitlane-bg); }
 .kitlane-link { color: var(--kitlane-accent-text); text-underline-offset: 0.18em; }
 a.kitlane-link,
 .kitlane-link:not(:disabled):hover { text-decoration: underline; }

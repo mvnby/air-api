@@ -4,10 +4,12 @@ import { ref } from 'vue';
 withDefaults(defineProps<{
   variant?: 'neutral' | 'primary' | 'danger';
   density?: 'normal' | 'compact';
+  appearance?: 'outlined' | 'plain';
   type?: 'button' | 'submit' | 'reset';
 }>(), {
   variant: 'neutral',
   density: 'normal',
+  appearance: 'outlined',
   type: 'button',
 });
 
@@ -24,6 +26,7 @@ defineExpose({
     class="kitlane-button"
     :class="{
       'kitlane-button--compact': density === 'compact',
+      'kitlane-button--plain': appearance === 'plain',
       'kitlane-button--primary': variant === 'primary',
       'kitlane-button--danger': variant === 'danger',
     }"
