@@ -97,3 +97,84 @@ describe('proposal action component wiring', () => {
     expect(toolbar.text()).not.toContain('Вернуть в черновик');
   });
 });
+
+describe('transient proposal action context', () => {
+  it.each(['variant', 'order', 'status', 'empty'] as const)('discards a response after a %s change, including a stale click', async (change) => {
+    const first = proposal('sent');
+    const second = { ...proposal('sent'), id: 2 };
+    const toolbar = mount(OrderProposalToolbar, { props: { proposals: [first, second], activeProposalId: 1 } });
+    await buttonByText(toolbar, 'Зафиксировать ответ').trigger('click');
+    const accept = buttonByText(toolbar, 'Принято');
+    if (change === 'variant') await toolbar.setProps({ activeProposalId: 2 });
+    else if (change === 'order') await toolbar.setProps({ proposals: [{ ...first, order_id: 591 }] });
+    else if (change === 'status') await toolbar.setProps({ proposals: [proposal('draft')] });
+    else await toolbar.setProps({ proposals: [] });
+    expect(toolbar.text()).not.toContain('Как ответил клиент?');
+    await accept.trigger('click');
+    expect(toolbar.emitted('change-status')).toBeUndefined();
+    if (change === 'variant' || change === 'order') {
+      await buttonByText(toolbar, 'Зафиксировать ответ').trigger('click');
+      await buttonByText(toolbar, 'Принято').trigger('click');
+      expect(toolbar.emitted('change-status')).toEqual([['approved']]);
+    }
+  });
+
+  it('does not expose response actions for a draft or during loading', async () => {
+    const toolbar = mount(OrderProposalToolbar, { props: { proposals: [proposal('draft')] } });
+    toolbar.vm.openResponse();
+    await toolbar.vm.$nextTick();
+    expect(toolbar.text()).not.toContain('Как ответил клиент?');
+    await toolbar.setProps({ proposals: [proposal('sent')], loading: true });
+    toolbar.vm.openResponse();
+    await toolbar.vm.$nextTick();
+    expect(toolbar.text()).not.toContain('Как ответил клиент?');
+    await toolbar.setProps({ loading: false });
+    toolbar.vm.openResponse();
+    await toolbar.vm.$nextTick();
+    const accept = buttonByText(toolbar, 'Принято');
+    await toolbar.setProps({ loading: true });
+    await accept.trigger('click');
+    expect(toolbar.emitted('change-status')).toBeUndefined();
+  });
+
+  it('closes an already open menu during loading and leaves it closed afterwards', async () => {
+    const toolbar = mount(OrderProposalToolbar, { props: { proposals: [proposal('draft')] } });
+    const toggle = toolbar.get('button[aria-label="Действия с предложением"]');
+    await toggle.trigger('click');
+    expect(buttonByText(toolbar, 'Переименовать').exists()).toBe(true);
+    await toolbar.setProps({ loading: true });
+    expect(toolbar.find('.kitlane-button--plain').exists()).toBe(false);
+    expect(toggle.attributes('disabled')).toBeDefined();
+    await toggle.trigger('click');
+    expect(toggle.attributes('aria-expanded')).toBe('false');
+    await toolbar.setProps({ loading: false });
+    expect(toggle.attributes('aria-expanded')).toBe('false');
+    expect(toolbar.emitted('rename')).toBeUndefined();
+  });
+
+  it('restores focus on Escape from either disclosure, without stealing dialog focus on actions', async () => {
+    const dialogInput = document.createElement('input');
+    document.body.append(dialogInput);
+    const toolbar = mount(OrderProposalToolbar, { attachTo: document.body, props: {
+      proposals: [proposal('sent')], onRename: () => dialogInput.focus(),
+    } });
+    try {
+      const toggle = toolbar.get<HTMLButtonElement>('button[aria-label="Действия с предложением"]');
+      await toggle.trigger('click');
+      const rename = buttonByText(toolbar, 'Переименовать');
+      (rename.element as HTMLButtonElement).focus();
+      await rename.trigger('keydown', { key: 'Escape' });
+      expect(document.activeElement).toBe(toggle.element);
+      expect(toggle.attributes('aria-expanded')).toBe('false');
+      await buttonByText(toolbar, 'Зафиксировать ответ').trigger('click');
+      const accept = buttonByText(toolbar, 'Принято');
+      (accept.element as HTMLButtonElement).focus();
+      await accept.trigger('keydown', { key: 'Escape' });
+      expect(document.activeElement).toBe(toggle.element);
+      expect(toolbar.text()).not.toContain('Как ответил клиент?');
+      await toggle.trigger('click');
+      await buttonByText(toolbar, 'Переименовать').trigger('click');
+      expect(document.activeElement).toBe(dialogInput);
+    } finally { toolbar.unmount(); dialogInput.remove(); }
+  });
+});

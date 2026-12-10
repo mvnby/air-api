@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { Archive, ArrowRight, Check, Copy, MoreHorizontal, Pencil, Plus, RotateCcw, Send, ThumbsDown, ThumbsUp } from 'lucide-vue-next';
 import type { OrderProposalResponse } from '../../client';
 import {
@@ -30,6 +30,7 @@ const emit = defineEmits<{
   send: [];
 }>();
 
+const menuButton = ref<InstanceType<typeof KitlaneActionButton> | null>(null);
 const menuOpen = ref(false);
 const responseOpen = ref(false);
 const activeProposal = computed(() => (
@@ -40,6 +41,24 @@ const activeProposal = computed(() => (
 ));
 const lineCount = (proposal: OrderProposalResponse) => (proposal.product_lines?.length || 0) + (proposal.service_lines?.length || 0);
 const activeStatus = computed(() => normalizeProposalStatus(activeProposal.value?.status));
+const closeTransientActions = () => {
+  menuOpen.value = false;
+  responseOpen.value = false;
+};
+watch([() => activeProposal.value?.order_id, () => activeProposal.value?.id, activeStatus], closeTransientActions, { flush: 'sync' });
+watch(() => props.loading, (loading) => { if (loading) closeTransientActions(); }, { flush: 'sync' });
+
+const closeOnEscape = async (event: KeyboardEvent) => {
+  if (!menuOpen.value && !responseOpen.value) return;
+  event.stopPropagation();
+  event.preventDefault();
+  closeTransientActions();
+  await nextTick();
+  menuButton.value?.focus({ preventScroll: true });
+};
+const openResponse = () => {
+  if (!props.loading && activeProposal.value && activeStatus.value === 'sent') responseOpen.value = true;
+};
 const activeLineCount = computed(() => activeProposal.value ? lineCount(activeProposal.value) : 0);
 const activeCanFinish = computed(() => activeLineCount.value > 0 && Number(activeProposal.value?.total_amount || 0) > 0);
 const primaryAction = computed(() => proposalPrimaryAction(activeStatus.value));
@@ -73,22 +92,26 @@ const runPrimary = () => {
   }
   if (primaryAction.value === 'finish' && activeCanFinish.value) emit('change-status', 'ready_to_send');
   else if (primaryAction.value === 'send') emit('send');
-  else if (primaryAction.value === 'record_response') responseOpen.value = !responseOpen.value;
+  else if (primaryAction.value === 'record_response') {
+    if (responseOpen.value) responseOpen.value = false;
+    else openResponse();
+  }
   else if (primaryAction.value === 'create_variant') emit('duplicate');
 };
 
 const changeResponse = (status: 'approved' | 'rejected') => {
+  if (!responseOpen.value || props.loading || !activeProposal.value || activeStatus.value !== 'sent') return;
   responseOpen.value = false;
   emit('change-status', status);
 };
 
 defineExpose({
-  openResponse: () => { responseOpen.value = true; },
+  openResponse,
 });
 </script>
 
 <template>
-  <div :class="compact ? '' : 'border-b border-slate-200 pb-3 dark:border-slate-700'" @keydown.esc="menuOpen = false; responseOpen = false">
+  <div :class="compact ? '' : 'border-b border-slate-200 pb-3 dark:border-slate-700'" @keydown.esc="closeOnEscape">
     <div v-if="proposals.length > 1" class="flex gap-2 overflow-x-auto pb-1">
       <button
         v-for="proposal in proposals"
@@ -137,16 +160,16 @@ defineExpose({
       </KitlaneActionButton>
 
       <div class="relative ml-auto shrink-0">
-        <KitlaneActionButton type="button" density="compact" class="aspect-square" :disabled="loading" aria-label="Действия с предложением" :aria-expanded="menuOpen" @click="menuOpen = !menuOpen">
+        <KitlaneActionButton ref="menuButton" type="button" density="compact" class="aspect-square" :disabled="loading" aria-label="Действия с предложением" :aria-expanded="menuOpen" @click="menuOpen = !menuOpen">
           <MoreHorizontal :size="17" aria-hidden="true" focusable="false" class="shrink-0" />
         </KitlaneActionButton>
         <div v-if="menuOpen" class="absolute right-0 top-full z-30 mt-2 w-56 rounded-xl border border-slate-200 bg-[var(--kitlane-surface)] p-1.5 shadow-xl dark:border-slate-700">
-          <KitlaneActionButton type="button" density="compact" appearance="plain" class="w-full !justify-start text-left" @click="emit('rename'); menuOpen = false"><Pencil :size="15" aria-hidden="true" focusable="false" class="shrink-0" />Переименовать</KitlaneActionButton>
-          <KitlaneActionButton type="button" density="compact" appearance="plain" class="w-full !justify-start text-left" @click="emit('duplicate'); menuOpen = false"><Copy :size="15" aria-hidden="true" focusable="false" class="shrink-0" />Создать копию</KitlaneActionButton>
-          <KitlaneActionButton type="button" density="compact" appearance="plain" class="w-full !justify-start text-left" @click="emit('create'); menuOpen = false"><Plus :size="15" aria-hidden="true" focusable="false" class="shrink-0" />Альтернативный вариант</KitlaneActionButton>
-          <KitlaneActionButton v-if="activeStatus === 'ready_to_send'" type="button" density="compact" appearance="plain" class="w-full !justify-start text-left" @click="emit('change-status', 'sent'); menuOpen = false"><Send :size="15" aria-hidden="true" focusable="false" class="shrink-0" />Отметить отправленным</KitlaneActionButton>
-          <KitlaneActionButton v-if="activeStatus !== 'draft'" type="button" density="compact" appearance="plain" class="w-full !justify-start text-left" @click="emit('change-status', 'draft'); menuOpen = false"><RotateCcw :size="15" aria-hidden="true" focusable="false" class="shrink-0" />Вернуть в черновик</KitlaneActionButton>
-          <KitlaneActionButton v-if="proposals.length > 1" type="button" density="compact" appearance="plain" variant="danger" class="w-full !justify-start text-left" @click="emit('archive'); menuOpen = false"><Archive :size="15" aria-hidden="true" focusable="false" class="shrink-0" />Перенести в архив</KitlaneActionButton>
+          <KitlaneActionButton type="button" density="compact" appearance="plain" :disabled="loading" class="w-full !justify-start text-left" @click="emit('rename'); menuOpen = false"><Pencil :size="15" aria-hidden="true" focusable="false" class="shrink-0" />Переименовать</KitlaneActionButton>
+          <KitlaneActionButton type="button" density="compact" appearance="plain" :disabled="loading" class="w-full !justify-start text-left" @click="emit('duplicate'); menuOpen = false"><Copy :size="15" aria-hidden="true" focusable="false" class="shrink-0" />Создать копию</KitlaneActionButton>
+          <KitlaneActionButton type="button" density="compact" appearance="plain" :disabled="loading" class="w-full !justify-start text-left" @click="emit('create'); menuOpen = false"><Plus :size="15" aria-hidden="true" focusable="false" class="shrink-0" />Альтернативный вариант</KitlaneActionButton>
+          <KitlaneActionButton v-if="activeStatus === 'ready_to_send'" type="button" density="compact" appearance="plain" :disabled="loading" class="w-full !justify-start text-left" @click="emit('change-status', 'sent'); menuOpen = false"><Send :size="15" aria-hidden="true" focusable="false" class="shrink-0" />Отметить отправленным</KitlaneActionButton>
+          <KitlaneActionButton v-if="activeStatus !== 'draft'" type="button" density="compact" appearance="plain" :disabled="loading" class="w-full !justify-start text-left" @click="emit('change-status', 'draft'); menuOpen = false"><RotateCcw :size="15" aria-hidden="true" focusable="false" class="shrink-0" />Вернуть в черновик</KitlaneActionButton>
+          <KitlaneActionButton v-if="proposals.length > 1" type="button" density="compact" appearance="plain" :disabled="loading" variant="danger" class="w-full !justify-start text-left" @click="emit('archive'); menuOpen = false"><Archive :size="15" aria-hidden="true" focusable="false" class="shrink-0" />Перенести в архив</KitlaneActionButton>
         </div>
       </div>
     </div>

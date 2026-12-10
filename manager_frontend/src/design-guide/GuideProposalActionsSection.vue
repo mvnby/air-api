@@ -9,6 +9,7 @@ const initial = (): OrderProposalResponse[] => [
     product_lines: [{ id: 1, product_title: 'Демонстрационный кондиционер', quantity: 1, price: 1290, is_installation_included: false, installation_price: 0, line_total: 1290 }] },
   { id: 2, order_id: 0, name: 'Альтернативный вариант', status: 'draft', is_selected: false, total_amount: 0 },
 ]
+const exampleVersion = ref(0)
 const proposals = ref(initial())
 const activeId = ref(1)
 const loading = ref(false)
@@ -35,6 +36,7 @@ function archive() {
   message.value = 'Вариант убран из демонстрационного списка. Реальный архив не изменился.'
 }
 function reset() {
+  exampleVersion.value += 1
   proposals.value = initial()
   activeId.value = 1
   loading.value = false
@@ -50,7 +52,7 @@ function reset() {
       <p>Настоящий <code>OrderProposalToolbar</code> из заказа: выбор варианта, основное действие, дополнительные действия и ответ клиента. Все кнопки действий используют <code>KitlaneActionButton</code>. В раскрытом списке оформление <code>appearance="plain"</code> убирает рамку, сохраняя общие focus, hover и размеры.</p>
     </header>
     <div class="example">
-      <OrderProposalToolbar :proposals="proposals" :active-proposal-id="activeId" :loading="loading"
+      <OrderProposalToolbar :key="exampleVersion" :proposals="proposals" :active-proposal-id="activeId" :loading="loading"
         @open="activeId = $event.id" @select="select" @create="create()" @duplicate="create(true)"
         @rename="active().name = 'Переименованный демонстрационный вариант'; message = 'Название изменено только в примере.'"
         @archive="archive" @change-status="status" @send="message = 'В заказе откроется раздел документов. В примере переход не выполняется.'" />
@@ -60,7 +62,7 @@ function reset() {
       <label><input v-model="loading" type="checkbox"> Показать состояние загрузки</label>
       <KitlaneActionButton density="compact" @click="reset">Сбросить пример панели</KitlaneActionButton>
     </div>
-    <p class="note">Пройдите «Завершить подготовку» → в дополнительных действиях «Отметить отправленным» → «Зафиксировать ответ». «Перейти к документам» в заказе открывает раздел документов; здесь выводится пояснение. Архив — отдельное действие, не удаление. «Отклонено» сохраняет нейтральную кнопку с предупреждающим текстом. Tab проходит по нативным кнопкам; Enter и пробел активируют их, Escape закрывает раскрытые действия. На desktop компактные кнопки имеют минимум 36 px, на touch — 44 px.</p>
+    <p class="note">Пройдите «Завершить подготовку» → в дополнительных действиях «Отметить отправленным» → «Зафиксировать ответ». «Перейти к документам» в заказе открывает раздел документов; здесь выводится пояснение. Архив — отдельное действие, не удаление. «Отклонено» сохраняет нейтральную кнопку с предупреждающим текстом. Tab проходит по нативным кнопкам; Enter и пробел активируют их, Escape закрывает раскрытые действия и возвращает фокус на «Действия с предложением». Смена варианта, статуса или включение загрузки закрывают раскрытые действия; сброс возвращает весь пример к исходному состоянию. На desktop компактные кнопки имеют минимум 36 px, на touch — 44 px.</p>
   </section>
 </template>
 
