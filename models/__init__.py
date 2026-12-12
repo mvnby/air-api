@@ -117,6 +117,7 @@ from .service_asset import (
 from .staff import StaffUser
 from .staff_avatar import StaffAvatar
 from .staff_telegram import StaffTelegramChallenge, StaffTelegramRetiredIdentity, StaffTelegramWidgetReceipt
+from .bank_mail_operation import BankMailOperation
 from .incoming_mail import IncomingMail, IncomingMailAttachment, MailSyncCursor
 from .mail_workspace import MailAttachmentSnapshot
 from .storage_maintenance import StorageReconciliationCursor
@@ -200,6 +201,7 @@ __all__ = [
     "CatalogWorkspaceUsageDaily",
     "DocumentDriveConnection",
     "AuthLoginThrottle",
+    "BankMailOperation",
     "BankReceipt",
     "BelzakupkiImportCheckpoint",
     "InstallationMaterialPrice",

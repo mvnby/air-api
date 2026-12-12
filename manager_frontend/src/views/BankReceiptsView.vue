@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
-import { AlertTriangle, CheckCircle2, ExternalLink, RefreshCw, Search, SlidersHorizontal, Trash2, XCircle } from 'lucide-vue-next';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { AlertTriangle, Archive, CheckCircle2, ExternalLink, RefreshCw, Search, SlidersHorizontal, Trash2, XCircle } from 'lucide-vue-next';
 import { ManagerMailService } from '../client';
 import type {
   BankReceiptAllocationDetailResponse,
@@ -8,6 +8,9 @@ import type {
   BankReceiptResponse,
 } from '../client';
 import MoneyAmount from '../components/money/MoneyAmount.vue';
+import KitlaneActionButton from '../components/ui/KitlaneActionButton.vue';
+import BankOperationsJournal from '../components/payments/BankOperationsJournal.vue';
+import { useBankMailImports } from '../composables/useBankMailImports';
 import BankReceiptAllocationDialog from '../components/payments/BankReceiptAllocationDialog.vue';
 import BankReceiptManualAttach from '../components/payments/BankReceiptManualAttach.vue';
 import { getApiErrorMessage } from '../utils/api-errors';
@@ -26,9 +29,23 @@ import {
 } from '../utils/bank-receipts';
 import { confirmDialog, promptDialog } from '../services/ui-feedback';
 
+const tabs = [
+  { id: 'receipts', label: 'Поступления' },
+  { id: 'journal', label: 'Журнал операций' },
+] as const;
+const tab = ref<typeof tabs[number]['id']>('receipts');
+const journalOpen = computed(() => tab.value === 'journal');
+const moveTab = (event: KeyboardEvent) => {
+  if (event.key === 'Home') tab.value = 'receipts';
+  else if (event.key === 'End') tab.value = 'journal';
+  else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') tab.value = journalOpen.value ? 'receipts' : 'journal';
+  else return;
+  event.preventDefault();
+  document.getElementById(`bank-tab-${tab.value}`)?.focus();
+};
+
 const receipts = ref<BankReceiptResponse[]>([]);
 const loading = ref(false);
-const importing = ref(false);
 const importingStatement = ref(false);
 const actionId = ref<number | null>(null);
 const error = ref('');
@@ -74,7 +91,11 @@ const formatAmount = (receipt: BankReceiptResponse) => {
 // Retain the existing textual formatter independently of the visual display.
 void formatAmount;
 
+let receiptsRequest = 0;
+onBeforeUnmount(() => { receiptsRequest++; });
+
 const loadReceipts = async () => {
+  const request = ++receiptsRequest;
   loading.value = true;
   error.value = '';
   try {
@@ -85,12 +106,13 @@ const loadReceipts = async () => {
       payerUnp.value.trim() || undefined,
       orderId.value.trim() ? Number(orderId.value.trim()) : undefined,
     );
+    if (request !== receiptsRequest) return;
     receipts.value = response.items;
     total.value = response.total;
   } catch (err) {
-    error.value = getApiErrorMessage(err);
+    if (request === receiptsRequest) error.value = getApiErrorMessage(err);
   } finally {
-    loading.value = false;
+    if (request === receiptsRequest) loading.value = false;
   }
 };
 
@@ -99,20 +121,7 @@ const applyFilters = () => {
   void loadReceipts();
 };
 
-const importNow = async () => {
-  importing.value = true;
-  error.value = '';
-  notice.value = '';
-  try {
-    const result = await ManagerMailService.importManagerBankReceipts(50);
-    notice.value = `Импорт: обработано ${result.processed}, создано ${result.created}, дублей ${result.duplicates}, ошибок ${result.failed}.`;
-    await loadReceipts();
-  } catch (err) {
-    error.value = getApiErrorMessage(err);
-  } finally {
-    importing.value = false;
-  }
-};
+const { pending, mailNotice, mailError, journalRevision, checkMail, importArchive } = useBankMailImports(journalOpen, loadReceipts);
 
 const onStatementFileChange = (event: Event) => {
   const input = event.target as HTMLInputElement;
@@ -369,37 +378,50 @@ onMounted(loadReceipts);
 </script>
 
 <template>
-  <div class="min-h-full bg-gray-50 p-6 dark:bg-slate-950">
-    <div class="mx-auto max-w-7xl space-y-5">
-      <header class="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+  <div class="min-h-full bg-[var(--kitlane-bg)] p-3 text-[var(--kitlane-text)] sm:p-6">
+    <div class="mx-auto max-w-7xl space-y-4">
+      <header class="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
         <div>
-          <p class="text-sm font-medium text-brand-700 dark:text-brand-300">CRM платежи</p>
-          <h1 class="text-2xl font-semibold text-gray-900 dark:text-slate-100">Банковские поступления</h1>
+          <h1 class="text-2xl font-semibold">Банковские операции</h1>
+          <p class="mt-1 text-sm text-[var(--kitlane-muted)]">Источник журнала — уведомления банка по почте. Выписка CSV доступна только в «Поступлениях».</p>
         </div>
-        <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <label class="inline-flex min-h-10 items-center rounded-lg border border-gray-300 bg-white px-3 text-sm font-medium text-gray-700 shadow-sm transition hover:bg-gray-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800">
-            <input class="sr-only" type="file" accept=".csv,text/csv" @change="onStatementFileChange" />
-            {{ statementFile ? statementFile.name : 'Выбрать CSV' }}
-          </label>
-          <button
-            class="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-brand-200 px-4 text-sm font-semibold text-brand-700 shadow-sm transition hover:bg-brand-50 disabled:opacity-60 dark:border-brand-500/30 dark:text-brand-200 dark:hover:bg-brand-500/10"
-            :disabled="importingStatement"
-            @click="importStatement"
-          >
-            <RefreshCw class="h-4 w-4" :class="{ 'animate-spin': importingStatement }" />
-            Сверить выписку
-          </button>
-          <button
-            class="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-brand-600 px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700 disabled:opacity-60"
-            :disabled="importing"
-            @click="importNow"
-          >
-            <RefreshCw class="h-4 w-4" :class="{ 'animate-spin': importing }" />
-            Проверить почту
-          </button>
+        <div class="shrink-0 gap-2" :class="journalOpen ? 'grid grid-cols-2 sm:flex' : 'flex flex-wrap'">
+          <div v-show="!journalOpen" class="flex flex-wrap gap-2">
+            <label class="kitlane-button max-w-52 focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--kitlane-control-focus)]">
+              <input class="sr-only" type="file" accept=".csv,text/csv" @change="onStatementFileChange" />
+              <span class="truncate">{{ statementFile ? statementFile.name : 'Выбрать CSV' }}</span>
+            </label>
+            <KitlaneActionButton :disabled="importingStatement || !!pending" @click="importStatement">
+              <RefreshCw :size="20" :class="{ 'animate-spin': importingStatement }" aria-hidden="true" />
+              Сверить выписку
+            </KitlaneActionButton>
+          </div>
+          <KitlaneActionButton v-if="journalOpen" :disabled="!!pending || importingStatement" @click="importArchive">
+            <Archive :size="20" aria-hidden="true" />
+            {{ pending === 'preview' ? 'Проверяем архив…' : pending === 'archive' ? 'Добавляем…' : 'Проверить архив' }}
+          </KitlaneActionButton>
+          <KitlaneActionButton variant="primary" :disabled="!!pending || importingStatement" @click="checkMail">
+            <RefreshCw :size="20" :class="{ 'animate-spin': pending === 'mail' }" aria-hidden="true" />
+            {{ pending === 'mail' ? 'Проверяем почту…' : 'Проверить почту' }}
+          </KitlaneActionButton>
         </div>
       </header>
 
+      <nav class="flex gap-2" role="tablist" aria-label="Банковские операции" @keydown="moveTab">
+        <KitlaneActionButton
+          v-for="item in tabs" :id="`bank-tab-${item.id}`" :key="item.id" role="tab"
+          :aria-controls="`bank-panel-${item.id}`" :aria-selected="tab === item.id"
+          :tabindex="tab === item.id ? 0 : -1" :variant="tab === item.id ? 'primary' : 'neutral'"
+          @click="tab = item.id"
+        >{{ item.label }}</KitlaneActionButton>
+      </nav>
+      <p v-if="mailNotice" role="status" class="kitlane-hint" data-state="success">{{ mailNotice }}</p>
+      <p v-if="mailError" role="alert" class="kitlane-hint" data-state="error">{{ mailError }}</p>
+
+      <section v-show="journalOpen" id="bank-panel-journal" role="tabpanel" aria-labelledby="bank-tab-journal">
+        <BankOperationsJournal :active="journalOpen" :revision="journalRevision" />
+      </section>
+      <div v-show="!journalOpen" id="bank-panel-receipts" role="tabpanel" aria-labelledby="bank-tab-receipts" class="space-y-4">
       <section class="rounded-xl border border-gray-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-900">
         <div class="grid gap-3 md:grid-cols-[1fr_1fr_1fr_auto]">
           <label class="block">
@@ -646,6 +668,7 @@ onMounted(loadReceipts);
           </table>
         </div>
       </section>
+      </div>
     </div>
     <BankReceiptAllocationDialog
       :open="Boolean(allocationReceipt)"

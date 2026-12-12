@@ -9,6 +9,7 @@ from sqlmodel import select
 
 from models import BankReceipt, Customer, Order, OrderDocument, OrderStatus, Payment, PaymentCurrency, PaymentType
 from services.bank_email_parser_service import BankEmailParseError, BankEmailParserService, ParsedBankReceipt
+from services.bank_mail_archive import BankMailArchive
 from services.bank_receipt_currency import receipt_order_amounts, require_receipt_order_amounts
 from services.bank_receipt_locking import enter_receipt_write, lock_order_ids, lock_receipt
 from services.order_service import OrderService
@@ -20,6 +21,8 @@ class BankReceiptImportResult:
     created: int = 0
     duplicates: int = 0
     failed: int = 0
+    expenses: int = 0
+    journal_created: int = 0
     receipt_ids: List[int] = field(default_factory=list)
     created_receipt_ids: List[int] = field(default_factory=list)
 
@@ -759,5 +762,6 @@ class BankReceiptService:
         receipt = await lock_receipt(session, receipt_id)
         if receipt.matched_payment_id:
             raise ValueError("Cannot delete bank receipt linked to a payment; mark it as erroneous instead")
+        await BankMailArchive.retain_void(session, receipt)
         await session.delete(receipt)
         await session.commit()

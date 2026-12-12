@@ -2,6 +2,8 @@
 /* istanbul ignore file */
 /* tslint:disable */
 /* eslint-disable */
+import type { BankArchiveImportResponse } from '../models/BankArchiveImportResponse';
+import type { BankOperationListResponse } from '../models/BankOperationListResponse';
 import type { BankReceiptAllocationDetailResponse } from '../models/BankReceiptAllocationDetailResponse';
 import type { BankReceiptAllocationsReplacePayload } from '../models/BankReceiptAllocationsReplacePayload';
 import type { BankReceiptAttachPayload } from '../models/BankReceiptAttachPayload';
@@ -28,6 +30,110 @@ import type { CancelablePromise } from '../core/CancelablePromise';
 import { OpenAPI } from '../core/OpenAPI';
 import { request as __request } from '../core/request';
 export class ManagerMailService {
+    /**
+     * List Manager Bank Operations
+     * List system bank email movements for the platform owner in the system company.
+     * Dates include both local bank days. Search matches counterparty, tax ID, account,
+     * document number or purpose. Totals cover the whole selection by account and currency.
+     * Voids and parse errors remain visible but have no financial effect. No CSV-only
+     * receipts. Safe to repeat. A reversed range returns 400, invalid filters return 422.
+     * @param page
+     * @param limit
+     * @param dateFrom
+     * @param dateTo
+     * @param direction
+     * @param currency
+     * @param q
+     * @returns BankOperationListResponse Successful Response
+     * @throws ApiError
+     */
+    public static listManagerBankOperations(
+        page: number = 1,
+        limit: number = 50,
+        dateFrom?: (string | null),
+        dateTo?: (string | null),
+        direction?: ('income' | 'expense' | null),
+        currency?: (string | null),
+        q?: (string | null),
+    ): CancelablePromise<BankOperationListResponse> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/api/manager/mail/bank-operations',
+            query: {
+                'page': page,
+                'limit': limit,
+                'date_from': dateFrom,
+                'date_to': dateTo,
+                'direction': direction,
+                'currency': currency,
+                'q': q,
+            },
+            errors: {
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Export Manager Bank Operations
+     * Export the full filtered journal to UTF-8 CSV with a BOM and semicolon separators.
+     * Platform owner in the system company only. Same local date, direction, currency
+     * and text filters as the journal. Voids and errors have no turnover. No writes or
+     * email delivery. Safe to repeat. Reversed range returns 400, invalid filters 422.
+     * @param dateFrom
+     * @param dateTo
+     * @param direction
+     * @param currency
+     * @param q
+     * @returns string Successful Response
+     * @throws ApiError
+     */
+    public static exportManagerBankOperations(
+        dateFrom?: (string | null),
+        dateTo?: (string | null),
+        direction?: ('income' | 'expense' | null),
+        currency?: (string | null),
+        q?: (string | null),
+    ): CancelablePromise<string> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/api/manager/mail/bank-operations/export',
+            query: {
+                'date_from': dateFrom,
+                'date_to': dateTo,
+                'direction': direction,
+                'currency': currency,
+                'q': q,
+            },
+            errors: {
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Import Manager Bank Archive
+     * Preview or index supported notifications already saved in the system mailbox.
+     * Requires platform owner in the system company. Defaults to a read-only preview.
+     * With dry_run=false only missing journal entries are inserted atomically. Repeated
+     * runs are deduplicated. No IMAP, order payments, reassignment, mail updates or alerts.
+     * Failed parses are included in created and failed. Invalid flags return 422.
+     * @param dryRun
+     * @returns BankArchiveImportResponse Successful Response
+     * @throws ApiError
+     */
+    public static importManagerBankArchive(
+        dryRun: boolean = true,
+    ): CancelablePromise<BankArchiveImportResponse> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/api/manager/mail/bank-operations/import-archive',
+            query: {
+                'dry_run': dryRun,
+            },
+            errors: {
+                422: `Validation Error`,
+            },
+        });
+    }
     /**
      * Create Order Mail Draft
      * Save an incomplete draft with immutable private document bytes from an accessible
@@ -65,8 +171,8 @@ export class ManagerMailService {
     /**
      * Import Manager Bank Receipts
      * Synchronously import up to 100 bank-notification messages from the configured IMAP
-     * source, deduplicate known receipts and run matching that can create linked order
-     * payments. New receipt notifications are attempted separately; notification failure does
+     * source. Journal credit and debit notifications. Only new credits can create order
+     * payments. Expense and journal counters are separate from receipt IDs and counts. New receipt notifications are attempted separately; notification failure does
      * not undo import. Configured processed-folder handling can move successfully imported
      * messages out of the source mailbox; invalid configuration/input returns 400. No caller
      * replay receipt is supplied; inspect import counters/current receipts after uncertain
@@ -379,7 +485,8 @@ export class ManagerMailService {
      * Delete a platform receipt only when it has no matched_payment_id. A receipt linked to
      * payment must instead be marked erroneous through status handling. Missing receipt or
      * refusal returns 400, including repeat after deletion. This does not delete the original
-     * mailbox message. Requires system-tenant Manager access. These are platform mail/receipt
+     * mailbox message. A voided email receipt stays excluded in the journal and on
+     * subsequent mail polls. Requires system-tenant Manager access. These are platform mail/receipt
      * records, not a current-storefront-only journal.
      *
      * Access requires an authenticated Manager session/JWT and live membership; see [Manager

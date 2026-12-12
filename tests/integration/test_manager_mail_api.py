@@ -386,6 +386,8 @@ async def test_manager_mail_import_endpoint_uses_imap_service(async_client, monk
     assert response.json() == {
         "processed": 2,
         "created": 1,
+        "expenses": 0,
+        "journal_created": 0,
         "duplicates": 1,
         "failed": 0,
         "receipt_ids": [10],

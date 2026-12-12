@@ -3584,6 +3584,8 @@ class BankReceiptImportResponse(BaseModel):
     created: int = 0
     duplicates: int = 0
     failed: int = 0
+    expenses: int = 0
+    journal_created: int = 0
     receipt_ids: List[int] = []
 
 

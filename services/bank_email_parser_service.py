@@ -2,6 +2,7 @@ import hashlib
 import re
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal
 from email.utils import parsedate_to_datetime
 from typing import Optional
 
@@ -51,9 +52,21 @@ class BankEmailParserService:
         return re.sub(r"\s+", " ", text).strip()
 
     @staticmethod
+    def money_decimal(raw: str) -> Decimal:
+        value = raw.strip().replace(",", ".")
+        if not re.fullmatch(r"-?(?:[0-9]{1,3}(?: [0-9]{3})+|[0-9]+)(?:\.[0-9]{1,2})?", value):
+            raise BankEmailParseError("Invalid bank amount")
+        money = Decimal(value.replace(" ", ""))
+        if abs(money) >= 10**18:
+            raise BankEmailParseError("Bank amount is too large")
+        return money
+
+    @staticmethod
     def parse_amount(raw: str) -> float:
-        cleaned = str(raw or "").replace(" ", "").replace(",", ".")
-        return float(cleaned)
+        money = BankEmailParserService.money_decimal(raw)
+        if Decimal(str(float(money))) != money:
+            raise BankEmailParseError("Bank amount loses precision")
+        return float(money)
 
     @staticmethod
     def parse_local_datetime(raw: str) -> datetime:
@@ -64,7 +77,10 @@ class BankEmailParserService:
         full_year = int(year)
         if full_year < 100:
             full_year += 2000
-        return datetime(full_year, int(month), int(day), int(hour), int(minute))
+        try:
+            return datetime(full_year, int(month), int(day), int(hour), int(minute))
+        except ValueError as exc:
+            raise BankEmailParseError("Invalid bank date") from exc
 
     @staticmethod
     def parse_email_date(raw: Optional[str]) -> Optional[datetime]:
@@ -151,6 +167,8 @@ class BankEmailParserService:
         payment_document_number = doc_number_match.group(1) if doc_number_match else None
         received_at = BankEmailParserService.parse_local_datetime(main.group("received_at"))
         amount = BankEmailParserService.parse_amount(main.group("amount"))
+        if amount <= 0 or currency_raw != details.group("balance_currency").upper():
+            raise BankEmailParseError("Invalid bank amount or currency mismatch")
         payment_purpose = BankEmailParserService.normalize_text(details.group("purpose"))
         account_balance_after = BankEmailParserService.parse_amount(details.group("balance"))
 
