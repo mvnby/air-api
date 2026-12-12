@@ -4,14 +4,15 @@ import asyncio
 
 import pytest
 from pydantic import ValidationError
+from sqlalchemy import event
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlmodel import select
 
-from models import GlobalConfig, LeadSource, Order, OrderStatus
+from models import GlobalConfig, Lead, LeadSource, Order, OrderStatus
 from models.leads_inbox import InboxEvent, InboxTriageState
 from models.tenancy import Storefront, Tenant, TenantScope
-from models.tender_workflow import TenderWorkflowLink
+from models.tender_workflow import TenderWorkflowContext, TenderWorkflowLink
 from schemas_leads_inbox import TenderWorkflowPayload
 from services.leads_inbox_expiry_service import LeadsInboxExpiryService as Expiry
 from services.leads_inbox_command_service import LeadsInboxCommandService as Commands
@@ -75,6 +76,60 @@ async def test_qualified_price_stays_searchable_and_reachable_from_publication(d
     await Workflow.associate(db, order_id=publication.id, price_order_id=price.id, tenant_scope=SCOPE, username="alice")
     assert (await Workflow.read(db, order_id=price.id, tenant_scope=SCOPE)).stage == "price_request"
     assert (await Inbox.detail(db, order_id=publication.id, username="alice", tenant_scope=SCOPE)).tender_workflow.price_enquiry.order_id == price.id
+
+
+@pytest.mark.asyncio
+async def test_price_candidates_fetch_context_and_archive_in_one_page_query(db):
+    publication = await tender(db, "publication")
+    created = NOW.replace(tzinfo=None)
+    newest = await tender(db, "unmarked", NOW, created_at=created + timedelta(days=1))
+    excluded = await tender(db, "submitted", created_at=created + timedelta(days=2))
+    emails = [
+        Order(tenant_id=1, storefront_id=1, lead_source=LeadSource.EMAIL,
+              title=f"Request {number}", created_at=created)
+        for number in range(99)
+    ]
+    # A raw lead can share the order's numeric ID without sharing its archive state.
+    db.add(Lead(id=newest.id, tenant_id=1, storefront_id=1, source="site", request_text="Other"))
+    db.add_all(emails)
+    await db.flush()
+    sent = emails[-1]
+    deadline = NOW + timedelta(days=3)
+    db.add_all([
+        TenderWorkflowContext(order_id=excluded.id, tenant_id=1, storefront_id=1, stage="submitted"),
+        TenderWorkflowContext(order_id=sent.id, tenant_id=1, storefront_id=1, stage="price_sent",
+                              deadline_manual=True, deadline_at=deadline),
+        InboxTriageState(entity_kind="lead", entity_id=newest.id, lead_id=newest.id,
+                         tenant_id=1, storefront_id=1, archived_at=NOW),
+        InboxTriageState(entity_kind="order", entity_id=sent.id, order_id=sent.id,
+                         tenant_id=1, storefront_id=1, archived_at=NOW),
+    ])
+    await db.flush()
+    expected_ids = [newest.id, *(email.id for email in reversed(emails))]
+    statements = []
+    connection = (await db.connection()).sync_connection
+
+    def capture(conn, cursor, statement, parameters, context, executemany):
+        if statement.lstrip().upper().startswith("SELECT"):
+            statements.append(statement)
+
+    counts = {}
+    event.listen(connection, "before_cursor_execute", capture)
+    try:
+        for limit in (1, 20, 100):
+            db.expunge_all()
+            statements.clear()
+            candidates = await Workflow.candidates(db, order_id=publication.id, tenant_scope=SCOPE, limit=limit)
+            counts[limit] = len(statements)
+            assert [item.order_id for item in candidates] == expected_ids[:limit]
+    finally:
+        event.remove(connection, "before_cursor_execute", capture)
+    assert candidates[0].stage is None and candidates[0].deadline_at == NOW
+    assert candidates[0].external_id == "unmarked" and not candidates[0].archived
+    assert candidates[1].stage == "price_sent" and candidates[1].deadline_at == deadline
+    assert candidates[1].archived and candidates[1].title == sent.title
+    # One access check for the publication, then one query for the entire page.
+    assert counts == {1: 2, 20: 2, 100: 2}
 
 
 @pytest.mark.asyncio
@@ -218,6 +273,9 @@ async def test_foreign_tenant_and_storefront_candidates_and_links_are_fenced_by_
             await Workflow.associate(db, order_id=publication_id, price_order_id=price_id,
                 tenant_scope=SCOPE, username="alice")
         assert blocked.value.status_code == 404
+        with pytest.raises(InboxError) as foreign_root:
+            await Workflow.candidates(db, order_id=price_id, tenant_scope=SCOPE)
+        assert foreign_root.value.status_code == 404
         assert not await Workflow.candidates(db, order_id=publication_id, tenant_scope=SCOPE, search="Foreign")
         with pytest.raises(IntegrityError):
             async with db.begin_nested():

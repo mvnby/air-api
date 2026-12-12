@@ -1,3 +1,4 @@
+from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -13,14 +14,6 @@ from services.private_attachment_storage_service import (
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-
-
-class _Body:
-    def __init__(self, content: bytes) -> None:
-        self.content = content
-
-    def read(self) -> bytes:
-        return self.content
 
 
 class _MissingObject(Exception):
@@ -40,7 +33,7 @@ class _ProbeS3Client:
     def get_object(self, **kwargs):
         self.operations.append(("read", kwargs["Bucket"], kwargs["Key"]))
         try:
-            return {"Body": _Body(self.objects[kwargs["Key"]])}
+            return {"Body": BytesIO(self.objects[kwargs["Key"]])}
         except KeyError as exc:
             raise _MissingObject from exc
 

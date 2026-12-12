@@ -6,17 +6,14 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlmodel import select
 
 from core.config import settings
 from core.database import get_session
 from core.security import (
-    OWNER_ACCESS_ROLES,
     AuthenticatedUser,
     get_current_owner_username,
     require_owner_access,
 )
-from models import Tenant, TenantMembership
 from routers.manager_operation_ids import (
     GET_MANAGER_GOOGLE_AUTH_STATUS,
     GET_MANAGER_GOOGLE_AUTH_URL,
@@ -40,8 +37,7 @@ from services.analytics_oauth_state import (
     pending_actor_scope,
 )
 from services.analytics_provider_types import AnalyticsProviderError
-from services.staff_user_service import StaffUserService
-from services.legacy_owner_auth_guard import LegacyOwnerAuthGuard
+from services.google_oauth_owner import oauth_owner_binding_is_active
 
 
 logger = logging.getLogger(__name__)
@@ -138,75 +134,6 @@ def _consume_google_oauth_state(request: Request, received_state: str) -> dict[s
         "tenant_membership_id": pending.get("tenant_membership_id"),
         "tenant_id": pending.get("tenant_id"),
     }
-
-
-async def _oauth_owner_binding_is_active(
-    session: AsyncSession,
-    pending: dict[str, object],
-) -> bool:
-    auth_source = str(pending.get("auth_source") or "")
-    username = str(pending.get("username") or "")
-    staff_user_id = pending.get("staff_user_id")
-
-    if auth_source == "legacy":
-        if not LegacyOwnerAuthGuard.configured_username_matches(username):
-            return False
-        state = await LegacyOwnerAuthGuard.state(session)
-        return LegacyOwnerAuthGuard.allows_legacy_token(
-            state,
-            token_version=pending.get("auth_version"),
-        )
-    if staff_user_id is None:
-        return False
-    try:
-        staff_user = await StaffUserService.get_by_id(session, int(staff_user_id))
-    except (TypeError, ValueError):
-        return False
-    if staff_user is None or not StaffUserService.is_active(staff_user):
-        return False
-    try:
-        pending_auth_version = int(pending.get("auth_version"))
-    except (TypeError, ValueError):
-        return False
-    if pending_auth_version != int(staff_user.auth_version):
-        return False
-    if LegacyOwnerAuthGuard.configured_username_matches(username):
-        state = await LegacyOwnerAuthGuard.state(session)
-        if not LegacyOwnerAuthGuard.allows_bound_staff(
-            state,
-            staff_user_id=int(staff_user.id or 0),
-        ):
-            return False
-    if StaffUserService.primary_role(staff_user).strip().lower() not in OWNER_ACCESS_ROLES:
-        return False
-
-    try:
-        membership_id = int(pending.get("tenant_membership_id"))
-        tenant_id = int(pending.get("tenant_id"))
-    except (TypeError, ValueError):
-        return False
-    if membership_id <= 0 or tenant_id <= 0:
-        return False
-
-    statement = (
-        select(TenantMembership, Tenant)
-        .join(Tenant, Tenant.id == TenantMembership.tenant_id)
-        .where(
-            TenantMembership.id == membership_id,
-            TenantMembership.staff_user_id == int(staff_user_id),
-            TenantMembership.tenant_id == tenant_id,
-        )
-    )
-    row = (await session.execute(statement)).first()
-    if row is None:
-        return False
-    membership, tenant = row
-    return (
-        str(membership.status or "").strip().lower() == "active"
-        and str(membership.role or "").strip().lower() in OWNER_ACCESS_ROLES
-        and str(tenant.status or "").strip().lower() == "active"
-        and bool(tenant.is_system)
-    )
 
 
 @router.get("/status", response_model=ManagerGoogleAuthStatusResponse, operation_id=GET_MANAGER_GOOGLE_AUTH_STATUS)
@@ -321,7 +248,7 @@ async def manager_google_auth_callback(
             status_code=400,
         )
 
-    if not await _oauth_owner_binding_is_active(session, pending):
+    if not await oauth_owner_binding_is_active(session, pending):
         return _oauth_html_response(
             title="Google authentication failed",
             message="The owner account that started authorization is no longer active.",

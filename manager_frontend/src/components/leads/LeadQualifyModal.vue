@@ -11,6 +11,7 @@ import type { LeadsInboxItemResponse } from '../../api';
 import type { ManagerCustomerBranchItemResponse, ManagerOrderUpdatePayload } from '../../client';
 import { useBelarusPhoneMask } from '../../composables/useBelarusPhoneMask';
 import { useB2BLookup } from '../../composables/useB2BLookup';
+import { useCustomerSearch } from '../../composables/useCustomerSearch';
 import AddressSuggestInput from '../ui/AddressSuggestInput.vue';
 import OrderAttachmentsPanel from '../service-attachments/OrderAttachmentsPanel.vue';
 import LeadBusinessRequisites from './LeadBusinessRequisites.vue';
@@ -81,7 +82,14 @@ const optionalSections = ref<Record<OptionalSectionKey, boolean>>({
 });
 
 const existingCustomerId = ref<number | null>(null);
-const customerCandidates = ref<ManagerCatalogCustomerItemResponse[]>([]);
+const { results: customerCandidates, searchNow, schedule, reset: resetSearch } = useCustomerSearch({
+  query: () => isBusinessCustomerType(customerType.value)
+    ? companyInn.value
+    : (unmaskedPhone.value || customerPhone.value),
+  minLength: 5,
+  debounceMs: 500,
+  onError: error => console.error('Customer search failed', error),
+});
 const customerBranches = ref<ManagerCustomerBranchItemResponse[]>([]);
 const selectedBranchId = ref<number | null>(null);
 const branchesLoading = ref(false);
@@ -100,6 +108,7 @@ onMounted(() => { captureFocus(); focusContainer(); });
 
 const close = () => {
   invalidateLookups();
+  resetSearch();
   emit('close');
 };
 
@@ -112,10 +121,7 @@ function closeOnEscape(event: KeyboardEvent) {
   close();
 }
 
-const searchTimeout = ref<number | null>(null);
-const searchStatus = ref<'idle' | 'searching' | 'found' | 'not_found'>('idle');
 const foundCustomerName = ref('');
-let customerSearchRequestId = 0;
 let branchesRequestId = 0;
 const selectedBranch = computed(() => customerBranches.value.find((branch) => branch.id === selectedBranchId.value) || null);
 
@@ -147,6 +153,7 @@ const selectCustomerType = (value: Exclude<CustomerTypeChoice, ''>) => {
 
 const resetBranches = () => {
   branchesRequestId += 1;
+  branchesLoading.value = false;
   customerBranches.value = [];
   selectedBranchId.value = null;
   newBranchName.value = '';
@@ -175,45 +182,15 @@ const loadBranches = async (customerId: number) => {
   }
 };
 
-const searchCustomer = async () => {
-  const requestId = ++customerSearchRequestId;
+const clearCustomerChoice = () => {
   existingCustomerId.value = null;
   foundCustomerName.value = '';
   resetBranches();
-  const query = isBusinessCustomerType(customerType.value)
-    ? companyInn.value
-    : (unmaskedPhone.value || customerPhone.value);
-  if (!query || query.length < 5) {
-    searchStatus.value = 'idle';
-    existingCustomerId.value = null;
-    foundCustomerName.value = '';
-    customerCandidates.value = [];
-    resetBranches();
-    return;
-  }
+};
 
-  try {
-    searchStatus.value = 'searching';
-    const res = await api.getManagerCustomers(1, 10, query);
-    if (requestId !== customerSearchRequestId) return;
-    customerCandidates.value = res.items || [];
-    if (customerCandidates.value.length) {
-      searchStatus.value = 'found';
-      return;
-    }
-    existingCustomerId.value = null;
-    searchStatus.value = 'not_found';
-    foundCustomerName.value = '';
-    resetBranches();
-  } catch (e) {
-    if (requestId !== customerSearchRequestId) return;
-    console.error('Customer search failed', e);
-    searchStatus.value = 'idle';
-    existingCustomerId.value = null;
-    foundCustomerName.value = '';
-    customerCandidates.value = [];
-    resetBranches();
-  }
+const searchCustomer = () => {
+  clearCustomerChoice();
+  void searchNow();
 };
 
 const selectCustomerCandidate = async (match: ManagerCatalogCustomerItemResponse) => {
@@ -237,18 +214,11 @@ const useSelectedCustomerType = () => {
 };
 
 const onSearchInput = () => {
-  existingCustomerId.value = null;
-  foundCustomerName.value = '';
-  resetBranches();
-  if (searchTimeout.value) clearTimeout(searchTimeout.value);
-  searchTimeout.value = window.setTimeout(searchCustomer, 500);
+  clearCustomerChoice();
+  schedule();
 };
 
-watch(() => props.lead, () => {
-  if (customerPhone.value || companyInn.value) {
-    searchCustomer();
-  }
-}, { immediate: true });
+watch(() => props.lead, searchCustomer, { immediate: true });
 
 const onInnBlur = async () => {
   if (!companyInn.value || companyInn.value.length !== 9) return;
@@ -463,7 +433,7 @@ const submitQualify = async () => {
               </div>
             </div>
             <span
-              v-if="searchStatus === 'found'"
+              v-if="customerCandidates.length"
               class="inline-flex items-center gap-1 rounded-full bg-brand-100 px-3 py-1 text-xs font-bold text-brand-700 dark:bg-brand-500/10 dark:text-brand-300"
             >
               <Search :size="15" class="shrink-0" aria-hidden="true" />
@@ -513,7 +483,7 @@ const submitQualify = async () => {
           </div>
         </section>
 
-        <div v-if="searchStatus === 'found'" class="rounded-xl border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-800 dark:border-brand-800 dark:bg-brand-900/30 dark:text-brand-300">
+        <div v-if="customerCandidates.length" class="rounded-xl border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-800 dark:border-brand-800 dark:bg-brand-900/30 dark:text-brand-300">
           <Info :size="17" class="shrink-0 mt-0.5 text-brand-500" aria-hidden="true" />
           <div>
             <strong>{{ existingCustomerId ? `Выбран клиент: ${foundCustomerName}` : 'Возможные клиенты — выберите карточку или оставьте нового' }}</strong>
@@ -545,7 +515,7 @@ const submitQualify = async () => {
               <span v-if="candidate.inn" class="block opacity-70">УНП {{ candidate.inn }}</span>
               <span v-else-if="candidate.phone" class="block opacity-70">{{ candidate.phone }}</span>
             </button>
-            <button type="button" class="rounded-lg border border-brand-200 px-3 py-2 text-xs" @click="existingCustomerId = null; foundCustomerName = ''; resetBranches()">Новый клиент</button>
+            <button type="button" class="rounded-lg border border-brand-200 px-3 py-2 text-xs" @click="clearCustomerChoice">Новый клиент</button>
           </div>
         </div>
 

@@ -1,4 +1,5 @@
 import hashlib
+from io import BytesIO
 from pathlib import Path
 
 import pytest
@@ -29,13 +30,7 @@ class FakeS3Client:
         self.objects[kwargs["Key"]] = kwargs["Body"]
 
     def get_object(self, **kwargs):
-        content = self.objects[kwargs["Key"]]
-
-        class Body:
-            def read(self):
-                return content
-
-        return {"Body": Body()}
+        return {"Body": BytesIO(self.objects[kwargs["Key"]])}
 
     def delete_object(self, **kwargs):
         self.objects.pop(kwargs["Key"], None)

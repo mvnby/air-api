@@ -1,6 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlmodel import select
 
 from core.config import settings
 from core.database import get_session
@@ -25,7 +24,6 @@ from schemas_analytics import (
     YandexMetrikaConnectionUpsertPayload,
     YandexWebmasterConnectionUpsertPayload,
 )
-from models import StorefrontDomain
 from services.analytics_google_providers import build_authorization_url
 from services.analytics_oauth_state import (
     ANALYTICS_GOOGLE_OAUTH_SESSION_KEY,
@@ -273,29 +271,20 @@ async def start_manager_google_search_console_authorization(
     session. OAuth configuration/unavailability returns 503. The hostname is server-resolved,
     and a later analytics authorization replaces this pending flow.
     """
-    scope = auth.tenant_scope()
-    domain = (
-        await session.execute(
-            select(StorefrontDomain).where(
-                StorefrontDomain.storefront_id == scope.storefront_id,
-                StorefrontDomain.is_primary.is_(True),
-                StorefrontDomain.status == "active",
-            )
+    try:
+        hostname = await AnalyticsConnectionService.primary_hostname(
+            session, tenant_scope=auth.tenant_scope(),
         )
-    ).scalar_one_or_none()
-    if domain is None:
+    except AnalyticsConnectionError as exc:
         raise HTTPException(
-            status_code=422,
-            detail={
-                "error_code": "storefront_domain_unavailable",
-                "message": "У филиала не настроен активный основной домен",
-            },
-        )
+            status_code=exc.status_code,
+            detail={"error_code": exc.code, "message": str(exc)},
+        ) from exc
     return _start_google_authorization(
         request,
         auth=auth,
         provider="google_search_console",
-        public_config={"primary_hostname": domain.hostname},
+        public_config={"primary_hostname": hostname},
     )
 
 
