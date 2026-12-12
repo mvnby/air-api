@@ -22,6 +22,10 @@ export type { AnalyticsConnectionListResponse } from './models/AnalyticsConnecti
 export type { AnalyzedTenderFile } from './models/AnalyzedTenderFile';
 export type { ArticleResponse } from './models/ArticleResponse';
 export type { BankArchiveImportResponse } from './models/BankArchiveImportResponse';
+export type { BankExpenseCategory } from './models/BankExpenseCategory';
+export type { BankExpenseCategoryChange } from './models/BankExpenseCategoryChange';
+export type { BankExpenseCategoryOption } from './models/BankExpenseCategoryOption';
+export type { BankExpenseCategoryTotal } from './models/BankExpenseCategoryTotal';
 export type { BankOperationListResponse } from './models/BankOperationListResponse';
 export type { BankOperationRecipient } from './models/BankOperationRecipient';
 export type { BankOperationResponse } from './models/BankOperationResponse';

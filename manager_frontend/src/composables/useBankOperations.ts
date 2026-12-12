@@ -1,18 +1,25 @@
 import { useTimeoutFn } from '@vueuse/core';
 import { computed, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue';
-import { ManagerMailService, type BankOperationListResponse, type BankOperationResponse } from '../client';
+import {
+  ManagerMailService, type BankExpenseCategory, type BankExpenseCategoryOption,
+  type BankOperationListResponse, type BankOperationResponse,
+} from '../client';
 import { downloadCsv } from '../services/download-csv';
 import { getApiErrorMessage } from '../utils/api-errors';
 
 const limit = 50;
 const emptyFilters = () => ({
   dateFrom: '', dateTo: '', direction: '' as BankOperationResponse['direction'] | '', currency: '', q: '',
+  category: '' as BankExpenseCategory | 'uncategorized' | '',
 });
 
 export function useBankOperations(props: { active: boolean; revision: number }) {
   const filters = reactive(emptyFilters());
   const page = ref(1);
   const result = shallowRef<BankOperationListResponse | null>(null);
+  const categories = shallowRef<BankExpenseCategoryOption[]>([]);
+  const saving = reactive(new Map<string, BankExpenseCategory>());
+  const categoryErrors = reactive(new Map<string, string>());
   const loading = ref(false);
   const exporting = ref(false);
   const error = ref('');
@@ -25,8 +32,10 @@ export function useBankOperations(props: { active: boolean; revision: number }) 
   const parameters = computed(() => [
     filters.dateFrom || undefined, filters.dateTo || undefined, filters.direction || undefined,
     filters.currency.trim().toUpperCase() || undefined, filters.q.trim() || undefined,
+    filters.category || undefined,
   ] as const);
 
+  let disposed = false;
   let version = 0;
   let listRequest: ReturnType<typeof ManagerMailService.listManagerBankOperations> | undefined;
   let exportRequest: ReturnType<typeof ManagerMailService.exportManagerBankOperations> | undefined;
@@ -42,6 +51,7 @@ export function useBankOperations(props: { active: boolean; revision: number }) 
         refresh(last);
         return;
       }
+      categories.value = response.expense_categories;
       result.value = response;
     } catch (cause) {
       if (request === version) error.value = getApiErrorMessage(cause);
@@ -55,20 +65,20 @@ export function useBankOperations(props: { active: boolean; revision: number }) 
 
   const { start, stop } = useTimeoutFn(load, 300, { immediate: false });
 
-  function invalidate() {
+  function invalidate(keepRows = false) {
     version++;
     stop();
     listRequest?.cancel?.();
     exportRequest?.cancel?.();
     listRequest = undefined;
     exportRequest = undefined;
-    result.value = null;
+    if (!keepRows) result.value = null;
     loading.value = exporting.value = false;
     error.value = exportError.value = '';
   }
 
-  function refresh(nextPage = page.value, delayed = false) {
-    invalidate();
+  function refresh(nextPage = page.value, delayed = false, keepRows = false) {
+    invalidate(keepRows);
     page.value = nextPage;
     if (!props.active || rangeError.value || currencyError.value) return;
     loading.value = true;
@@ -76,8 +86,34 @@ export function useBankOperations(props: { active: boolean; revision: number }) 
     else void load();
   }
 
+  async function toggleCategory(item: BankOperationResponse, code: BankExpenseCategory) {
+    const key = item.key;
+    if (item.direction !== 'expense' || item.status !== 'posted' || saving.has(key) || exporting.value) return;
+    const category = item.expense_category === code ? null : code;
+    saving.set(key, code);
+    categoryErrors.delete(key);
+    try {
+      await ManagerMailService.setManagerBankExpenseCategory(key, {
+        category, expected_category: item.expense_category,
+      });
+      if (result.value) {
+        result.value = {
+          ...result.value,
+          items: result.value.items.map(row => row.key === key ? { ...row, expense_category: category } : row),
+        };
+      }
+    } catch (cause) {
+      categoryErrors.set(key, getApiErrorMessage(cause));
+    } finally {
+      saving.delete(key);
+      // Re-read the current selection even on a lost response or a conflict.
+      // Preserve keyed rows and focus while totals and filtered pages catch up.
+      if (!disposed && props.active) refresh(page.value, false, true);
+    }
+  }
+
   async function exportCsv() {
-    if (!result.value?.total || exporting.value) return;
+    if (!result.value?.total || exporting.value || saving.size || loading.value) return;
     const request = version;
     exporting.value = true;
     exportError.value = '';
@@ -103,12 +139,18 @@ export function useBankOperations(props: { active: boolean; revision: number }) 
   }
 
   // Drop both rows and totals on input, including the time before the next request.
+  watch(() => filters.direction, direction => {
+    if (direction !== 'expense') filters.category = '';
+  }, { flush: 'sync' });
+  watch(() => filters.category, category => {
+    if (category) filters.direction = 'expense';
+  }, { flush: 'sync' });
   watch(filters, () => refresh(1, true), { flush: 'sync' });
   watch([() => props.active, () => props.revision], () => refresh(), { immediate: true, flush: 'sync' });
-  onScopeDispose(invalidate);
+  onScopeDispose(() => { disposed = true; invalidate(); });
 
   return {
     filters, page, pages, result, loading, exporting, error, exportError, rangeError, currencyError,
-    refresh, reset, exportCsv,
+    categories, saving, categoryErrors, toggleCategory, refresh, reset, exportCsv,
   };
 }

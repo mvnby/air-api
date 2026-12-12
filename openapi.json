@@ -31186,7 +31186,7 @@
           "manager/mail"
         ],
         "summary": "List Manager Bank Operations",
-        "description": "List system bank email movements for the platform owner in the system company.\nDates include both local bank days. Search matches counterparty, tax ID, account,\ndocument number or purpose. Totals cover the whole selection by account and currency.\nVoids and parse errors remain visible but have no financial effect. No CSV-only\nreceipts. Safe to repeat. A reversed range returns 400, invalid filters return 422.",
+        "description": "List system bank email movements for the platform owner in the system company.\nDates include both local bank days. Search matches counterparty, tax ID, account,\ndocument number or purpose. Totals cover the whole selection by account and currency.\nThe category filter selects posted expenses only, including untagged debits\nwith category=uncategorized. Category totals cover all pages, separately per currency.\nVoids and parse errors remain visible without a category filter but have no financial effect. No CSV-only\nreceipts. Safe to repeat. A reversed range returns 400, invalid filters return 422.",
         "operationId": "list_manager_bank_operations",
         "security": [
           {
@@ -31305,6 +31305,26 @@
               ],
               "title": "Q"
             }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/BankExpenseCategory"
+                },
+                {
+                  "const": "uncategorized",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Category"
+            }
           }
         ],
         "responses": {
@@ -31337,7 +31357,7 @@
           "manager/mail"
         ],
         "summary": "Export Manager Bank Operations",
-        "description": "Export the full filtered journal to UTF-8 CSV with a BOM and semicolon separators.\nPlatform owner in the system company only. Same local date, direction, currency\nand text filters as the journal. Voids and errors have no turnover. No writes or\nemail delivery. Safe to repeat. Reversed range returns 400, invalid filters 422.",
+        "description": "Export the full filtered journal to UTF-8 CSV with a BOM and semicolon separators.\nPlatform owner in the system company only. Same local date, direction, currency,\ntext and expense category filters as the journal. The final column is the expense\ncategory label. Voids and errors have no turnover. No writes or\nemail delivery. Safe to repeat. Reversed range returns 400, invalid filters 422.",
         "operationId": "export_manager_bank_operations",
         "security": [
           {
@@ -31432,6 +31452,26 @@
               ],
               "title": "Q"
             }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/BankExpenseCategory"
+                },
+                {
+                  "const": "uncategorized",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Category"
+            }
           }
         ],
         "responses": {
@@ -31444,6 +31484,58 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/manager/mail/bank-operations/{operation_key}/expense-category": {
+      "put": {
+        "tags": [
+          "manager/mail"
+        ],
+        "summary": "Set Manager Bank Expense Category",
+        "description": "Set one manual category on a posted bank debit for the platform owner in the system company.\nSupply the list item's key, current expected_category and desired category (null clears it).\nRepeating the same target is safe. No payment, mail, balance or order updates.\nUnknown or ineligible debit returns 404, stale selection 409, invalid key or category 422.",
+        "operationId": "set_manager_bank_expense_category",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "operation_key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^mail:[1-9][0-9]{0,9}$",
+              "title": "Operation Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BankExpenseCategoryChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
           },
           "422": {
             "description": "Validation Error",
@@ -46176,6 +46268,105 @@
         ],
         "title": "BankArchiveImportResponse"
       },
+      "BankExpenseCategory": {
+        "type": "string",
+        "enum": [
+          "taxes",
+          "equipment",
+          "materials",
+          "advertising",
+          "logistics",
+          "rent",
+          "services",
+          "payroll",
+          "bank_fees",
+          "internal_transfer",
+          "other"
+        ],
+        "title": "BankExpenseCategory"
+      },
+      "BankExpenseCategoryChange": {
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BankExpenseCategory"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expected_category": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BankExpenseCategory"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "category",
+          "expected_category"
+        ],
+        "title": "BankExpenseCategoryChange"
+      },
+      "BankExpenseCategoryOption": {
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/BankExpenseCategory"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "label"
+        ],
+        "title": "BankExpenseCategoryOption"
+      },
+      "BankExpenseCategoryTotal": {
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BankExpenseCategory"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "amount": {
+            "type": "string",
+            "title": "Amount"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "category",
+          "currency",
+          "amount",
+          "count"
+        ],
+        "title": "BankExpenseCategoryTotal"
+      },
       "BankOperationListResponse": {
         "properties": {
           "items": {
@@ -46211,6 +46402,20 @@
             "type": "array",
             "title": "Top Recipients"
           },
+          "expense_categories": {
+            "items": {
+              "$ref": "#/components/schemas/BankExpenseCategoryOption"
+            },
+            "type": "array",
+            "title": "Expense Categories"
+          },
+          "category_totals": {
+            "items": {
+              "$ref": "#/components/schemas/BankExpenseCategoryTotal"
+            },
+            "type": "array",
+            "title": "Category Totals"
+          },
           "excluded_count": {
             "type": "integer",
             "title": "Excluded Count"
@@ -46224,6 +46429,8 @@
           "limit",
           "totals",
           "top_recipients",
+          "expense_categories",
+          "category_totals",
           "excluded_count"
         ],
         "title": "BankOperationListResponse"
@@ -46281,6 +46488,16 @@
               "expense"
             ],
             "title": "Direction"
+          },
+          "expense_category": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BankExpenseCategory"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "occurred_at": {
             "type": "string",
@@ -46433,6 +46650,7 @@
         "required": [
           "key",
           "direction",
+          "expense_category",
           "occurred_at",
           "account",
           "amount",

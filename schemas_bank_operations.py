@@ -2,14 +2,37 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
+
+from models.bank_mail_operation import BankExpenseCategory
 
 BankDirection = Literal["income", "expense"]
+BankExpenseFilter = BankExpenseCategory | Literal["uncategorized"]
+
+
+class BankExpenseCategoryChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    category: BankExpenseCategory | None
+    expected_category: BankExpenseCategory | None
+
+
+class BankExpenseCategoryOption(BaseModel):
+    code: BankExpenseCategory
+    label: str
+
+
+class BankExpenseCategoryTotal(BaseModel):
+    category: BankExpenseCategory | None
+    currency: str
+    amount: str
+    count: int
 
 
 class BankOperationResponse(BaseModel):
     key: str
     direction: BankDirection
+    expense_category: BankExpenseCategory | None
     occurred_at: datetime
     account: str | None
     amount: str | None
@@ -50,6 +73,8 @@ class BankOperationListResponse(BaseModel):
     limit: int
     totals: list[BankOperationTotals]
     top_recipients: list[BankOperationRecipient]
+    expense_categories: list[BankExpenseCategoryOption]
+    category_totals: list[BankExpenseCategoryTotal]
     excluded_count: int
 
 

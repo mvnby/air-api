@@ -3,6 +3,8 @@
 /* tslint:disable */
 /* eslint-disable */
 import type { BankArchiveImportResponse } from '../models/BankArchiveImportResponse';
+import type { BankExpenseCategory } from '../models/BankExpenseCategory';
+import type { BankExpenseCategoryChange } from '../models/BankExpenseCategoryChange';
 import type { BankOperationListResponse } from '../models/BankOperationListResponse';
 import type { BankReceiptAllocationDetailResponse } from '../models/BankReceiptAllocationDetailResponse';
 import type { BankReceiptAllocationsReplacePayload } from '../models/BankReceiptAllocationsReplacePayload';
@@ -35,7 +37,9 @@ export class ManagerMailService {
      * List system bank email movements for the platform owner in the system company.
      * Dates include both local bank days. Search matches counterparty, tax ID, account,
      * document number or purpose. Totals cover the whole selection by account and currency.
-     * Voids and parse errors remain visible but have no financial effect. No CSV-only
+     * The category filter selects posted expenses only, including untagged debits
+     * with category=uncategorized. Category totals cover all pages, separately per currency.
+     * Voids and parse errors remain visible without a category filter but have no financial effect. No CSV-only
      * receipts. Safe to repeat. A reversed range returns 400, invalid filters return 422.
      * @param page
      * @param limit
@@ -44,6 +48,7 @@ export class ManagerMailService {
      * @param direction
      * @param currency
      * @param q
+     * @param category
      * @returns BankOperationListResponse Successful Response
      * @throws ApiError
      */
@@ -55,6 +60,7 @@ export class ManagerMailService {
         direction?: ('income' | 'expense' | null),
         currency?: (string | null),
         q?: (string | null),
+        category?: (BankExpenseCategory | string | null),
     ): CancelablePromise<BankOperationListResponse> {
         return __request(OpenAPI, {
             method: 'GET',
@@ -67,6 +73,7 @@ export class ManagerMailService {
                 'direction': direction,
                 'currency': currency,
                 'q': q,
+                'category': category,
             },
             errors: {
                 422: `Validation Error`,
@@ -76,14 +83,16 @@ export class ManagerMailService {
     /**
      * Export Manager Bank Operations
      * Export the full filtered journal to UTF-8 CSV with a BOM and semicolon separators.
-     * Platform owner in the system company only. Same local date, direction, currency
-     * and text filters as the journal. Voids and errors have no turnover. No writes or
+     * Platform owner in the system company only. Same local date, direction, currency,
+     * text and expense category filters as the journal. The final column is the expense
+     * category label. Voids and errors have no turnover. No writes or
      * email delivery. Safe to repeat. Reversed range returns 400, invalid filters 422.
      * @param dateFrom
      * @param dateTo
      * @param direction
      * @param currency
      * @param q
+     * @param category
      * @returns string Successful Response
      * @throws ApiError
      */
@@ -93,6 +102,7 @@ export class ManagerMailService {
         direction?: ('income' | 'expense' | null),
         currency?: (string | null),
         q?: (string | null),
+        category?: (BankExpenseCategory | string | null),
     ): CancelablePromise<string> {
         return __request(OpenAPI, {
             method: 'GET',
@@ -103,7 +113,36 @@ export class ManagerMailService {
                 'direction': direction,
                 'currency': currency,
                 'q': q,
+                'category': category,
             },
+            errors: {
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Set Manager Bank Expense Category
+     * Set one manual category on a posted bank debit for the platform owner in the system company.
+     * Supply the list item's key, current expected_category and desired category (null clears it).
+     * Repeating the same target is safe. No payment, mail, balance or order updates.
+     * Unknown or ineligible debit returns 404, stale selection 409, invalid key or category 422.
+     * @param operationKey
+     * @param requestBody
+     * @returns void
+     * @throws ApiError
+     */
+    public static setManagerBankExpenseCategory(
+        operationKey: string,
+        requestBody: BankExpenseCategoryChange,
+    ): CancelablePromise<void> {
+        return __request(OpenAPI, {
+            method: 'PUT',
+            url: '/api/manager/mail/bank-operations/{operation_key}/expense-category',
+            path: {
+                'operation_key': operationKey,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
             errors: {
                 422: `Validation Error`,
             },

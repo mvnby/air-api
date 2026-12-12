@@ -12,7 +12,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.config import settings
 from models import BankMailOperation, BankReceipt, Customer, IncomingMail, Order, OrderServiceLink, Payment
+from models.bank_mail_operation import BankExpenseCategory
+from schemas_bank_operations import BankExpenseCategoryChange
 from services.bank_email_parser_service import BankEmailParserService as Bank
+from services.bank_journal_service import BankJournalService, ExpenseCategoryConflict
 from services.bank_mail_archive import BankMailArchive
 from services.bank_mail_operation_parser import DEBIT_PREFIX, parse_operation
 from services.bank_receipt_service import BankReceiptService
@@ -194,6 +197,115 @@ def credit(key, status, *, sender=Bank.BANK_SENDER):
         received_at=NOW, amount=40, our_account="BY1", status=status, raw_body="private",
         payer_name="Customer", payment_purpose="Монтаж",
     )
+
+
+async def test_manual_category_persists_across_duplicates_and_only_edits_the_debit(db, async_client, headers):
+    db.add(IncomingMail(tenant_id=1, source_key="bill", subject=DEBIT_PREFIX, body_text=EXPENSE,
+                        received_at=NOW, sender_email=Bank.BANK_SENDER))
+    await db.commit()
+    archive = URL + "/import-archive?dry_run=false"
+    assert (await async_client.post(archive, headers=headers)).json()["created"] == 1
+    before = (await async_client.get(URL, headers=headers)).json()
+    row = before["items"][0]
+    assert row["expense_category"] is None
+    assert {item["code"] for item in before["expense_categories"]} == {item.value for item in BankExpenseCategory}
+    path = f"{URL}/{row['key']}/expense-category"
+
+    async def set_category(previous, category):
+        response = await async_client.put(path, headers=headers, json={
+            "expected_category": previous, "category": category,
+        })
+        return response.status_code
+
+    assert await set_category(None, "equipment") == 204
+    assert await set_category(None, "equipment") == 204  # safe retry after lost response
+    assert await set_category(None, "taxes") == 409
+    assert (await async_client.post(archive, headers=headers)).json()["duplicates"] == 1
+    after = (await async_client.get(URL, headers=headers)).json()
+    assert after["items"] == [{**row, "expense_category": "equipment"}]
+    assert after["totals"] == before["totals"]
+    assert after["category_totals"] == [dict(category="equipment", currency="BYN", amount="100.01", count=1)]
+    assert await set_category("equipment", "internal_transfer") == 204
+    assert (await async_client.get(URL, headers=headers)).json()["totals"] == before["totals"]
+    assert await set_category("internal_transfer", None) == 204
+    assert (await async_client.get(URL, headers=headers)).json() == before
+    assert await db.scalar(select(func.count(Payment.id))) == 0
+    assert await db.scalar(select(func.count(BankReceipt.id))) == 0
+
+
+async def test_concurrent_categories_cannot_silently_overwrite_each_other(db_engine):
+    async with AsyncSession(db_engine, expire_on_commit=False) as session:
+        entry = debit("race")
+        session.add(entry)
+        await session.commit()
+
+    async def choose(category):
+        async with AsyncSession(db_engine) as session:
+            change = BankExpenseCategoryChange(category=category, expected_category=None)
+            try:
+                assert await BankJournalService.set_expense_category(session, f"mail:{entry.id}", change)
+                return category
+            except ExpenseCategoryConflict:
+                return None
+
+    results = await asyncio.gather(choose("taxes"), choose("equipment"))
+    assert results.count(None) == 1
+    async with AsyncSession(db_engine) as session:
+        saved = await session.get(BankMailOperation, entry.id)
+        assert saved.expense_category == next(code for code in results if code)
+
+
+async def test_expense_tag_rejects_non_debits_invalid_categories_and_other_fields(db, async_client, headers):
+    bad = BankMailOperation(direction="expense", occurred_at=NOW, fingerprint="error", parse_error="invalid")
+    incoming = parse_operation(sender_email=Bank.BANK_SENDER, subject=Bank.SUBJECT_PREFIX, raw_body=INCOME,
+                               message_id="in", email_date=NOW)
+    void = debit("void")
+    void.voided = True
+    valid = debit("new")
+    db.add_all([valid, incoming, bad, void])
+    await db.commit()
+    body = {"category": "taxes", "expected_category": None}
+    for key in [f"mail:{entry.id}" for entry in (bad, incoming, void)] + ["mail:9999999999"]:
+        response = await async_client.put(f"{URL}/{key}/expense-category", headers=headers, json=body)
+        assert response.status_code == 404
+    response = await async_client.put(f"{URL}/receipt:{valid.id}/expense-category", headers=headers, json=body)
+    assert response.status_code == 422
+    for invalid in ({"category": "taxes"}, {"expected_category": None}, {**body, "category": "uncategorized"},
+                    {**body, "amount": "1.01"}, {**body, "category": "anything"}):
+        assert (await async_client.put(f"{URL}/mail:{valid.id}/expense-category",
+                                       headers=headers, json=invalid)).status_code == 422
+    data = (await async_client.get(URL, headers=headers, params={"category": "uncategorized"})).json()
+    assert data["total"] == 1 and data["items"][0]["key"] == f"mail:{valid.id}"
+    assert data["category_totals"] == [dict(category=None, currency="BYN", amount="10.02", count=1)]
+
+
+async def test_category_filters_totals_and_export_share_the_full_selection(db, async_client, headers):
+    expenses = [debit(1), debit(2, amount="0.07", account="BY9"), debit(3, currency="USD"),
+                debit(4, name="Different"), debit(5)]
+    for entry in expenses[:4]:
+        entry.expense_category = "materials"
+    db.add_all([*expenses, credit(1, "matched")])
+    await db.commit()
+    params = {"q": "supplier", "category": "materials"}
+    report = (await async_client.get(URL, params={**params, "limit": 1}, headers=headers)).json()
+    assert len(report["items"]) == 1 and report["total"] == 3
+    assert report["category_totals"] == [
+        dict(category="materials", currency="BYN", amount="10.09", count=2),
+        dict(category="materials", currency="USD", amount="10.02", count=1),
+    ]
+    assert [r["amount"] for r in report["top_recipients"]] == ["10.09", "10.02"]
+    assert all(r["income"] == "0.00" for r in report["totals"])
+    for path in (URL, URL + "/export"):
+        assert (await async_client.get(path, headers=headers, params={"category": "invalid"})).status_code == 422
+
+    async def exported(filters):
+        download = await async_client.get(URL + "/export", headers=headers, params=filters)
+        return list(csv.DictReader(StringIO(download.content.decode("utf-8-sig")), delimiter=";"))
+
+    assert [r["Категория расхода"] for r in await exported(params)] == ["Материалы"] * 3
+    untagged = await exported({"category": "uncategorized"})
+    assert len(untagged) == 1 and untagged[0]["Категория расхода"] == "Без категории"
+    assert [r["Категория расхода"] for r in await exported({"direction": "income"})] == [""]
 
 
 async def test_reports_use_whole_selection_and_keep_accounts_currencies_and_exclusions_separate(

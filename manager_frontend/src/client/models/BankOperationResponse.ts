@@ -2,9 +2,11 @@
 /* istanbul ignore file */
 /* tslint:disable */
 /* eslint-disable */
+import type { BankExpenseCategory } from './BankExpenseCategory';
 export type BankOperationResponse = {
     key: string;
     direction: 'income' | 'expense';
+    expense_category: (BankExpenseCategory | null);
     occurred_at: string;
     account: (string | null);
     amount: (string | null);
