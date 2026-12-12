@@ -1159,7 +1159,11 @@ async def test_dashboard_is_tenant_scoped_and_global_mail_requires_platform_owne
         headers={"Authorization": f"Bearer {legacy_login.json()['access_token']}"},
     )
     assert platform_mail.status_code == 200
-    for headers in (headers_a, headers_b):
+    owner_in_partner = {
+        "Authorization": f"Bearer {legacy_login.json()['access_token']}",
+        "X-MVN-Manager-Tenant": str(tenant_b.id),
+    }
+    for headers in (headers_a, headers_b, owner_in_partner):
         response = await async_client.put(
             "/api/manager/mail/bank-operations/mail:1/expense-category", headers=headers,
             json={"category": "taxes", "expected_category": None},

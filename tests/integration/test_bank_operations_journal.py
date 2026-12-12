@@ -15,7 +15,7 @@ from models import BankMailOperation, BankReceipt, Customer, IncomingMail, Order
 from models.bank_mail_operation import BankExpenseCategory
 from schemas_bank_operations import BankExpenseCategoryChange
 from services.bank_email_parser_service import BankEmailParserService as Bank
-from services.bank_journal_service import BankJournalService, ExpenseCategoryConflict
+from services.bank_journal_service import BankJournalFilter, BankJournalService, ExpenseCategoryConflict
 from services.bank_mail_archive import BankMailArchive
 from services.bank_mail_operation_parser import DEBIT_PREFIX, parse_operation
 from services.bank_receipt_service import BankReceiptService
@@ -253,6 +253,36 @@ async def test_concurrent_categories_cannot_silently_overwrite_each_other(db_eng
     async with AsyncSession(db_engine) as session:
         saved = await session.get(BankMailOperation, entry.id)
         assert saved.expense_category == next(code for code in results if code)
+
+
+async def test_report_and_page_share_one_snapshot_during_category_change(db_engine, monkeypatch):
+    async with AsyncSession(db_engine, expire_on_commit=False) as writer, AsyncSession(db_engine) as reader:
+        entry = debit("snapshot", amount="9007199254740993.05")
+        writer.add(entry)
+        await writer.commit()
+        original = reader.execute
+        changed = False
+
+        async def change_after_first_read(*args, **kwargs):
+            nonlocal changed
+            result = await original(*args, **kwargs)
+            if not changed:
+                changed = True
+                assert await BankJournalService.set_expense_category(
+                    writer, f"mail:{entry.id}", BankExpenseCategoryChange(category="rent", expected_category=None),
+                )
+            return result
+
+        monkeypatch.setattr(reader, "execute", change_after_first_read)
+        filters = BankJournalFilter(category="uncategorized")
+        report = await BankJournalService.list_operations(reader, filters, page=1, limit=1)
+        assert changed
+        assert report.total == len(report.items) == len(report.category_totals) == 1
+        assert report.items[0].expense_category is report.category_totals[0].category is None
+        assert report.items[0].amount == report.category_totals[0].amount == "9007199254740993.05"
+        assert report.totals[0].expense == report.top_recipients[0].amount == "9007199254740993.05"
+        fresh = await BankJournalService.list_operations(reader, filters, page=1, limit=1)
+        assert fresh.total == 0 and not fresh.category_totals and not fresh.items
 
 
 async def test_expense_tag_rejects_non_debits_invalid_categories_and_other_fields(db, async_client, headers):

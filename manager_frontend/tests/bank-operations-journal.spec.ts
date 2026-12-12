@@ -1,7 +1,7 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BankOperationListResponse, BankOperationResponse } from '../src/client';
-import { cancelActiveDialog, resetUiFeedbackForTests, submitActiveDialog, uiDialogState } from '../src/services/ui-feedback';
+import { cancelActiveDialog, resetUiFeedbackForTests, submitActiveDialog, uiDialogState, uiNotifications } from '../src/services/ui-feedback';
 import BankReceiptsView from '../src/views/BankReceiptsView.vue';
 import BankOperationsJournal from '../src/components/payments/BankOperationsJournal.vue';
 
@@ -293,6 +293,22 @@ describe('BankOperationsJournal', () => {
     await vi.advanceTimersByTimeAsync(300);
     expect(category!.element.value).toBe('');
     expect(list).toHaveBeenLastCalledWith(1, 50, undefined, undefined, 'income', undefined, undefined, undefined);
+  });
+
+  it('still identifies a conflicting save after the last untagged debit disappears', async () => {
+    vi.useFakeTimers();
+    list.mockResolvedValue({ ...report, items: [expense], total: 1 });
+    await startJournal();
+    await wrapper.findAll('select')[1]!.setValue('uncategorized');
+    await vi.advanceTimersByTimeAsync(300);
+    saveCategory.mockRejectedValueOnce({ status: 409, body: { detail: { message: 'Категория уже изменилась' } } });
+    list.mockResolvedValueOnce({ ...report, items: [], total: 0, category_totals: [] });
+    await button('Налоги').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[role="toolbar"]').exists()).toBe(false);
+    expect(uiNotifications).toContainEqual(expect.objectContaining({
+      variant: 'error', message: expect.stringMatching(/428.*Категория уже изменилась/),
+    }));
   });
 
   it('moves an assigned expense out of the untagged filter and clamps the last page', async () => {

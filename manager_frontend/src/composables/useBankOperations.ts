@@ -5,6 +5,7 @@ import {
   type BankOperationListResponse, type BankOperationResponse,
 } from '../client';
 import { downloadCsv } from '../services/download-csv';
+import { notify } from '../services/ui-feedback';
 import { getApiErrorMessage } from '../utils/api-errors';
 
 const limit = 50;
@@ -103,7 +104,13 @@ export function useBankOperations(props: { active: boolean; revision: number }) 
         };
       }
     } catch (cause) {
-      categoryErrors.set(key, getApiErrorMessage(cause));
+      if (!disposed) {
+        const message = getApiErrorMessage(cause);
+        categoryErrors.set(key, message);
+        // A conflicting edit can remove the row (and its inline error) from the current filter.
+        const reference = item.document_number ? 'Платёж № ' + item.document_number : 'Расход ' + key;
+        notify(reference + ' · ' + message, 'error', 8000);
+      }
     } finally {
       saving.delete(key);
       // Re-read the current selection even on a lost response or a conflict.

@@ -1,5 +1,6 @@
 """One filtered projection for the Manager journal, its analysis and accounting CSV."""
 import csv
+import json
 from dataclasses import dataclass
 from datetime import date, datetime, time
 from decimal import Decimal
@@ -111,11 +112,50 @@ def _movements(filters: BankJournalFilter):
                 term, autoescape=True,
             ) for column in columns
         )))
-    return query.subquery()
+    return query
 
 
 def _ordered(source):
     return select(source).order_by(source.c.occurred_at.desc(), source.c.key.desc())
+
+
+def _row_set(statement):
+    # Only the bounded page and grouped results are serialized. Read raw JSON
+    # text so the default JSON decoder never rounds a Numeric to a float.
+    rows = statement.subquery()
+    return select(cast(func.json_agg(rows.table_valued()), String)).scalar_subquery()
+
+
+def _report_query(filters: BankJournalFilter, page: int, limit: int):
+    # Reuse the filtered source in one PostgreSQL statement. Under READ COMMITTED
+    # separate reads could lose a debit between counting it and loading the page.
+    source = _movements(filters).cte("movements")
+    c = source.c
+    posted = c.status == "posted"
+    expenses = and_(posted, c.direction == "expense")
+    accounts = select(
+        c.account, c.currency, func.count().label("size"), func.count().filter(posted).label("included"),
+        func.sum(c.amount).filter(posted, c.direction == "income").label("income"),
+        func.sum(c.amount).filter(expenses).label("expense"),
+    ).group_by(c.account, c.currency).order_by(c.currency, c.account)
+    categories = select(
+        c.currency, c.expense_category.label("category"), func.sum(c.amount).label("amount"),
+        func.count().label("count"),
+    ).where(expenses).group_by(c.currency, c.expense_category).order_by(
+        c.currency, func.sum(c.amount).desc(), c.expense_category,
+    )
+    rank = func.row_number().over(
+        partition_by=c.currency, order_by=(func.sum(c.amount).desc(), c.counterparty, c.counterparty_unp),
+    )
+    ranked = select(
+        c.currency, c.counterparty, c.counterparty_unp, func.sum(c.amount).label("amount"),
+        func.count().label("count"), rank.label("rank"),
+    ).where(expenses).group_by(c.currency, c.counterparty, c.counterparty_unp).subquery()
+    top = select(
+        ranked.c.currency, ranked.c.counterparty, ranked.c.counterparty_unp, ranked.c.amount, ranked.c.count,
+    ).where(ranked.c.rank <= 5).order_by(ranked.c.currency, ranked.c.rank)
+    items = _ordered(source).offset((page - 1) * limit).limit(limit)
+    return select(_row_set(accounts), _row_set(categories), _row_set(top), _row_set(items))
 
 
 def _money(amount: Decimal) -> str:
@@ -123,11 +163,11 @@ def _money(amount: Decimal) -> str:
 
 
 def _item(row) -> BankOperationResponse:
-    error = row.status == "parse_failed"
+    error = row["status"] == "parse_failed"
     return BankOperationResponse(**{
-        **row, "amount": None if error or row.amount is None else _money(row.amount),
-        "currency": None if error else row.currency,
-        "balance_after": _money(row.balance_after) if row.balance_after is not None and not error else None,
+        **row, "amount": None if error or row["amount"] is None else _money(row["amount"]),
+        "currency": None if error else row["currency"],
+        "balance_after": _money(row["balance_after"]) if row["balance_after"] is not None and not error else None,
         "parse_error": "Не удалось разобрать уведомление банка. Проверьте исходное письмо." if error else None,
     })
 
@@ -185,65 +225,35 @@ class BankJournalService:
     @staticmethod
     async def list_operations(session: AsyncSession, filters: BankJournalFilter, *,
                               page: int, limit: int) -> BankOperationListResponse:
-        source = _movements(filters)
-        c = source.c
-        posted = c.status == "posted"
-        groups = (await session.execute(select(
-            c.account, c.currency, func.count().label("size"), func.count().filter(posted).label("included"),
-            func.sum(c.amount).filter(posted, c.direction == "income").label("income"),
-            func.sum(c.amount).filter(posted, c.direction == "expense").label("expense"),
-        ).group_by(c.account, c.currency).order_by(c.currency, c.account))).all()
+        snapshot = (await session.execute(_report_query(filters, page, limit))).one()
+        groups, categories, recipients, rows = (
+            json.loads(data, parse_float=Decimal) if data else [] for data in snapshot
+        )
         totals = []
         for group in groups:
-            if group.included:
-                income = group.income or Decimal(0)
-                expense = group.expense or Decimal(0)
+            if group["included"]:
+                income = group["income"] or Decimal(0)
+                expense = group["expense"] or Decimal(0)
                 totals.append(BankOperationTotals(
-                    account=group.account, currency=group.currency, count=group.included,
+                    account=group["account"], currency=group["currency"], count=group["included"],
                     income=_money(income), expense=_money(expense), net=_money(income - expense),
                 ))
 
-        recipients = []
-        category_totals = []
-        if any(group.expense for group in groups):
-            expenses = and_(posted, c.direction == "expense")
-            grouped = select(
-                c.currency, c.expense_category, func.sum(c.amount).label("amount"), func.count().label("size"),
-            ).where(expenses).group_by(c.currency, c.expense_category).order_by(
-                c.currency, func.sum(c.amount).desc(), c.expense_category,
-            )
-            for row in await session.execute(grouped):
-                category_totals.append(BankExpenseCategoryTotal(
-                    category=row.expense_category, currency=row.currency, amount=_money(row.amount), count=row.size,
-                ))
-            rank = func.row_number().over(
-                partition_by=c.currency, order_by=(func.sum(c.amount).desc(), c.counterparty, c.counterparty_unp),
-            )
-            ranked = select(
-                c.currency, c.counterparty, c.counterparty_unp, func.sum(c.amount).label("amount"),
-                func.count().label("size"), rank.label("rank"),
-            ).where(expenses).group_by(
-                c.currency, c.counterparty, c.counterparty_unp,
-            ).subquery()
-            top = select(ranked).where(ranked.c.rank <= 5).order_by(ranked.c.currency, ranked.c.rank)
-            for row in await session.execute(top):
-                recipients.append(BankOperationRecipient(
-                    counterparty=row.counterparty, counterparty_unp=row.counterparty_unp,
-                    currency=row.currency, amount=_money(row.amount), count=row.size,
-                ))
-        rows = (await session.execute(_ordered(source).offset((page - 1) * limit).limit(limit))).mappings()
         return BankOperationListResponse(
-            items=[_item(row) for row in rows], total=sum(group.size for group in groups), page=page, limit=limit,
-            totals=totals, top_recipients=recipients,
+            items=[_item(row) for row in rows], total=sum(group["size"] for group in groups), page=page, limit=limit,
+            totals=totals,
+            top_recipients=[BankOperationRecipient(**{**row, "amount": _money(row["amount"])})
+                            for row in recipients],
             expense_categories=[BankExpenseCategoryOption(code=code, label=label)
                                 for code, label in _CATEGORY_LABELS.items()],
-            category_totals=category_totals,
-            excluded_count=sum(group.size - group.included for group in groups),
+            category_totals=[BankExpenseCategoryTotal(**{**row, "amount": _money(row["amount"])})
+                             for row in categories],
+            excluded_count=sum(group["size"] - group["included"] for group in groups),
         )
 
     @staticmethod
     async def csv_rows(session: AsyncSession, filters: BankJournalFilter):
-        result = await session.stream(_ordered(_movements(filters)).execution_options(yield_per=250))
+        result = await session.stream(_ordered(_movements(filters).subquery()).execution_options(yield_per=250))
         try:
             buffer = StringIO(newline="")
             writer = csv.writer(buffer, delimiter=";")
