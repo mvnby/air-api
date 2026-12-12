@@ -59,8 +59,8 @@
 
 ## Read by task
 
-Use [docs/README.md](docs/README.md) to locate additional topics; it is a map,
-not a checklist of documents to read. Open only the relevant procedure:
+Start with the procedure for your task. Follow related contracts and procedures
+as needed using [docs/README.md](docs/README.md).
 
 | Task | Required entry point |
 | --- | --- |
@@ -77,22 +77,26 @@ not a checklist of documents to read. Open only the relevant procedure:
 Dated audits and rollout plans describe their recorded scope; verify current
 code and live state before treating them as present-day facts or authorization.
 
-## Efficient execution
+## Quality and coordination
 
-- Use scoped `rg --files` / `rg -n`, then bounded reads in the relevant domain.
-  Skip dependencies, caches, build output, `outputs/`, `.codex-tmp/`, lockfiles,
-  `openapi.json` and generated `manager_frontend/src/client/` in ordinary searches;
-  inspect them when relevant. Do not scan sibling worktrees or old chats by default.
-- Batch independent reads/checks and retain results. Repeat only after a relevant
-  change, failure or unresolved concern; diagnose repeated failure before retrying.
-- Use bounded waits for CI/deploy/agents and concise status changes. Do not reload
-  unchanged logs or repeatedly wake the model to poll. Preserve required gates.
-- Choose the least expensive adequate model/effort; honor explicit user choices.
-  Standing delegation authorization covers safe, independent, in-scope work only
-  when it saves total cost, including review. Keep small/coupled tasks with one agent;
-  use the [delegation procedure](docs/agent-workflow.md#delegation-and-effort).
-- Keep related implementation and validation together. For a necessary handoff,
-  record decisions, changed files, checks and the next action, not the transcript.
+- Prioritize correctness and verified behavior. Honor explicit user choices.
+  Keep the parent's model and reasoning effort for subagents by default.
+  Never downgrade reasoning, omit relevant context or skip checks to save tokens.
+- Trace changes through the owning code, contracts, consumers and tests. Start
+  with scoped searches and follow dependencies, including generated artifacts
+  when relevant. Leave unrelated worktrees, chats and build output alone.
+- Keep tightly coupled steps together. The primary agent delegates independent
+  investigations to parallel subagents when they improve coverage. For high-risk
+  changes, ask a separate subagent to check the integrated diff for failure cases.
+  Follow the [delegation procedure](docs/agent-workflow.md#delegation-and-effort).
+- The primary agent resolves conflicting findings against source or tests and
+  verifies the combined result. If subagents are unavailable, run the checks
+  locally. Subagents return findings, changes and checks to the primary agent.
+  Leave further delegation, commits and publication to the primary agent unless
+  explicitly assigned.
+- Batch independent checks. Revisit stale or incomplete evidence and diagnose
+  repeated failures. Use bounded watchers for CI, deployment and agents, and
+  report meaningful changes. Preserve all required gates.
 
 ## Verification and production gates
 
