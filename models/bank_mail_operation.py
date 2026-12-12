@@ -1,9 +1,24 @@
-"""Private, read-only accounting events. Only BankReceipt may fund a Payment."""
+"""Bank notices with an optional manual tag. Only BankReceipt may fund a Payment."""
 from datetime import datetime
 from decimal import Decimal
+from enum import Enum
 
 from sqlalchemy import CheckConstraint, Column, Numeric
 from sqlmodel import Field, SQLModel
+
+
+class BankExpenseCategory(str, Enum):
+    TAXES = "taxes"
+    EQUIPMENT = "equipment"
+    MATERIALS = "materials"
+    ADVERTISING = "advertising"
+    LOGISTICS = "logistics"
+    RENT = "rent"
+    SERVICES = "services"
+    PAYROLL = "payroll"
+    BANK_FEES = "bank_fees"
+    INTERNAL_TRANSFER = "internal_transfer"
+    OTHER = "other"
 
 
 class BankMailOperation(SQLModel, table=True):
@@ -15,6 +30,11 @@ class BankMailOperation(SQLModel, table=True):
             "(parse_error IS NULL AND amount IS NOT NULL AND amount > 0 AND currency IS NOT NULL)",
             name="ck_bank_mail_amount",
         ),
+        CheckConstraint(
+            "expense_category IS NULL OR (direction = 'expense' AND NOT voided AND parse_error IS NULL "
+            f"AND expense_category IN {tuple(item.value for item in BankExpenseCategory)})",
+            name="ck_bank_mail_expense_category",
+        ),
     )
 
     id: int | None = Field(default=None, primary_key=True)
@@ -23,6 +43,7 @@ class BankMailOperation(SQLModel, table=True):
     voided: bool = False
     message_id: str | None = Field(default=None, unique=True)
     direction: str
+    expense_category: str | None = None
     occurred_at: datetime = Field(index=True)
     account: str | None = None
     amount: Decimal | None = Field(default=None, sa_column=Column(Numeric(20, 2)))

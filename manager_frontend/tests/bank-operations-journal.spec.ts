@@ -1,7 +1,7 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BankOperationListResponse, BankOperationResponse } from '../src/client';
-import { cancelActiveDialog, resetUiFeedbackForTests, submitActiveDialog, uiDialogState } from '../src/services/ui-feedback';
+import { cancelActiveDialog, resetUiFeedbackForTests, submitActiveDialog, uiDialogState, uiNotifications } from '../src/services/ui-feedback';
 import BankReceiptsView from '../src/views/BankReceiptsView.vue';
 import BankOperationsJournal from '../src/components/payments/BankOperationsJournal.vue';
 
@@ -9,6 +9,7 @@ const mail = vi.hoisted(() => ({
   listManagerBankReceipts: vi.fn(),
   importManagerBankReceipts: vi.fn(),
   listManagerBankOperations: vi.fn(),
+  setManagerBankExpenseCategory: vi.fn(),
   exportManagerBankOperations: vi.fn(),
   importManagerBankArchive: vi.fn(),
 }));
@@ -17,13 +18,13 @@ vi.mock('../src/client', () => ({ ManagerMailService: mail }));
 vi.mock('../src/services/download-csv', () => ({ downloadCsv }));
 
 const income: BankOperationResponse = {
-  key: 'credit-1', direction: 'income', amount: '24.01', currency: 'BYN', account: 'OUR-BYN',
+  key: 'credit-1', direction: 'income', expense_category: null, amount: '24.01', currency: 'BYN', account: 'OUR-BYN',
   occurred_at: '2026-04-30T21:15:00Z', status: 'posted', document_number: '428',
   counterparty: 'Заказчик', counterparty_unp: '123456789', counterparty_account: 'PARTNER-BYN',
   purpose: 'Оплата по договору', receipt_id: 15, matched_order_id: 77, balance_after: '124.99', parse_error: null,
 };
 const expense: BankOperationResponse = {
-  ...income, key: 'debit-2', direction: 'expense', counterparty: 'Арендодатель', currency: 'USD',
+  ...income, key: 'mail:2', direction: 'expense', counterparty: 'Арендодатель', currency: 'USD',
   occurred_at: '2026-05-01T22:30:00', purpose: 'Аренда офиса', account: 'OUR-USD', amount: '50.99',
   receipt_id: null, matched_order_id: null, balance_after: null,
 };
@@ -34,9 +35,12 @@ const report: BankOperationListResponse = {
     { account: 'OUR-USD', currency: 'USD', income: '0.00', expense: '981.15', net: '-981.15', count: 34 },
   ],
   top_recipients: [{ counterparty: 'Крупный получатель', counterparty_unp: '321123321', amount: '750.01', currency: 'USD', count: 15 }],
+  expense_categories: [{ code: 'taxes', label: 'Налоги' }, { code: 'rent', label: 'Аренда' }],
+  category_totals: [{ category: null, currency: 'USD', amount: '981.15', count: 34 }],
 };
 const archive = { processed: 15, created: 4, duplicates: 11, failed: 1, dry_run: true };
 const list = mail.listManagerBankOperations;
+const saveCategory = mail.setManagerBankExpenseCategory;
 const archiveCall = mail.importManagerBankArchive;
 let wrapper: VueWrapper;
 
@@ -92,7 +96,7 @@ describe('Bank payments tabs and imports', () => {
     expect(journal!.attributes('aria-selected')).toBe('true');
     expect(wrapper.get('#' + journal!.attributes('aria-controls')).isVisible()).toBe(true);
     expect(wrapper.get('input[type="file"]').isVisible()).toBe(false);
-    expect(list).toHaveBeenCalledWith(1, 50, undefined, undefined, undefined, undefined, undefined);
+    expect(list).toHaveBeenCalledWith(1, 50, undefined, undefined, undefined, undefined, undefined, undefined);
     expect(archiveCall).not.toHaveBeenCalled();
     await journal!.trigger('keydown', { key: 'Home' });
     expect(order.element).toHaveProperty('value', '77');
@@ -175,7 +179,7 @@ describe('BankOperationsJournal', () => {
     expect(wrapper.text()).toContain('Крупный получатель');
     expect(wrapper.text()).toContain('750,01 USD');
     expect(wrapper.text()).toContain('Исключено из итогов — 2');
-    const [credit, debit, invalid, cancelled] = wrapper.findAll('tbody tr');
+    const [credit, debit, invalid, cancelled] = wrapper.findAll('tbody tr.operation');
     expect(credit!.text()).toContain('01.05.2026');
     expect(credit!.text()).toContain('00:15');
     expect(credit!.text()).toContain('Заказ #77');
@@ -187,6 +191,8 @@ describe('BankOperationsJournal', () => {
     expect(debit!.text()).toContain('Аренда офиса');
     expect(debit!.text()).not.toContain('Заказ');
     expect(debit!.find('a,button').exists()).toBe(false);
+    expect(wrapper.findAll('[role="toolbar"]')).toHaveLength(1);
+    expect(wrapper.get('[role="toolbar"]').attributes('aria-label')).toContain('Арендодатель');
     expect(invalid!.text()).toContain('Ошибка разбора · вне итогов');
     expect(invalid!.text()).toContain('Сумма неизвестна');
     expect(invalid!.get('[aria-label="Нет данных"]').text()).toBe('—');
@@ -202,7 +208,7 @@ describe('BankOperationsJournal', () => {
     await wrapper.get('input[list="bank-currencies"]').setValue('usd');
     await wrapper.get('input[type="search"]').setValue(' аренда ');
     await vi.advanceTimersByTimeAsync(300);
-    const args = ['2026-05-01', '2026-05-01', 'expense', 'USD', 'аренда'];
+    const args = ['2026-05-01', '2026-05-01', 'expense', 'USD', 'аренда', undefined];
     expect(list).toHaveBeenCalledTimes(2);
     expect(list).toHaveBeenLastCalledWith(1, 50, ...args);
     await button('Вперёд').trigger('click');
@@ -216,7 +222,141 @@ describe('BankOperationsJournal', () => {
     await button('Сбросить фильтры').trigger('click');
     await vi.advanceTimersByTimeAsync(300);
     expect(list).toHaveBeenCalledTimes(4);
-    expect(list).toHaveBeenLastCalledWith(1, 50, undefined, undefined, undefined, undefined, undefined);
+    expect(list).toHaveBeenLastCalledWith(1, 50, undefined, undefined, undefined, undefined, undefined, undefined);
+  });
+
+  it('sets, replaces and clears a category directly, updating the report without remounting the row', async () => {
+    let category: BankOperationResponse['expense_category'] = null;
+    saveCategory.mockImplementation(async (_key, body) => { category = body.category; });
+    list.mockImplementation(async () => ({
+      ...report, items: [{ ...expense, expense_category: category }],
+      category_totals: [{ category, currency: 'USD', amount: '50.99', count: 1 }],
+    }));
+    await startJournal();
+    const rent = button('Аренда');
+    const taxes = button('Налоги');
+    const summary = () => wrapper.get('[aria-labelledby="bank-category-totals"]').text();
+    expect(summary()).toContain('Без категории');
+    expect(rent.attributes('aria-pressed')).toBe('false');
+    await rent.trigger('click');
+    await flushPromises();
+    expect(rent.element).toBe(button('Аренда').element);
+    expect(rent.attributes('aria-pressed')).toBe('true');
+    expect(summary()).toContain('Аренда');
+    expect(summary()).toContain('50,99');
+    await taxes.trigger('click');
+    await flushPromises();
+    expect(taxes.attributes('aria-pressed')).toBe('true');
+    expect(rent.attributes('aria-pressed')).toBe('false');
+    await taxes.trigger('click');
+    await flushPromises();
+    expect(summary()).toContain('Без категории');
+    expect(saveCategory.mock.calls).toEqual([
+      ['mail:2', { category: 'rent', expected_category: null }],
+      ['mail:2', { category: 'taxes', expected_category: 'rent' }],
+      ['mail:2', { category: null, expected_category: 'taxes' }],
+    ]);
+  });
+
+  it('prevents double submission and premature downloads, then displays the current value on conflict', async () => {
+    const pending = deferred<void>();
+    saveCategory.mockReturnValueOnce(pending.promise);
+    await startJournal();
+    await button('Аренда').trigger('click');
+    await button('Налоги').trigger('click');
+    expect(saveCategory).toHaveBeenCalledOnce();
+    expect(button('CSV для Excel').attributes('disabled')).toBeDefined();
+    expect(wrapper.get('[role="toolbar"]').attributes('aria-busy')).toBe('true');
+    list.mockResolvedValueOnce({ ...report, items: [{ ...expense, expense_category: 'taxes' }] });
+    pending.reject(new Error('Категория уже изменилась'));
+    await flushPromises();
+    expect(wrapper.get('[role="alert"]').text()).toContain('Категория уже изменилась');
+    expect(button('Налоги').attributes('aria-pressed')).toBe('true');
+    expect(button('Аренда').attributes('aria-pressed')).toBe('false');
+    expect(button('CSV для Excel').attributes('disabled')).toBeUndefined();
+  });
+
+  it('filters untagged expenses, shares the selection with CSV and clears it when switching to income', async () => {
+    vi.useFakeTimers();
+    await startJournal();
+    const [direction, category] = wrapper.findAll('select');
+    await category!.setValue('uncategorized');
+    await vi.advanceTimersByTimeAsync(300);
+    expect(list).toHaveBeenLastCalledWith(1, 50, undefined, undefined, 'expense', undefined, undefined, 'uncategorized');
+    await category!.setValue('taxes');
+    await vi.advanceTimersByTimeAsync(300);
+    mail.exportManagerBankOperations.mockResolvedValueOnce('Категория расхода\r\nНалоги');
+    await button('CSV для Excel').trigger('click');
+    await flushPromises();
+    expect(mail.exportManagerBankOperations).toHaveBeenCalledWith(undefined, undefined, 'expense', undefined, undefined, 'taxes');
+    await direction!.setValue('income');
+    await vi.advanceTimersByTimeAsync(300);
+    expect(category!.element.value).toBe('');
+    expect(list).toHaveBeenLastCalledWith(1, 50, undefined, undefined, 'income', undefined, undefined, undefined);
+  });
+
+  it('still identifies a conflicting save after the last untagged debit disappears', async () => {
+    vi.useFakeTimers();
+    list.mockResolvedValue({ ...report, items: [expense], total: 1 });
+    await startJournal();
+    await wrapper.findAll('select')[1]!.setValue('uncategorized');
+    await vi.advanceTimersByTimeAsync(300);
+    saveCategory.mockRejectedValueOnce({ status: 409, body: { detail: { message: 'Категория уже изменилась' } } });
+    list.mockResolvedValueOnce({ ...report, items: [], total: 0, category_totals: [] });
+    await button('Налоги').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[role="toolbar"]').exists()).toBe(false);
+    expect(uiNotifications).toContainEqual(expect.objectContaining({
+      variant: 'error', message: expect.stringMatching(/428.*Категория уже изменилась/),
+    }));
+  });
+
+  it('moves an assigned expense out of the untagged filter and clamps the last page', async () => {
+    vi.useFakeTimers();
+    await startJournal();
+    await wrapper.findAll('select')[1]!.setValue('uncategorized');
+    await vi.advanceTimersByTimeAsync(300);
+    await button('Вперёд').trigger('click');
+    await flushPromises();
+    list.mockResolvedValueOnce({ ...report, items: [], total: 50, page: 2 })
+      .mockResolvedValueOnce({ ...report, items: [{ ...expense, key: 'mail:7', counterparty: 'Новый' }], total: 50 });
+    await button('Аренда').trigger('click');
+    await flushPromises();
+    expect(list).toHaveBeenLastCalledWith(1, 50, undefined, undefined, 'expense', undefined, undefined, 'uncategorized');
+    expect(wrapper.text()).toContain('Новый');
+    expect(wrapper.text()).not.toContain('Арендодатель');
+  });
+
+  it('does not replace a newer filter with an old selection when a save completes late', async () => {
+    vi.useFakeTimers();
+    const pending = deferred<void>();
+    saveCategory.mockReturnValueOnce(pending.promise);
+    await startJournal();
+    await button('Налоги').trigger('click');
+    list.mockResolvedValue({ ...report, items: [income], category_totals: [], top_recipients: [] });
+    await wrapper.get('select').setValue('income');
+    await vi.advanceTimersByTimeAsync(300);
+    pending.resolve();
+    await flushPromises();
+    expect(list).toHaveBeenLastCalledWith(1, 50, undefined, undefined, 'income', undefined, undefined, undefined);
+    expect(wrapper.find('[role="toolbar"]').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain('Арендодатель');
+  });
+
+  it('keeps the previous selection on a failed write and permits a retry', async () => {
+    list.mockResolvedValue({ ...report, items: [{ ...expense, expense_category: 'rent' }] });
+    saveCategory.mockRejectedValueOnce(new Error('Не удалось сохранить категорию'));
+    await startJournal();
+    await button('Налоги').trigger('click');
+    await flushPromises();
+    expect(wrapper.get('[role="alert"]').text()).toContain('Не удалось сохранить категорию');
+    expect(button('Аренда').attributes('aria-pressed')).toBe('true');
+    list.mockResolvedValue({ ...report, items: [{ ...expense, expense_category: 'taxes' }] });
+    await button('Налоги').trigger('click');
+    await flushPromises();
+    expect(button('Налоги').attributes('aria-pressed')).toBe('true');
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+    expect(saveCategory).toHaveBeenCalledTimes(2);
   });
 
   it('validates ranges and currency before loading or exporting', async () => {
