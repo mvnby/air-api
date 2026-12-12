@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
 from models import BankReceipt
+from services.bank_receipt_locking import enter_receipt_write
 from services.bank_receipt_service import BankReceiptService
 from services.bank_statement_csv_parser import (
     BELGAZPROMBANK_STATEMENT_FORMAT,
@@ -93,7 +94,7 @@ class BankStatementCsvService:
             BankReceipt.payer_unp == credit.payer_unp,
             BankReceipt.amount == credit.amount,
         )
-        result = await session.execute(stmt)
+        result = await session.execute(stmt.execution_options(populate_existing=True))
         receipts = [
             receipt
             for receipt in result.scalars().all()
@@ -155,6 +156,8 @@ class BankStatementCsvService:
         )
         seen_statement_keys: set[str] = set()
 
+        if credits:
+            await enter_receipt_write(session, batch=True)
         for credit in credits:
             seen_statement_keys.add(credit.reconciliation_key)
             existing = await BankStatementCsvService._find_existing_for_credit(
@@ -208,7 +211,7 @@ class BankStatementCsvService:
                     ["void", "closed_orders", "non_order_income"]
                 ),
             )
-            existing_result = await session.execute(existing_stmt)
+            existing_result = await session.execute(existing_stmt.execution_options(populate_existing=True))
             for receipt in existing_result.scalars().all():
                 if not BankStatementCsvService._receipt_is_in_statement_scope(
                     receipt,
