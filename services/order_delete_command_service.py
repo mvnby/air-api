@@ -21,6 +21,7 @@ from models.order_inspection import OrderInspectionRevision
 from models.incoming_mail import IncomingMail
 from models.service_asset import EquipmentOrderLink
 from models.order_document_external_file import OrderDocumentExternalFile
+from services.bank_receipt_locking import enter_receipt_write
 from services.command_transaction import command_transaction
 from services.document_service import DocumentService
 from services.order_document_cleanup_service import OrderDocumentCleanupService
@@ -49,6 +50,7 @@ class OrderDeleteCommandService:
         tenant_scope: TenantScope,
     ) -> bool:
         async with command_transaction(session):
+            await enter_receipt_write(session, batch=True)
             order = await TenantEntityAccessService.get_order(
                 session,
                 order_id,
