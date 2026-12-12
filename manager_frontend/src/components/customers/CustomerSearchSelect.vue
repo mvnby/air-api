@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { RefreshCw, Search } from 'lucide-vue-next';
 import { ref } from 'vue';
-import { useDebounceFn } from '@vueuse/core';
-import { api } from '../../api';
+import { useCustomerSearch } from '../../composables/useCustomerSearch';
 import type { ManagerCatalogCustomerItemResponse } from '../../client';
 
 const selectedCustomer = defineModel<ManagerCatalogCustomerItemResponse | null>({ default: null });
@@ -18,65 +17,20 @@ const props = withDefaults(defineProps<{
 });
 
 const query = ref('');
-const results = ref<ManagerCatalogCustomerItemResponse[]>([]);
-const loading = ref(false);
-const failed = ref(false);
-let requestId = 0;
+const { results, loading, failed, schedule, reset, retry } = useCustomerSearch({
+  query: () => query.value.trim(),
+  minLength: 3,
+  debounceMs: 400,
+});
 
 const customerLabel = (customer: ManagerCatalogCustomerItemResponse) => (
   customer.full_legal_name || customer.name || `Клиент #${customer.id}`
 );
 
-const clear = () => {
-  selectedCustomer.value = null;
-  query.value = '';
-  results.value = [];
-  failed.value = false;
-  loading.value = false;
-  requestId += 1;
-};
-
-const onInput = () => {
-  requestId += 1;
-  results.value = [];
-  failed.value = false;
-  loading.value = false;
-  void search(query.value);
-};
-
-const search = useDebounceFn(async (value: string) => {
-  const normalizedQuery = value.trim();
-  const currentRequestId = ++requestId;
-  failed.value = false;
-  if (normalizedQuery.length < 3) {
-    results.value = [];
-    loading.value = false;
-    return;
-  }
-
-  loading.value = true;
-  try {
-    const response = await api.getManagerCustomers(1, 10, normalizedQuery);
-    if (currentRequestId !== requestId || normalizedQuery !== query.value.trim()) return;
-    results.value = response.items || [];
-  } catch {
-    if (currentRequestId !== requestId) return;
-    results.value = [];
-    failed.value = true;
-  } finally {
-    if (currentRequestId === requestId) loading.value = false;
-  }
-}, 400);
-
-const retry = () => void search(query.value);
-
-const select = (customer: ManagerCatalogCustomerItemResponse) => {
+const select = (customer: ManagerCatalogCustomerItemResponse | null) => {
   selectedCustomer.value = customer;
   query.value = '';
-  results.value = [];
-  failed.value = false;
-  loading.value = false;
-  requestId += 1;
+  reset();
 };
 </script>
 
@@ -89,7 +43,7 @@ const select = (customer: ManagerCatalogCustomerItemResponse) => {
           {{ selectedCustomer.phone || (selectedCustomer.inn ? `УНП ${selectedCustomer.inn}` : '') }}
         </p>
       </div>
-      <button type="button" class="shrink-0 text-xs font-semibold text-brand-700 hover:text-brand-900 disabled:opacity-50 dark:text-brand-300 dark:hover:text-brand-200" data-testid="clear-selected-customer" :disabled="props.disabled" @click="clear">
+      <button type="button" class="shrink-0 text-xs font-semibold text-brand-700 hover:text-brand-900 disabled:opacity-50 dark:text-brand-300 dark:hover:text-brand-200" data-testid="clear-selected-customer" :disabled="props.disabled" @click="select(null)">
         Очистить
       </button>
     </div>
@@ -104,7 +58,7 @@ const select = (customer: ManagerCatalogCustomerItemResponse) => {
           class="w-full rounded-lg border border-gray-300 bg-white py-2 pl-10 pr-9 text-sm text-gray-900 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:focus:ring-brand-900"
           :placeholder="props.placeholder"
           :disabled="props.disabled"
-          @input="onInput"
+          @input="schedule"
         />
         <RefreshCw v-if="loading" class="inline-block absolute right-3 top-1/2 -translate-y-1/2 animate-spin text-brand-500 shrink-0" :size="24" aria-hidden="true" />
       </div>

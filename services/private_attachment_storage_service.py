@@ -13,6 +13,8 @@ from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import urlsplit
 
+from services.s3_object_reader import read_s3_object
+
 
 @dataclass(frozen=True)
 class StoredPrivateObject:
@@ -469,25 +471,18 @@ class S3PrivateAttachmentStorage:
         return StoredPrivateObject(self.provider_name, key, content_hash, len(content))
 
     async def read(self, storage_key: str) -> bytes:
-        response = await asyncio.to_thread(self._get_client().get_object, Bucket=self.bucket, Key=storage_key)
-        return await asyncio.to_thread(response["Body"].read)
+        return await read_s3_object(self._get_client, bucket=self.bucket, key=storage_key)
 
     async def read_bounded(self, storage_key: str, max_bytes: int) -> bytes:
-        def read() -> bytes:
-            try:
-                response = self._get_client().get_object(Bucket=self.bucket, Key=storage_key, Range=f"bytes=0-{max_bytes}")
-                body = response["Body"]
-                try:
-                    content = body.read(max_bytes + 1)
-                finally:
-                    body.close()
-            except Exception as exc:
-                raise OSError("Unable to read stored attachment") from exc
-            if len(content) > max_bytes:
-                raise PrivateAttachmentTooLarge("Stored attachment exceeds the read limit")
-            return content
-
-        return await asyncio.to_thread(read)
+        try:
+            content = await read_s3_object(
+                self._get_client, bucket=self.bucket, key=storage_key, byte_count=max_bytes + 1,
+            )
+        except Exception as exc:
+            raise OSError("Unable to read stored attachment") from exc
+        if len(content) > max_bytes:
+            raise PrivateAttachmentTooLarge("Stored attachment exceeds the read limit")
+        return content
 
     async def exists(self, storage_key: str) -> bool:
         try:

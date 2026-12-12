@@ -39,6 +39,7 @@ from models.tenancy import TenantScope
 from models.storefront_settings import StorefrontSettings
 from services.general_media_storage_service import get_general_media_storage
 from services.catalog_media_policy import CatalogMediaKind, CatalogMediaPolicy
+from services.media_content import read_image_body, read_local_media
 from services.media_library_read_service import MediaLibraryReadService
 from services.product_image_processing_contract import ProductImageVariantType
 from services.product_image_processing_provider import (
@@ -188,9 +189,8 @@ class MediaLibraryService:
     @staticmethod
     async def download_remote_image(url: str) -> tuple[bytes, str]:
         """Download an operator-supplied image through the shared SSRF guard."""
-        normalized_url = MediaLibraryService._validate_remote_image_url(url)
         try:
-            return await MediaLibraryService._download_remote_image(normalized_url)
+            return await MediaLibraryService._download_remote_image(url)
         except httpx.HTTPStatusError as exc:
             raise ValueError(
                 f"Remote image returned HTTP {exc.response.status_code}"
@@ -225,8 +225,8 @@ class MediaLibraryService:
                 skipped.append({"url": url, "reason": "already_indexed"})
                 continue
 
-            metadata = MediaLibraryService._metadata_for_existing_reference(
-                url,
+            metadata = await asyncio.to_thread(
+                MediaLibraryService._metadata_for_existing_reference, url,
                 include_remote=include_remote,
             )
             if metadata["status"] != "ready":
@@ -530,7 +530,7 @@ class MediaLibraryService:
         current_url = url
         async with httpx.AsyncClient(timeout=REMOTE_IMAGE_TIMEOUT_SECONDS, follow_redirects=False) as client:
             for _ in range(4):
-                MediaLibraryService._validate_remote_image_url(current_url)
+                current_url = await asyncio.to_thread(MediaLibraryService._validate_remote_image_url, current_url)
                 async with client.stream("GET", current_url, headers={"Accept": "image/*"}) as response:
                     if response.status_code in {301, 302, 303, 307, 308}:
                         location = response.headers.get("Location")
@@ -544,21 +544,9 @@ class MediaLibraryService:
                     if content_type and not content_type.startswith("image/"):
                         raise ValueError("Remote URL does not point to an image")
 
-                    length = response.headers.get("content-length")
-                    if length and int(length) > MAX_REMOTE_IMAGE_BYTES:
-                        raise ValueError("Remote image is too large")
-
-                    chunks: list[bytes] = []
-                    total = 0
-                    async for chunk in response.aiter_bytes():
-                        total += len(chunk)
-                        if total > MAX_REMOTE_IMAGE_BYTES:
-                            raise ValueError("Remote image is too large")
-                        chunks.append(chunk)
-
-                    content = b"".join(chunks)
-                    if not content:
-                        raise ValueError("Remote image is empty")
+                    content = await read_image_body(
+                        response, max_bytes=MAX_REMOTE_IMAGE_BYTES, label="Remote image",
+                    )
                     filename = MediaLibraryService._filename_from_url(str(response.url))
                     return content, filename
 
@@ -602,8 +590,10 @@ class MediaLibraryService:
     @staticmethod
     async def _asset_content_for_processing(asset: MediaAsset) -> bytes:
         source_path = MediaLibraryService._local_path_for_url(asset.url)
-        if source_path is not None and source_path.exists():
-            return source_path.read_bytes()
+        if source_path is not None:
+            content = await read_local_media(source_path)
+            if content is not None:
+                return content
 
         parsed = urlparse(str(asset.url or ""))
         if parsed.scheme in {"http", "https"}:

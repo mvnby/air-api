@@ -14,14 +14,6 @@ from services.private_attachment_storage_service import (
 )
 
 
-class _Body:
-    def __init__(self, content: bytes) -> None:
-        self.content = content
-
-    def read(self) -> bytes:
-        return self.content
-
-
 class _MissingObject(Exception):
     response = {"Error": {"Code": "NoSuchKey"}}
 
@@ -40,7 +32,7 @@ class FakeS3Client:
 
     def get_object(self, **kwargs):
         try:
-            return {"Body": _Body(self.objects[kwargs["Key"]])}
+            return {"Body": io.BytesIO(self.objects[kwargs["Key"]])}
         except KeyError as exc:
             raise _MissingObject from exc
 

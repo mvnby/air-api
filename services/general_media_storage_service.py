@@ -13,6 +13,8 @@ from urllib.parse import quote
 
 from dotenv import load_dotenv
 
+from services.s3_object_reader import read_s3_object
+
 
 @dataclass(frozen=True)
 class StoredGeneralMediaObject:
@@ -256,12 +258,7 @@ class S3CompatibleGeneralMediaStorage:
 
     async def read_media(self, path: str) -> bytes:
         key = _normalize_stored_media_path(path)
-        response = await asyncio.to_thread(
-            self._get_client().get_object,
-            Bucket=self.bucket,
-            Key=key,
-        )
-        return await asyncio.to_thread(response["Body"].read)
+        return await read_s3_object(self._get_client, bucket=self.bucket, key=key)
 
     def _get_client(self) -> Any:
         if self._client_override is not None:
