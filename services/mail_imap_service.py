@@ -22,6 +22,8 @@ from sqlmodel import select
 from core.config import settings
 from models import GlobalConfig
 from services.bank_email_parser_service import BankEmailParserService
+from services.bank_mail_archive import BankMailArchive
+from services.bank_mail_operation_parser import direction_of, parse_operation
 from services.bank_receipt_service import BankReceiptImportResult, BankReceiptService
 from services.email_lead_intake_service import (
     EmailLeadAttachment,
@@ -425,7 +427,7 @@ class MailImapService:
             message_ids = list(reversed((payload[0] or b"").split()))[: max(1, int(limit or 50))]
             for imap_id in reversed(message_ids):
                 result.processed += 1
-                status, message_data = await MailImapService._imap_call(client.fetch, imap_id, "(RFC822)")
+                status, message_data = await MailImapService._imap_call(client.fetch, imap_id, "(BODY.PEEK[])")
                 if status != "OK" or not message_data:
                     result.failed += 1
                     continue
@@ -435,12 +437,33 @@ class MailImapService:
                     result.failed += 1
                     continue
 
-                msg = email.message_from_bytes(raw_email)
+                msg = await asyncio.to_thread(email.message_from_bytes, raw_email)
                 subject = MailImapService._decode_header_value(msg.get("Subject"))
                 sender_email = parseaddr(MailImapService._decode_header_value(msg.get("From")))[1].lower()
-                if not BankEmailParserService.is_bank_credit_email(sender_email, subject):
+                if direction_of(sender_email, subject) is None:
                     continue
-                raw_body = MailImapService._extract_body(msg)
+                raw_body = await asyncio.to_thread(MailImapService._extract_body, msg)
+                if not any(part.get_content_type() == "text/plain" and not part.get_filename() for part in msg.walk()):
+                    raw_body = MailImapService._strip_html(raw_body)
+                operation = parse_operation(
+                    sender_email=sender_email, subject=subject, raw_body=raw_body, message_id=msg.get("Message-ID"),
+                    email_date=MailImapService._parse_email_date(msg.get("Date")),
+                )
+                if operation is None:
+                    continue
+                indexed = await BankMailArchive.record(session, operation)
+                result.journal_created += int(indexed)
+                if operation.direction == "expense":
+                    result.expenses += int(indexed and not operation.parse_error)
+                    result.failed += int(indexed and bool(operation.parse_error))
+                    result.duplicates += int(not indexed)
+                    await session.commit()
+                    continue
+                if not indexed and await BankMailArchive.is_voided(session, operation):
+                    # The payment command must not recreate a removed void.
+                    result.duplicates += 1
+                    await session.commit()
+                    continue
                 receipt, created = await BankReceiptService.process_email(
                     session,
                     sender_email=sender_email,
@@ -452,6 +475,9 @@ class MailImapService:
                 if created:
                     result.created += 1
                 else:
+                    # A receipt imported before the journal was introduced
+                    # can have a newly inserted index row.
+                    await session.commit()
                     result.duplicates += 1
                 if receipt.id is not None:
                     result.receipt_ids.append(int(receipt.id))

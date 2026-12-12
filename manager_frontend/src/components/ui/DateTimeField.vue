@@ -5,6 +5,7 @@ import { computed, ref } from 'vue';
 const props = withDefaults(
   defineProps<{
     modelValue?: string | null;
+    type?: 'date' | 'datetime-local';
     label?: string;
     placeholder?: string;
     disabled?: boolean;
@@ -15,6 +16,7 @@ const props = withDefaults(
     ariaLabel?: string;
   }>(),
   {
+    type: 'datetime-local',
     label: '',
     placeholder: '',
     disabled: false,
@@ -49,9 +51,9 @@ const openPicker = () => {
 </script>
 
 <template>
-  <label class="field-label">
-    <span v-if="label">{{ label }}</span>
-    <div class="relative">
+  <label :class="type === 'date' ? 'kitlane-field' : 'field-label'">
+    <span v-if="label" :class="{ 'kitlane-label': type === 'date' }">{{ label }}</span>
+    <div class="relative min-w-0">
       <input
         :id="id || undefined"
         ref="inputRef"
@@ -60,12 +62,14 @@ const openPicker = () => {
         :placeholder="placeholder || undefined"
         :disabled="disabled"
         :required="required"
-        :aria-label="ariaLabel || label || 'Дата и время'"
-        type="datetime-local"
-        class="field-input pr-10"
-        :class="error ? 'border-red-500 focus:outline-red-400' : ''"
+        :aria-label="ariaLabel || label || (type === 'date' ? 'Дата' : 'Дата и время')"
+        :aria-invalid="error ? 'true' : undefined"
+        :aria-describedby="error && id ? id + '-error' : undefined"
+        :type="type"
+        :class="type === 'date' ? 'kitlane-control dark:[color-scheme:dark]' : ['field-input pr-10', { 'border-red-500 focus:outline-red-400': error }]"
       />
       <button
+        v-if="type === 'datetime-local'"
         type="button"
         class="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-slate-300 hover:bg-slate-700/40 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
         :disabled="disabled"
@@ -75,6 +79,6 @@ const openPicker = () => {
         <CalendarDays class="h-4 w-4" />
       </button>
     </div>
-    <span v-if="error" class="text-xs text-red-300">{{ error }}</span>
+    <span v-if="error" :id="id ? id + '-error' : undefined" :class="type === 'date' ? 'kitlane-hint' : 'text-xs text-red-300'" data-state="error">{{ error }}</span>
   </label>
 </template>

@@ -31180,6 +31180,333 @@
         }
       }
     },
+    "/api/manager/mail/bank-operations": {
+      "get": {
+        "tags": [
+          "manager/mail"
+        ],
+        "summary": "List Manager Bank Operations",
+        "description": "List system bank email movements for the platform owner in the system company.\nDates include both local bank days. Search matches counterparty, tax ID, account,\ndocument number or purpose. Totals cover the whole selection by account and currency.\nVoids and parse errors remain visible but have no financial effect. No CSV-only\nreceipts. Safe to repeat. A reversed range returns 400, invalid filters return 422.",
+        "operationId": "list_manager_bank_operations",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000000,
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "date_from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date From"
+            }
+          },
+          {
+            "name": "date_to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date To"
+            }
+          },
+          {
+            "name": "direction",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "income",
+                    "expense"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Direction"
+            }
+          },
+          {
+            "name": "currency",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z]{3}$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Currency"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BankOperationListResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/manager/mail/bank-operations/export": {
+      "get": {
+        "tags": [
+          "manager/mail"
+        ],
+        "summary": "Export Manager Bank Operations",
+        "description": "Export the full filtered journal to UTF-8 CSV with a BOM and semicolon separators.\nPlatform owner in the system company only. Same local date, direction, currency\nand text filters as the journal. Voids and errors have no turnover. No writes or\nemail delivery. Safe to repeat. Reversed range returns 400, invalid filters 422.",
+        "operationId": "export_manager_bank_operations",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "date_from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date From"
+            }
+          },
+          {
+            "name": "date_to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date To"
+            }
+          },
+          {
+            "name": "direction",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "income",
+                    "expense"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Direction"
+            }
+          },
+          {
+            "name": "currency",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z]{3}$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Currency"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/manager/mail/bank-operations/import-archive": {
+      "post": {
+        "tags": [
+          "manager/mail"
+        ],
+        "summary": "Import Manager Bank Archive",
+        "description": "Preview or index supported notifications already saved in the system mailbox.\nRequires platform owner in the system company. Defaults to a read-only preview.\nWith dry_run=false only missing journal entries are inserted atomically. Repeated\nruns are deduplicated. No IMAP, order payments, reassignment, mail updates or alerts.\nFailed parses are included in created and failed. Invalid flags return 422.",
+        "operationId": "import_manager_bank_archive",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "dry_run",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": true,
+              "title": "Dry Run"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BankArchiveImportResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/manager/mail/orders/{order_id}/draft": {
       "post": {
         "tags": [
@@ -31253,7 +31580,7 @@
           "manager/mail"
         ],
         "summary": "Import Manager Bank Receipts",
-        "description": "Synchronously import up to 100 bank-notification messages from the configured IMAP\nsource, deduplicate known receipts and run matching that can create linked order\npayments. New receipt notifications are attempted separately; notification failure does\nnot undo import. Configured processed-folder handling can move successfully imported\nmessages out of the source mailbox; invalid configuration/input returns 400. No caller\nreplay receipt is supplied; inspect import counters/current receipts after uncertain\nresults. Requires system-tenant Manager access. These are platform mail/receipt records,\nnot a current-storefront-only journal.\n\nAccess requires an authenticated Manager session/JWT and live membership; see [Manager\naccess](https://github.com/mvnby/air-api/blob/main/docs/api/authentication.md#manager).",
+        "description": "Synchronously import up to 100 bank-notification messages from the configured IMAP\nsource. Journal credit and debit notifications. Only new credits can create order\npayments. Expense and journal counters are separate from receipt IDs and counts. New receipt notifications are attempted separately; notification failure does\nnot undo import. Configured processed-folder handling can move successfully imported\nmessages out of the source mailbox; invalid configuration/input returns 400. No caller\nreplay receipt is supplied; inspect import counters/current receipts after uncertain\nresults. Requires system-tenant Manager access. These are platform mail/receipt records,\nnot a current-storefront-only journal.\n\nAccess requires an authenticated Manager session/JWT and live membership; see [Manager\naccess](https://github.com/mvnby/air-api/blob/main/docs/api/authentication.md#manager).",
         "operationId": "import_manager_bank_receipts",
         "security": [
           {
@@ -31835,7 +32162,7 @@
           "manager/mail"
         ],
         "summary": "Delete Manager Bank Receipt",
-        "description": "Delete a platform receipt only when it has no matched_payment_id. A receipt linked to\npayment must instead be marked erroneous through status handling. Missing receipt or\nrefusal returns 400, including repeat after deletion. This does not delete the original\nmailbox message. Requires system-tenant Manager access. These are platform mail/receipt\nrecords, not a current-storefront-only journal.\n\nAccess requires an authenticated Manager session/JWT and live membership; see [Manager\naccess](https://github.com/mvnby/air-api/blob/main/docs/api/authentication.md#manager).",
+        "description": "Delete a platform receipt only when it has no matched_payment_id. A receipt linked to\npayment must instead be marked erroneous through status handling. Missing receipt or\nrefusal returns 400, including repeat after deletion. This does not delete the original\nmailbox message. A voided email receipt stays excluded in the journal and on\nsubsequent mail polls. Requires system-tenant Manager access. These are platform mail/receipt\nrecords, not a current-storefront-only journal.\n\nAccess requires an authenticated Manager session/JWT and live membership; see [Manager\naccess](https://github.com/mvnby/air-api/blob/main/docs/api/authentication.md#manager).",
         "operationId": "delete_manager_bank_receipt",
         "security": [
           {
@@ -45816,6 +46143,358 @@
         ],
         "title": "ArticleResponse"
       },
+      "BankArchiveImportResponse": {
+        "properties": {
+          "processed": {
+            "type": "integer",
+            "title": "Processed"
+          },
+          "created": {
+            "type": "integer",
+            "title": "Created"
+          },
+          "duplicates": {
+            "type": "integer",
+            "title": "Duplicates"
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "title": "Dry Run"
+          }
+        },
+        "type": "object",
+        "required": [
+          "processed",
+          "created",
+          "duplicates",
+          "failed",
+          "dry_run"
+        ],
+        "title": "BankArchiveImportResponse"
+      },
+      "BankOperationListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BankOperationResponse"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "totals": {
+            "items": {
+              "$ref": "#/components/schemas/BankOperationTotals"
+            },
+            "type": "array",
+            "title": "Totals"
+          },
+          "top_recipients": {
+            "items": {
+              "$ref": "#/components/schemas/BankOperationRecipient"
+            },
+            "type": "array",
+            "title": "Top Recipients"
+          },
+          "excluded_count": {
+            "type": "integer",
+            "title": "Excluded Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "page",
+          "limit",
+          "totals",
+          "top_recipients",
+          "excluded_count"
+        ],
+        "title": "BankOperationListResponse"
+      },
+      "BankOperationRecipient": {
+        "properties": {
+          "counterparty": {
+            "type": "string",
+            "title": "Counterparty"
+          },
+          "counterparty_unp": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Counterparty Unp"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "amount": {
+            "type": "string",
+            "title": "Amount"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "counterparty",
+          "counterparty_unp",
+          "currency",
+          "amount",
+          "count"
+        ],
+        "title": "BankOperationRecipient"
+      },
+      "BankOperationResponse": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "income",
+              "expense"
+            ],
+            "title": "Direction"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Occurred At"
+          },
+          "account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "counterparty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Counterparty"
+          },
+          "counterparty_unp": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Counterparty Unp"
+          },
+          "counterparty_account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Counterparty Account"
+          },
+          "document_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Number"
+          },
+          "purpose": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purpose"
+          },
+          "balance_after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Balance After"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "posted",
+              "parse_failed",
+              "void"
+            ],
+            "title": "Status"
+          },
+          "receipt_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receipt Id"
+          },
+          "matched_order_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Matched Order Id"
+          },
+          "parse_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parse Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "direction",
+          "occurred_at",
+          "account",
+          "amount",
+          "currency",
+          "counterparty",
+          "counterparty_unp",
+          "counterparty_account",
+          "document_number",
+          "purpose",
+          "balance_after",
+          "status",
+          "receipt_id",
+          "matched_order_id",
+          "parse_error"
+        ],
+        "title": "BankOperationResponse"
+      },
+      "BankOperationTotals": {
+        "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "income": {
+            "type": "string",
+            "title": "Income"
+          },
+          "expense": {
+            "type": "string",
+            "title": "Expense"
+          },
+          "net": {
+            "type": "string",
+            "title": "Net"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "account",
+          "currency",
+          "income",
+          "expense",
+          "net",
+          "count"
+        ],
+        "title": "BankOperationTotals"
+      },
       "BankReceiptAllocationDetailResponse": {
         "properties": {
           "receipt_id": {
@@ -46024,6 +46703,16 @@
           "failed": {
             "type": "integer",
             "title": "Failed",
+            "default": 0
+          },
+          "expenses": {
+            "type": "integer",
+            "title": "Expenses",
+            "default": 0
+          },
+          "journal_created": {
+            "type": "integer",
+            "title": "Journal Created",
             "default": 0
           },
           "receipt_ids": {

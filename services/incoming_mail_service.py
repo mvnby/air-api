@@ -13,6 +13,7 @@ from core.command_actor import CommandActor
 from core.config import settings
 from models.incoming_mail import IncomingMail, IncomingMailAttachment
 from models.tenancy import TenantScope
+from services.bank_mail_archive import BankMailArchive
 from services.mail_thread_order import thread_orders
 from services.tenant_entity_access_service import TenantEntityAccessService
 
@@ -139,6 +140,9 @@ class IncomingMailService:
                 IncomingMail.account_id == "system", IncomingMail.source_key == source_key,
             ))).scalar_one()
             return row, False
+        # Index a new bank notice in this transaction, independently of the
+        # smaller IMAP payment-matching window. No order command is run here.
+        await BankMailArchive.capture_incoming(session, row)
         return row, True
 
     @staticmethod

@@ -1159,6 +1159,13 @@ async def test_dashboard_is_tenant_scoped_and_global_mail_requires_platform_owne
         headers={"Authorization": f"Bearer {legacy_login.json()['access_token']}"},
     )
     assert platform_mail.status_code == 200
+    for method, suffix in (("GET", ""), ("GET", "/export"), ("POST", "/import-archive?dry_run=false")):
+        path = "/api/manager/mail/bank-operations" + suffix
+        for headers in (headers_a, headers_b):
+            assert (await async_client.request(method, path, headers=headers)).status_code == 403
+        assert (await async_client.request(method, path, headers={
+            "Authorization": f"Bearer {legacy_login.json()['access_token']}",
+        })).status_code == 200
 
 
 @pytest.mark.asyncio

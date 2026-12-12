@@ -7,6 +7,8 @@ export type BankReceiptImportResponse = {
     created?: number;
     duplicates?: number;
     failed?: number;
+    expenses?: number;
+    journal_created?: number;
     receipt_ids?: Array<number>;
 };
 
