@@ -297,6 +297,13 @@ it('retains list selection/export controls, server sorting and scoped group alia
   const checkbox = wrapper.get('input[aria-label="Выбрать заказ #1"]');
   await checkbox.setValue(true);
   expect(wrapper.text()).toContain('Экспорт 1');
+  await wrapper.get('button[aria-label="Поиск и фильтры"]').trigger('click');
+  const actions = wrapper.get('[role="group"][aria-label="Выбор и перенос заказов"]');
+  await actions.findAll('button').find(button => button.text() === 'Выбрать показанные')!.trigger('click');
+  expect(actions.text()).toContain('Экспорт 2');
+  await actions.findAll('button').find(button => button.text() === 'Снять выбор')!.trigger('click');
+  expect(actions.text()).not.toContain('Экспорт');
+  expect(checkbox.element).toHaveProperty('checked', false);
   const sortButton = wrapper.findAll('button').find(button => button.text().includes('Заказ и клиент'))!;
   await sortButton.trigger('click'); await flushPromises();
   expect(get).toHaveBeenLastCalledWith(expect.objectContaining({ sort: 'created_at_asc', page: 1 }));
