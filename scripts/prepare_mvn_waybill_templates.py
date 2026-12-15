@@ -42,7 +42,8 @@ def column_index(name):
 
 
 class Page:
-    def __init__(self, kind, geometry):
+    def __init__(self, kind, geometry, print_proof=False):
+        self.print_proof = print_proof
         self.kind, self.document = kind, Document()
         self.section = self.document.sections[0]
         self.section.page_width, self.section.page_height = Mm(210), Mm(297)
@@ -82,12 +83,17 @@ class Page:
         grid=False,
         center_y=False,
         alignments=None,
+        right_gutter=False,
     ):
         """Entries start in XLSX columns. Every band may grow; text is never clipped."""
         row = self.table.add_row()
         row.height = Mm(height)
         row.height_rule = WD_ROW_HEIGHT_RULE.AT_LEAST
         row._tr.get_or_add_trPr().append(OxmlElement("w:cantSplit"))
+        if right_gutter:
+            # LibreOffice stretches adjacent tables to page width. Reserve the
+            # measured unprinted gutter as a borderless cell at the right edge.
+            entries = [*entries, ("AE", "")]
         raw = list(row.cells)
         spans = [(column_index(col), val) for col, val in entries]
         if not spans or spans[0][0] > 0:
@@ -110,7 +116,7 @@ class Page:
             paragraph.paragraph_format.line_spacing = Pt(size * 1.18 if value else 1)
             run = paragraph.add_run(value)
             run.font.name, run.font.size, run.bold = "Liberation Sans", Pt(size if value else 1), bold
-            if grid and start:
+            if grid and start and not (right_gutter and start == column_index("AE")):
                 borders = OxmlElement("w:tcBorders")
                 for side in ("top", "bottom", "left", "right"):
                     b = OxmlElement("w:" + side)
@@ -139,6 +145,8 @@ def header(page):
         numbers.append(("T", field("transport.freight_payer_unp")))
     labels.append(("W", ""))
     numbers.append(("W", ""))
+    if page.print_proof:
+        page.row(0.5)
     page.row(5.7, labels, size=5.8, align="center")
     page.row(3.4, numbers, size=6.8, align="center")
     # The upper band is occupied by the series, number and title of the physical stock.
@@ -182,7 +190,7 @@ def header(page):
         page.row(5.7, [("B", "Переадресовка")])
     else:
         page.row(5.9, [("B", "Основание отпуска"), ("F", basis)])
-    page.row(3.5, [("B", "I. ТОВАРНЫЙ РАЗДЕЛ")], bold=True, align="center")
+    page.row(3.0 if page.print_proof else 3.5, [("B", "I. ТОВАРНЫЙ РАЗДЕЛ")], bold=True, align="center")
 
 
 def goods(page):
@@ -205,11 +213,26 @@ def goods(page):
     if truck:
         captions.extend(["Грузовых мест", "Масса груза, кг"])
     captions.append("Примечание")
+    page_widths = page.widths
+    if page.print_proof:
+        # Both reference grids end at 199.1 mm. Only the notes column extends
+        # almost 2 mm beyond that edge. Keep all preceding boundaries fixed.
+        page.widths = page_widths.copy()
+        gutter = 1.95 - page.widths[-1]
+        page.widths[-2] -= gutter
+        page.widths[-1] = 1.95
     page.new_table()
     for height, values in ((8.7, captions), (2.8, [str(i + 1) for i in range(len(columns))])):
         row = page.row(
-            height, list(zip(columns, values)), size=5.7, grid=True, align="center", center_y=True
+            height, list(zip(columns, values)), size=5.7, grid=True, align="center", center_y=True,
+            right_gutter=page.print_proof,
         )
+        if page.print_proof and values is captions:
+            # These single-line column captions start at the top in both printed references.
+            # Other captions wrap differently. Preserve their original alignment.
+            for column, caption in zip(columns, captions, strict=True):
+                if caption in {"Наименование товара", "Цена"}:
+                    row.cells[column_index(column)].vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.TOP
         row._tr.get_or_add_trPr().append(OxmlElement("w:tblHeader"))
     # Country may be unknown; do not print a caption or invent an origin in that case.
     tokens = [
@@ -239,7 +262,10 @@ def goods(page):
     totals.append("")
     alignments = {column_index(c): "right" for c in columns[2:-1]}
     alignments.update({column_index(c): "center" for c in ("J", "R" if truck else "S", "AA")})
-    page.row(8.05, list(zip(columns, tokens)), size=6.4, grid=True, center_y=True, alignments=alignments)
+    page.row(
+        8.05, list(zip(columns, tokens)), size=6.4, grid=True, center_y=True,
+        alignments=alignments, right_gutter=page.print_proof,
+    )
     alignments[column_index("B")] = "center"
     page.row(
         3.5,
@@ -249,7 +275,9 @@ def goods(page):
         grid=True,
         center_y=True,
         alignments=alignments,
+        right_gutter=page.print_proof,
     )
+    page.widths = page_widths
     page.new_table()
 
 
@@ -406,8 +434,8 @@ def footer(page):
     page.row(7, [("B", "С товаром переданы документы")])
 
 
-def form_bytes(kind, geometry):
-    page = Page(kind, geometry)
+def form_bytes(kind, geometry, print_proof=False):
+    page = Page(kind, geometry, print_proof)
     header(page)
     goods(page)
     footer(page)
@@ -426,18 +454,18 @@ def form_bytes(kind, geometry):
     return output.getvalue()
 
 
-def prepare(directory):
+def prepare(directory, *, print_proof=False):
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     geometry = json.loads(LAYOUT.read_text())
     entries = []
     for kind, title in TITLES.items():
-        data = form_bytes(kind, geometry[kind])
-        name = kind + "-paper-v1.docx"
+        data = form_bytes(kind, geometry[kind], print_proof)
+        name = kind + ("-paper-proof.docx" if print_proof else "-paper-v1.docx")
         (directory / name).write_bytes(data)
         entries.append(
             {
                 "key": kind,
-                "name": title + " · печать на бланке",
+                "name": title + (" · проба совмещения" if print_proof else " · печать на бланке"),
                 "doc_type": kind,
                 "description": "Книжный A4, печать на бланке. Сверьте поля и количество страниц в предпросмотре.",
                 "source_filename": name,
@@ -446,7 +474,7 @@ def prepare(directory):
             }
         )
     return {
-        "bundle_id": ID,
+        "bundle_id": ID + "-proof" if print_proof else ID,
         "target": TARGET,
         "description": "Две формы печати на бланке A4 для основного продавца MVN без НДС.",
         "templates": entries,
@@ -457,6 +485,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--manifest", type=Path)
+    parser.add_argument("--print-proof", action="store_true", help="Создать кандидат для цифровой сверки")
     parser.add_argument(
         "--extract-grid-from",
         type=Path,
@@ -465,7 +494,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.extract_grid_from:
         extract(args.extract_grid_from, LAYOUT)
-    output = prepare(args.output_dir)
+    output = prepare(args.output_dir, print_proof=args.print_proof)
     if args.manifest:
         args.manifest.write_text(json.dumps(output, ensure_ascii=False, indent=2) + "\n")
     else:

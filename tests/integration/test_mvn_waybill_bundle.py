@@ -231,3 +231,27 @@ def test_stock_rejects_letter_even_if_the_visible_area_is_cropped_to_a4():
     writer.write(content)
     with pytest.raises(ManagedDocumentConflictError, match="A4"):
         validate_stock_pdf(content.getvalue())
+
+
+def test_opt_in_print_proofs_keep_published_sources(tmp_path):
+    from docx.oxml.ns import qn
+
+    published = prepare(tmp_path)
+    proof = prepare(tmp_path, print_proof=True)
+    assert published["bundle_id"] != proof["bundle_id"]
+    for active, candidate in zip(published["templates"], proof["templates"], strict=True):
+        assert active["name"] != candidate["name"]
+        assert active["source_filename"] != candidate["source_filename"]
+        original = Document(tmp_path / active["source_filename"])
+        revised = Document(tmp_path / candidate["source_filename"])
+        active_grid = original.tables[1]
+        proof_grid = revised.tables[1]
+        # Only the notes column is narrower. Body rows retain expandable heights.
+        active_width = sum(col.width.mm for col in active_grid.columns)
+        revised_width = sum(col.width.mm for col in proof_grid.columns)
+        assert revised_width == pytest.approx(active_width, abs=0.05)
+        gutter = proof_grid.rows[1].cells[-1]
+        assert gutter.width.mm == pytest.approx(1.95, abs=0.05)
+        assert gutter.text == "" and gutter._tc.tcPr.find(qn("w:tcBorders")) is None
+        assert [row.height_rule for row in active_grid.rows] == [row.height_rule for row in proof_grid.rows]
+    prepare_sources(load_bundle(MANIFEST), tmp_path)
