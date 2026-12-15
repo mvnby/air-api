@@ -4,7 +4,17 @@ from datetime import date
 from typing import Literal
 from pydantic import BaseModel, Field, model_validator
 from modules.documents.api.schemas import DocumentCustomerReadiness, ConsumerDocumentTermsPayload
+from schemas_business_document_terms import BusinessDocumentTermsPayload, PaymentScheduleItemPayload
 from schemas_connector_mcp import ConnectorInput, WriteInput
+
+
+class EquipmentContractTerms(BusinessDocumentTermsPayload):
+    contract_scenario: Literal["supply", "supply_installation", "services", "installation"]
+    subject: str = Field(
+        min_length=1, max_length=2000, pattern=r"\S",
+        description="Agreed contract subject, including how installation or equipment is included in the price.",
+    )
+    payment_schedule: list[PaymentScheduleItemPayload] = Field(min_length=1, max_length=20)
 
 
 class ServiceOrderContractPrepareInput(WriteInput):
@@ -15,6 +25,7 @@ class ServiceOrderContractPrepareInput(WriteInput):
     document_type: Literal["contract", "invoice", "b2c_customer_equipment_installation_act",
         "b2c_maintenance_repair_act", "b2c_supply_installation_act", "b2c_route_laying_act"] = "contract"
     consumer_terms: ConsumerDocumentTermsPayload | None = None
+    equipment_contract_terms: EquipmentContractTerms | None = None
     replaces_document_id: int | None = Field(default=None, gt=0)
     expected_document_revision: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
     business_role: Literal["payment_request", "offer"] | None = None

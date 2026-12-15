@@ -377,3 +377,20 @@ async def test_tender_tools_require_live_analysis_consent_and_system_owner(mcp_c
     access["token-one"].add("kitlane:tenders:analyze")
     denied = await _rpc(client, "tools/call", params)
     assert denied.json()["result"]["structuredContent"]["error"]["code"] == "access_denied"
+
+
+@pytest.mark.asyncio
+async def test_contract_and_order_grants_cannot_write_waybill(mcp_client):
+    from services.connector_auth_policy import TN2_DRAFT_SCOPE
+
+    client, access, checks, _ = mcp_client
+    access["token-one"].update({"kitlane:contracts:drafts:write", "kitlane:orders:write"})
+    args = {
+        "order_id": 1, "proposal_id": 2, "legal_entity_id": 3, "base_document_id": 4,
+        "order_product_line_id": 5, "issue_date": "2026-06-02", "source_revision": "0"*64,
+        "expected_proposals_version": "1"*64, "expected_proposal_version": "2"*64,
+        "idempotency_key": "test-existing-grant",
+    }
+    response = await _rpc(client, "tools/call", {"name": "prepare_order_tn2_draft", "arguments": args})
+    assert response.json()["result"]["structuredContent"]["error"]["code"] == "insufficient_scope"
+    assert checks[-1] == ("token-one", TN2_DRAFT_SCOPE)

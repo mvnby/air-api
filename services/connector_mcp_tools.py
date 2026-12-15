@@ -76,7 +76,9 @@ from schemas_connector_service_order_offer import (
 )
 from services.connector_service_order_offer import execute_service_offer_tool
 from modules.documents.application.lifecycle_commands import ManagedDocumentLifecycleReceipt
-from services.connector_auth_policy import OFFER_LIFECYCLE_SCOPE
+from services.connector_auth_policy import OFFER_LIFECYCLE_SCOPE, TN2_DRAFT_SCOPE
+from services.connector_tn2_draft import TN2_DRAFT_TOOL, execute_tn2_draft
+from services.connector_equipment_draft_preview import EquipmentDraftPreviewInput, preview_equipment_draft, preview_order_tn2_draft
 from services.connector_offer_issuance import ConnectorOfferIssued, issue_connector_order_offer
 from services.connector_offer_lifecycle import (
     OFFER_ACTIONS, ConnectorOfferDraftActionInput, ConnectorOfferVoidInput, execute_connector_offer_action,
@@ -98,6 +100,7 @@ from schemas_order_sites import OrderSiteEquipmentLinkResult, OrderSiteEquipment
 from services.order_site_service import OrderSiteService
 from schemas_connector_order_documents import (
     AttachOrderDocumentFileInput,
+    OrderWaybillCompositionInput,
     OrderDocumentsListInput,
     OrderDocumentsListResult,
     OrderExternalDocumentSaved,
@@ -119,6 +122,8 @@ from schemas_order_diagnostics import (
     OrderInspectionState,
     OrderTechnicalActPrepared,
 )
+from modules.documents.application.context_builder import DocumentContextBuilder
+from modules.documents.domain.waybill_composition import WaybillCompositionSource
 from services.connector_order_documents import (
     execute_order_document_workflow_tool,
     list_order_documents,
@@ -255,7 +260,7 @@ _SERVICE_ORDER_TOOLS = (
         "Add, update or delete one free service in the specified editable repair/work proposal. Use the current expected_version, explicit quantity, unit and user-given price. For one package price use one line with its scope of work in description. Update supplies the complete edited line.",
         ServiceOrderProposalEditInput, ConnectorWriteResult[ServiceOrderProposalResult], ORDER_SCOPE, destructive=True),
     ConnectorTool("prepare_service_order_contract",
-        "Prepare a native contract or B2C installation/maintenance act draft for review in Manager using a saved order, its current proposal version and a verified/default issuer. For customer-owned equipment save/read get_order_equipment and select the exact consumer_terms.equipment_id. Confirm factual nameplate fields; never guess unreadable serials. For a new document revision pass replaces_document_id and its expected document revision from get_service_order_contract: inherit saved source terms, preserving historical equipment facts even if the card changed. Changing only the date must omit unchanged terms. Return readiness, document/equipment/order IDs, versions and Manager link. Reuse the same key after a timeout. Never issue, sign, send or record completed work.",
+        "For a new B2B equipment contract use equipment_contract_terms with the chosen supply or work scenario, agreed subject and payment schedule, exact proposal version and explicit issuer. Sale with installation included requires one goods line. For work use actual work and any separately priced materials. Prepare a native contract or B2C installation/maintenance act draft for review in Manager using a saved order, its current proposal version and a verified/default issuer. For customer-owned equipment save/read get_order_equipment and select the exact consumer_terms.equipment_id. Confirm factual nameplate fields; never guess unreadable serials. For a new document revision pass replaces_document_id and its expected document revision from get_service_order_contract: inherit saved source terms, preserving historical equipment facts even if the card changed. Changing only the date must omit unchanged terms. Return readiness, document/equipment/order IDs, versions and Manager link. Reuse the same key after a timeout. Never issue, sign, send or record completed work.",
         ServiceOrderContractPrepareInput, ConnectorWriteResult[ServiceOrderContractResult], CONTRACT_SCOPE),
     ConnectorTool("get_service_order_contract",
         "Read one saved service-order contract or B2C act, its saved consumer equipment terms and equipment ID, document revision, readiness, current/stale proposal data and exact Manager review link. Use the saved document revision when preparing its replacement; issued snapshots and files are immutable.",
@@ -332,6 +337,21 @@ _ORDER_DOCUMENT_WORKFLOW_TOOLS = (
         "Prepare one standard commercial completion act draft for the selected order sites, active proposal and agreed contract basis. Use the current proposal version. For partial delivery choose exact proposal lines and quantities. Reference existing actual work and preserve the agreed amount. The draft remains in the same order for Manager review.",
         PrepareOrderCompletionActInput, ConnectorWriteResult[OrderCompletionActPrepared], CONTRACT_SCOPE,
     ),
+)
+_WAYBILL_SOURCE_TOOL = ConnectorTool(
+    "get_order_waybill_composition",
+    "Read goods, quantities, prices and source revision for one exact order proposal before preparing a TN-2 or TTN-1. This read creates no draft or shipment.",
+    OrderWaybillCompositionInput, WaybillCompositionSource, TN2_DRAFT_SCOPE, read_only=True,
+)
+_EQUIPMENT_DOCUMENT_TOOLS = (
+    ConnectorTool(*TN2_DRAFT_TOOL),
+    ConnectorTool("preview_equipment_contract_or_act",
+        "Preview the exact saved draft DOCX of the selected order contract or completion act. "
+        "Choose its order, proposal, document and current revision. Review edited copies in Manager.",
+        EquipmentDraftPreviewInput, ServiceOfferFileResult, CONTRACT_SCOPE, read_only=True),
+    ConnectorTool("preview_order_tn2_draft",
+        "Preview the exact saved TN-2 draft DOCX of this order and proposal. Pass its document revision.",
+        EquipmentDraftPreviewInput, ServiceOfferFileResult, TN2_DRAFT_SCOPE, read_only=True),
 )
 _ORDER_DOCUMENT_READ_TOOL = ConnectorTool(
     "list_order_documents",
@@ -465,7 +485,7 @@ TOOLS = {tool.name: tool for tool in (
     *_TEMPLATE_AUDIT_TOOLS, *_TOOLS, *_MAINTENANCE_TOOLS, *_CATALOG_TOOLS, *_SERVICE_ORDER_TOOLS,
     *_ORDER_PROPOSAL_TOOLS,
     *_ORDER_OFFER_TOOLS, *_SERVICE_OFFER_TOOLS, *_OFFER_LIFECYCLE_TOOLS, *_CUSTOMER_CHANGE_TOOLS,
-    *_ORDER_SITE_TOOLS, *_ORDER_DOCUMENT_WORKFLOW_TOOLS, _ORDER_DOCUMENT_READ_TOOL,
+    *_ORDER_SITE_TOOLS, *_ORDER_DOCUMENT_WORKFLOW_TOOLS, _ORDER_DOCUMENT_READ_TOOL, _WAYBILL_SOURCE_TOOL, *_EQUIPMENT_DOCUMENT_TOOLS,
     *_ORDER_DOCUMENT_UPLOAD_TOOLS, *_MAIL_TOOLS, *_SALES_TOOLS, *_AMENDMENT_TOOLS,
 )}
 ORDER_OFFER_TOOLS = frozenset(tool.name for tool in (*_ORDER_OFFER_TOOLS, *_SERVICE_OFFER_TOOLS))
@@ -500,6 +520,17 @@ async def execute_tool(
         return (await read_tender_document(session, actor.tenant_scope, inputs)).model_dump(mode="json")
     if name == "analyze_tender_documents":
         return (await analyze_tender_documents(session, actor, inputs)).model_dump(mode="json")
+    if name == "prepare_order_tn2_draft":
+        return tool.output_model.model_validate(await execute_tn2_draft(session, actor, inputs)).model_dump(mode="json")
+    if name == "preview_equipment_contract_or_act":
+        return await preview_equipment_draft(session, actor, inputs)
+    if name == "preview_order_tn2_draft":
+        return await preview_order_tn2_draft(session, actor, inputs)
+    if name == "get_order_waybill_composition":
+        source = await DocumentContextBuilder.waybill_source(
+            session, order_id=inputs.order_id, proposal_id=inputs.proposal_id, tenant_scope=actor.tenant_scope,
+        )
+        return source.model_dump(mode="json")
     if name == "list_order_documents":
         result = await list_order_documents(session, actor, inputs)
         return result.model_dump(mode="json")
