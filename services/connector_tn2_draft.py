@@ -89,7 +89,7 @@ async def execute_tn2_draft(session, actor, inputs):
         except ValueError as exc:
             raise HTTPException(404, "Заказ не найден") from exc
         if order.status not in {"negotiation", "execution"}:
-            raise ManagedDocumentConflictError("Выберите открытый заказ на продажу в переговорах или исполнении")
+            raise ManagedDocumentConflictError("Для черновика ТН-2 нужен открытый заказ в переговорах или исполнении")
         proposal = next((p for p in order.proposals if p.id == inputs.proposal_id and not p.is_archived and p.status != "rejected"), None)
         if proposal is None:
             raise HTTPException(404, "Вариант не найден")

@@ -260,7 +260,14 @@ _SERVICE_ORDER_TOOLS = (
         "Add, update or delete one free service in the specified editable repair/work proposal. Use the current expected_version, explicit quantity, unit and user-given price. For one package price use one line with its scope of work in description. Update supplies the complete edited line.",
         ServiceOrderProposalEditInput, ConnectorWriteResult[ServiceOrderProposalResult], ORDER_SCOPE, destructive=True),
     ConnectorTool("prepare_service_order_contract",
-        "For a new B2B equipment contract use equipment_contract_terms with the chosen supply or work scenario, agreed subject and payment schedule, exact proposal version and explicit issuer. Sale with installation included requires one goods line. For work use actual work and any separately priced materials. Prepare a native contract or B2C installation/maintenance act draft for review in Manager using a saved order, its current proposal version and a verified/default issuer. For customer-owned equipment save/read get_order_equipment and select the exact consumer_terms.equipment_id. Confirm factual nameplate fields; never guess unreadable serials. For a new document revision pass replaces_document_id and its expected document revision from get_service_order_contract: inherit saved source terms, preserving historical equipment facts even if the card changed. Changing only the date must omit unchanged terms. Return readiness, document/equipment/order IDs, versions and Manager link. Reuse the same key after a timeout. Never issue, sign, send or record completed work.",
+        "Prepare a native draft from an exact saved proposal version. For B2B equipment choose supply "
+        "or work explicitly in equipment_contract_terms and provide the agreed subject, payment schedule "
+        "and issuer. Use one goods line for installation included in the sale price, or work lines and "
+        "separately valued materials for a works contract. Preview an existing contract before changing it. "
+        "For a B2C installation/maintenance act, use get_order_equipment and the exact consumer_terms.equipment_id. "
+        "Confirm nameplate facts. For a B2C revision pass replaces_document_id and the revision from "
+        "get_service_order_contract. Omit unchanged terms to inherit the original snapshot. Returns readiness, "
+        "IDs, versions and Manager link. Retry identical inputs and key after timeout. Draft only.",
         ServiceOrderContractPrepareInput, ConnectorWriteResult[ServiceOrderContractResult], CONTRACT_SCOPE),
     ConnectorTool("get_service_order_contract",
         "Read one saved service-order contract or B2C act, its saved consumer equipment terms and equipment ID, document revision, readiness, current/stale proposal data and exact Manager review link. Use the saved document revision when preparing its replacement; issued snapshots and files are immutable.",
