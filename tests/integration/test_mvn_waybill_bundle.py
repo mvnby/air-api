@@ -246,6 +246,9 @@ def test_opt_in_print_proofs_keep_published_sources(tmp_path):
         revised = Document(tmp_path / candidate["source_filename"])
         active_grid = original.tables[1]
         proof_grid = revised.tables[1]
+        # Missing origin must not leave a line break below the shipping name.
+        assert "{{ line.title }} {{ line.country }}" in proof_grid.rows[2].cells[1].text
+        assert "{{ line.title }}\n{{ line.country }}" in active_grid.rows[2].cells[1].text
         # Only the notes column is narrower. Body rows retain expandable heights.
         active_width = sum(col.width.mm for col in active_grid.columns)
         revised_width = sum(col.width.mm for col in proof_grid.columns)

@@ -235,8 +235,10 @@ def goods(page):
                     row.cells[column_index(column)].vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.TOP
         row._tr.get_or_add_trPr().append(OxmlElement("w:tblHeader"))
     # Country may be unknown; do not print a caption or invent an origin in that case.
+    # In a proof, empty origin must not reserve an extra line of stock.
+    origin_separator = " " if page.print_proof else "\n"
     tokens = [
-        field("lines") + field("line.title") + "\n" + field("line.country"),
+        field("lines") + field("line.title") + origin_separator + field("line.country"),
         field("line.unit"),
         field("line.quantity"),
         field("line.unit_price"),
@@ -293,7 +295,7 @@ def footer(page):
     )
     if truck:
         page.row(
-            6.5,
+            4.5 if page.print_proof else 6.5,
             [
                 ("B", "Всего масса груза, кг"),
                 ("G", field("totals.weight_in_words")),
@@ -332,7 +334,7 @@ def footer(page):
         [("R", "Принял грузополучатель"), ("AB", "№ пломбы")],
         [("B", "Штамп (печать) грузоотправителя"), ("R", "Штамп (печать) грузополучателя")],
     ):
-        page.row(5.0, entries, size=6.3)
+        page.row(4.6 if page.print_proof else 5.0, entries, size=6.3)
     page.row(4.2, [("B", "II. ПОГРУЗОЧНО-РАЗГРУЗОЧНЫЕ ОПЕРАЦИИ")], bold=True, align="center")
     cols = ["B", "D", "I", "L", "M", "O", "R", "T", "V", "Y", "AA"]
 
@@ -369,7 +371,7 @@ def footer(page):
             "",
             "",
         ]
-        cells(3.1, cols, values, size=5.3)
+        cells(2.65 if page.print_proof else 3.1, cols, values, size=5.3)
     page.row(3.0, [("AA", "Составленные акты (дата, номер)")], size=5.3)
     page.row(
         4.0, [("B", "III. ПРОЧИЕ СВЕДЕНИЯ (заполняются перевозчиком)")], bold=True, align="center", size=5.9
