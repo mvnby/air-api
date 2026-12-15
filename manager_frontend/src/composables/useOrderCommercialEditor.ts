@@ -101,7 +101,7 @@ const normalizeOrderLogisticsComponents = (
   const normalized = components
     .map((component) => ({
       title: String(component.title || '').trim(),
-      country: String(component.country || '').trim() || 'Китай',
+      country: String(component.country || '').trim(),
       unit: String(component.unit || '').trim() || 'шт.',
       quantity_per_parent: normalizePositiveInteger(component.quantity_per_parent, 1),
       unit_price: normalizePositiveNumber(component.unit_price, 0),

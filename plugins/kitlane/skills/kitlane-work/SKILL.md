@@ -180,7 +180,13 @@ Preview the saved contract or act with `preview_equipment_contract_or_act`.
 For a sale with one goods line and explicit TN-2 request, read
 `get_order_waybill_composition`, select an eligible basis, save via
 `prepare_order_tn2_draft` and preview the returned revision with
-`preview_order_tn2_draft`. Keep TTN-1 separate. For work, use the scoped
+`preview_order_tn2_draft`. The commercial line may be one kit while its
+waybill lists one confirmed shipment name or several confirmed parts. Use
+line_selection.components for exact names, units, quantities per kit and
+agreed outward unit prices. Confirm any proposed allocation to the cent and
+retain the kit total. A supplier invoice alone does not establish origin.
+Leave unknown origin blank for review, even if a brand or catalog suggests
+a country. Keep TTN-1 separate. For work, use the scoped
 completion act with the selected basis, work and agreed material quantities.
 Ask how materials included in a single work price should be recorded before
 adding any separately priced goods. Show existing drafts before corrections.

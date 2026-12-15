@@ -12,6 +12,7 @@ from models.document import DocumentLegalEntity, DocumentNumberReservation
 from models.tenancy import TenantScope
 from modules.documents.application.contract_act_numbers import allocate_contract_act_number
 from modules.documents.application.framework_contracts import google_framework_basis
+from modules.documents.domain.waybill_composition import WaybillComposition
 from modules.documents.domain.numbering import NATIVE_TYPE_FOR_GOOGLE_SERIES
 from services.google_service import get_google_service
 from services.documents.base import TEMPLATES, DOC_NAMES
@@ -212,6 +213,7 @@ class DocumentService:
         scope_service_line_quantities: Any = None,
         scope_product_line_ids: Optional[List[int]] = None,
         force_create: bool = False,
+        waybill_composition: WaybillComposition | None = None,
     ) -> OrderDocument:
         """
         Создает документ или возвращает существующий.
@@ -226,6 +228,8 @@ class DocumentService:
             OrderDocument объект с данными о документе
         """
         await DocumentService.ensure_order_documents_mutable(session, order_id)
+        if waybill_composition is not None and doc_type not in {"tn2", "ttn1"}:
+            raise ValueError("Состав накладной применим только к ТН-2 и ТТН-1")
         if force_create or doc_type in DocumentService.PROPOSAL_SCOPED_DOC_TYPES or doc_type in DocumentService.CLOSING_DOC_TYPES:
             return await DocumentService._create_new_document(
                 session,
@@ -242,6 +246,7 @@ class DocumentService:
                 scope_service_line_ids=scope_service_line_ids,
                 scope_service_line_quantities=scope_service_line_quantities,
                 scope_product_line_ids=scope_product_line_ids,
+                waybill_composition=waybill_composition,
             )
 
         # Reuse only a complete legacy Google document generated from the same
@@ -307,6 +312,7 @@ class DocumentService:
         additional_conditions: Optional[str] = None,
         *,
         tenant_scope: TenantScope,
+        waybill_composition: WaybillComposition | None = None,
     ) -> dict:
         if doc_type not in DocumentService.ALLOWED_DOC_TYPES:
             raise ValueError(f"Unsupported document type: {doc_type}")
@@ -342,6 +348,7 @@ class DocumentService:
             scope_service_line_quantities=scope_service_line_quantities,
             scope_product_line_ids=scope_product_line_ids,
             force_create=additional_conditions is not None,
+            waybill_composition=waybill_composition,
         )
         return {
             "doc_id": doc.id,
@@ -1067,6 +1074,7 @@ class DocumentService:
         scope_service_line_ids: Optional[List[int]] = None,
         scope_service_line_quantities: Any = None,
         scope_product_line_ids: Optional[List[int]] = None,
+        waybill_composition: WaybillComposition | None = None,
     ) -> OrderDocument:
         """Создает новый документ в Google Drive и сохраняет в БД"""
 
@@ -1207,6 +1215,7 @@ class DocumentService:
                     # Используем старый метод generate для Sheets
                     edit_url = await strategy.generate(
                         doc_type,
+                        waybill_composition=waybill_composition,
                         template_id=template_id,
                         doc_number=doc_number,
                         document_date=effective_doc_date,
@@ -1272,6 +1281,8 @@ class DocumentService:
                 google_edit_url=edit_url
             )
 
+            if waybill_composition is not None:
+                new_doc.scope_meta = {**document_scope, "waybill_composition": waybill_composition.model_dump(mode="json")}
             session.add(new_doc)
 
             if doc_type in ["invoice", "offer"]:

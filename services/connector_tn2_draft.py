@@ -45,15 +45,21 @@ class TN2DraftInput(WriteInput):
     base_customer_contract_id: PositiveInt | None = None
     template_id: PositiveInt | None = None
     issue_date: date
-    order_product_line_id: PositiveInt
+    order_product_line_id: PositiveInt | None = None
+    line_selection: WaybillLineSelection | None = None
     source_revision: Revision
     expected_proposals_version: Revision
     expected_proposal_version: Revision
 
     @model_validator(mode="after")
-    def require_one_basis(self):
+    def validate_selection(self):
         if (self.base_document_id is None) == (self.base_customer_contract_id is None):
             raise ValueError("Выберите один договор заказа или один открытый договор клиента")
+        if self.line_selection is None and self.order_product_line_id is None:
+            raise ValueError("Выберите товарную строку и подтвердите её состав для ТН-2")
+        if (self.line_selection is not None and self.order_product_line_id is not None
+                and self.line_selection.order_product_line_id != self.order_product_line_id):
+            raise ValueError("Укажите одну и ту же товарную строку для состава и варианта")
         return self
 
 
@@ -73,9 +79,16 @@ class TN2DraftResult(TN2DraftReference):
 TN2_DRAFT_TOOL = (
     "prepare_order_tn2_draft",
     "Create one new TN-2 goods waybill draft for the explicitly chosen sale with installation included "
-    "in one whole product price. Requires one product and no separate services. Read get_order_proposals "
+    "in the price of one product line, without a separate service. Read get_order_proposals "
     "and get_order_waybill_composition first. Choose a valid open customer contract or an issued, sent or signed contract for this "
-    "variant and issuer. Use the same key and inputs after timeout. Never issues or signs the waybill.",
+    "variant and issuer. line_selection.components=null uses the catalog whole product title; "
+    "set whole_country only for a confirmed origin. Supply one component with quantity_per_parent=1 and full unit_price "
+    "for a whole set with a different supplier name or unit. Supply multiple components for a confirmed split. "
+    "Each component specifies shipment title, unit, quantity_per_parent and agreed selling unit_price. "
+    "The per-product sum must match the proposal exactly. Confirm actual names and any country of origin; "
+    "leave an unknown country blank. Never infer a split, country or price ratio from the catalog. "
+    "If components_from_order=true, confirm the saved components or select the catalog whole with components=null. "
+    "Retry the same key and inputs after timeout.",
     TN2DraftInput, ConnectorWriteResult[TN2DraftResult], TN2_DRAFT_SCOPE,
 )
 
@@ -103,8 +116,18 @@ async def execute_tn2_draft(session, actor, inputs):
         if source.source_revision != inputs.source_revision:
             raise ManagedDocumentConflictError("Обновите состав через get_order_waybill_composition")
         _, _, services = DocumentContextBuilder._select_proposal_lines(order, proposal.id)
-        if services or [line.order_product_line_id for line in source.lines] != [inputs.order_product_line_id]:
+        line_selection = inputs.line_selection or WaybillLineSelection(order_product_line_id=inputs.order_product_line_id)
+        if line_selection.components is None and line_selection.whole_country is None:
+            # A catalog country is not a confirmed shipment origin.
+            line_selection = line_selection.model_copy(update={"whole_country": ""})
+        if services or [line.order_product_line_id for line in source.lines] != [line_selection.order_product_line_id]:
             raise ManagedDocumentConflictError("Выберите вариант с одним товаром и монтажом в его цене")
+        if inputs.line_selection is None and source.lines[0].components_from_order:
+            raise ManagedDocumentConflictError(
+                "В заказе сохранён отгрузочный состав. Прочитайте get_order_waybill_composition и передайте "
+                "сохранённые строки в line_selection.components, либо явно выберите товар целиком "
+                "под каталожным названием через line_selection с components=null."
+            )
         if Decimal(source.lines[0].unit_price) <= 0:
             raise ManagedDocumentConflictError("Укажите согласованную цену товара в выбранном варианте")
         await _issuer(session, scope, inputs.legal_entity_id)
@@ -134,7 +157,7 @@ async def execute_tn2_draft(session, actor, inputs):
             base_customer_contract_id=inputs.base_customer_contract_id,
             waybill_composition=WaybillComposition(
                 source_revision=inputs.source_revision,
-                lines=[WaybillLineSelection(order_product_line_id=inputs.order_product_line_id)],
+                lines=[line_selection],
             ),
         )
         try:
@@ -148,9 +171,13 @@ async def execute_tn2_draft(session, actor, inputs):
             TN2DraftReference(document_id=document.id), resource_type="order_document", resource_id=document.id,
         )
 
+    payload = inputs.model_dump(mode="json", exclude={"idempotency_key"})
+    # Existing receipts were fingerprinted before line_selection existed.
+    if inputs.line_selection is None:
+        payload.pop("line_selection")
     outcome = await AuthenticatedCommandService.execute(
         session, actor=actor, command_name=TN2_DRAFT_TOOL[0], idempotency_key=inputs.idempotency_key,
-        payload=inputs.model_dump(mode="json", exclude={"idempotency_key"}), response_model=TN2DraftReference,
+        payload=payload, response_model=TN2DraftReference,
         operation=create,
     )
     document = await ManagedDocumentService.get_document(session, tenant_scope=scope, document_id=outcome.value.document_id)

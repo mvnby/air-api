@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
@@ -23,6 +24,7 @@ from modules.documents.application.context_builder import (
     DocumentContextError,
     DocumentContextSelection,
 )
+from modules.documents.domain.waybill_composition import WaybillComposition, WaybillLineSelection
 from modules.documents.domain import (
     ActTerms,
     BusinessDocumentTerms,
@@ -662,21 +664,29 @@ async def test_paper_waybill_uses_contract_and_only_expanded_product_rows(db):
     db.add(contract)
     await db.commit()
 
-    snapshot = await DocumentContextBuilder.build(
-        db,
-        tenant_scope=TenantScope(tenant_id=1, storefront_id=1, is_system=True),
-        selection=DocumentContextSelection(
-            order_id=order.id,
-            legal_entity_id=issuer.id,
-            document_type="tn2",
-            issue_date=date(2026, 8, 26),
-            transport_terms=TransportTerms(
-                car_model="ГАЗель Next",
-                car_number="1234 АВ-2",
-                driver_name="Иванов И.И.",
-                carrier="ООО Перевозчик",
-            ),
+    scope = TenantScope(tenant_id=1, storefront_id=1, is_system=True)
+    selection = DocumentContextSelection(
+        order_id=order.id,
+        legal_entity_id=issuer.id,
+        document_type="tn2",
+        issue_date=date(2026, 8, 26),
+        transport_terms=TransportTerms(
+            car_model="ГАЗель Next", car_number="1234 АВ-2",
+            driver_name="Иванов И.И.", carrier="ООО Перевозчик",
         ),
+    )
+    whole = await DocumentContextBuilder.build(db, tenant_scope=scope, selection=selection)
+    assert [row["line.title"] for row in whole["table_rows"]["lines"]] == ["Кондиционер выбранный"]
+    source = await DocumentContextBuilder.waybill_source(db, tenant_scope=scope, order_id=order.id, proposal_id=selected.id)
+    (line,) = source.lines
+    assert not line.components_from_order and len(line.components) == 2
+    # The supplier's component origins are independent of the complete system's origin.
+    assert line.country == "Китай" and all(not part.country for part in line.components)
+    composition = WaybillComposition(source_revision=source.source_revision, lines=[
+        WaybillLineSelection(order_product_line_id=line.order_product_line_id, components=line.components)
+    ])
+    snapshot = await DocumentContextBuilder.build(
+        db, tenant_scope=scope, selection=replace(selection, waybill_composition=composition),
     )
 
     assert snapshot["meta"]["base_document_id"] == contract.id
@@ -692,7 +702,7 @@ async def test_paper_waybill_uses_contract_and_only_expanded_product_rows(db):
             "line.number": "1",
             "line.title": "Внутренний блок",
             "line.kind": "product",
-            "line.country": "Китай",
+            "line.country": "",
             "line.unit": "шт.",
             "line.quantity": "1",
             "line.unit_price": "333.33",
@@ -706,7 +716,7 @@ async def test_paper_waybill_uses_contract_and_only_expanded_product_rows(db):
             "line.number": "2",
             "line.title": "Наружный блок",
             "line.kind": "product",
-            "line.country": "Китай",
+            "line.country": "",
             "line.unit": "шт.",
             "line.quantity": "1",
             "line.unit_price": "666.67",

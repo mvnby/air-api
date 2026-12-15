@@ -311,10 +311,13 @@ class ConnectorMCPApplication:
         except ValidationError as exc:
             errors = exc.errors(include_url=False, include_input=False, include_context=False)
             fields = [".".join(map(str, item["loc"])) or "request" for item in errors[:10]]
-            if name == "prepare_order_tn2_draft" and "request" in fields:
-                return _tool_error("invalid_input", "Выберите ровно одно основание: договор заказа "
-                                   "(base_document_id) или открытый договор клиента (base_customer_contract_id).",
-                                   details={"fields": fields})
+            if name == "prepare_order_tn2_draft":
+                # This model's root validator returns fixed instructions for the
+                # missing basis, missing product or inconsistent line IDs.
+                for item in errors:
+                    if not item["loc"] and item["type"] == "value_error":
+                        return _tool_error("invalid_input", item["msg"].removeprefix("Value error, "),
+                                           details={"fields": fields})
             if name == "prepare_service_order_contract" and arguments.get("equipment_contract_terms") is not None:
                 message = ("Для нового договора укажите legal_entity_id, предмет, сценарий и график оплаты на 100%. "
                            "Для исправления существующего документа прочитайте его ревизию. "

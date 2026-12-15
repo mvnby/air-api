@@ -243,7 +243,7 @@ const parseLogisticsComponents = (value: unknown): ProductLogisticsComponent[] =
             if (!title) return null;
             return {
                 title,
-                country: String(raw.country || '').trim() || 'Китай',
+                country: String(raw.country || '').trim(),
                 unit: String(raw.unit || '').trim() || 'шт.',
                 quantity_per_parent: normalizePositiveInteger(raw.quantity_per_parent, 1),
                 price_weight: normalizePositiveNumber(raw.price_weight, 1),
@@ -257,7 +257,7 @@ const serializeLogisticsComponents = (): ProductLogisticsComponent[] => (
     logisticsComponents.value
         .map((item) => ({
             title: item.title.trim(),
-            country: item.country.trim() || 'Китай',
+            country: item.country.trim(),
             unit: item.unit.trim() || 'шт.',
             quantity_per_parent: normalizePositiveInteger(item.quantity_per_parent, 1),
             price_weight: normalizePositiveNumber(item.price_weight, 1),
@@ -269,7 +269,7 @@ const serializeLogisticsComponents = (): ProductLogisticsComponent[] => (
 const addLogisticsComponent = () => {
     logisticsComponents.value.push({
         title: '',
-        country: 'Китай',
+        country: '',
         unit: 'шт.',
         quantity_per_parent: 1,
         price_weight: 1,
@@ -286,7 +286,7 @@ const applyTwoBlockLogisticsTemplate = () => {
     logisticsComponents.value = [
         {
             title: title ? `Внутренний блок ${title}` : 'Внутренний блок',
-            country: 'Китай',
+            country: '',
             unit: 'шт.',
             quantity_per_parent: 1,
             price_weight: 1,
@@ -294,10 +294,10 @@ const applyTwoBlockLogisticsTemplate = () => {
         },
         {
             title: title ? `Наружный блок ${title}` : 'Наружный блок',
-            country: 'Китай',
+            country: '',
             unit: 'шт.',
             quantity_per_parent: 1,
-            price_weight: 2,
+            price_weight: 1,
             kind: 'outdoor',
         },
     ];
@@ -1826,7 +1826,7 @@ defineExpose({ save, isDirty, loading });
                                         Состав для накладной
                                     </h3>
                                     <p class="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                                        Шаблон строк для ТН-2/ТТН-1. Цены в заказе посчитаются по весам.
+                                        Подсказка для печати по частям. При подготовке накладной проверьте наименования, происхождение и отпускные цены.
                                     </p>
                                 </div>
                                 <div class="flex flex-wrap gap-2">

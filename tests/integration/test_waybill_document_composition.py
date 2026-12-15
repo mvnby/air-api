@@ -378,7 +378,13 @@ async def test_waybill_prints_only_known_countries(db):
     assert (await snapshot())["table_rows"]["lines"][0]["line.country"] == ""
     catalog.specs = {"country": "Польша"}
     await db.commit()
-    assert (await snapshot())["table_rows"]["lines"][0]["line.country"] == "Польша"
+    assert (await snapshot())["table_rows"]["lines"][0]["line.country"] == ""
+    source = await DocumentContextBuilder.waybill_source(db, tenant_scope=SCOPE, order_id=order.id, proposal_id=selected.id)
+    assert source.lines[0].country == "Польша"
+    # A saved pre-upgrade choice with no override still denotes the source country.
+    prior = document_selection("tn2", order, issuer, selected, source.source_revision, link, None)
+    prior_snapshot = await DocumentContextBuilder.build(db, tenant_scope=SCOPE, selection=prior)
+    assert prior_snapshot["table_rows"]["lines"][0]["line.country"] == "Польша"
     link.logistics_components = [
         {
             "title": "Блок",
@@ -389,3 +395,37 @@ async def test_waybill_prints_only_known_countries(db):
     ]
     await db.commit()
     assert (await snapshot())["table_rows"]["lines"][0]["line.country"] == "Малайзия"
+
+
+@pytest.mark.asyncio
+async def test_explicit_order_composition_changes_source_even_when_catalog_has_identical_parts(db):
+    order, issuer, proposal, _, link = await seeded_waybill(db)
+    catalog = await db.get(Product, link.product_id)
+    catalog.specs = {
+        "country": "Польша",
+        "logistics_components": [{"title": "Блок TEST-A"}, {"title": "Блок TEST-B", "country": "Литва"}],
+    }
+    await db.commit()
+
+    async def source():
+        return await DocumentContextBuilder.waybill_source(
+            db, order_id=order.id, tenant_scope=SCOPE, proposal_id=proposal.id
+        )
+
+    suggested = await source()
+    (line,) = suggested.lines
+    assert not line.components_from_order and [part.country for part in line.components] == ["", "Литва"]
+    whole = document_selection("tn2", order, issuer, proposal, suggested.source_revision, link, None)
+    whole.waybill_composition.lines[0].whole_country = ""
+    snapshot = await DocumentContextBuilder.build(db, tenant_scope=SCOPE, selection=whole)
+    assert [(row["line.title"], row["line.country"]) for row in snapshot["table_rows"]["lines"]] == [("Система Atlas", "")]
+
+    link.logistics_components = [part.model_dump() for part in line.components]
+    await db.commit()
+    confirmed = await source()
+    assert confirmed.lines[0].components_from_order and confirmed.lines[0].components == line.components
+    assert confirmed.source_revision != suggested.source_revision
+    with pytest.raises(DocumentContextError, match="изменились"):
+        await DocumentContextBuilder.build(db, tenant_scope=SCOPE, selection=whole)
+    saved = await DocumentContextBuilder.build(db, tenant_scope=SCOPE, selection=replace(whole, waybill_composition=None))
+    assert [row["line.title"] for row in saved["table_rows"]["lines"]] == ["Блок TEST-A", "Блок TEST-B"]

@@ -9,7 +9,15 @@ const props = defineProps<{
   orderId: number; proposalId: number | null; replacementId?: number | null; prior?: WaybillComposition_Input | null;
 }>();
 const emit = defineEmits<{ change: [choice: WaybillComposition_Input | null] }>();
-type Group = { source: WaybillSourceLine; wholeCountry: string; split: boolean; parts: WaybillComponent[] };
+type Group = {
+  source: WaybillSourceLine;
+  wholeTitle: string;
+  wholeUnit: string;
+  wholeCountry: string;
+  confirmedWhole: boolean;
+  split: boolean;
+  parts: WaybillComponent[];
+};
 const groups = ref<Group[]>([]);
 const revision = ref('');
 const error = ref('');
@@ -35,7 +43,7 @@ const perSet = (group: Group): number | null => {
   return Number.isSafeInteger(total) ? total : null;
 };
 const groupError = (group: Group) => {
-  if (!group.split) return '';
+  if (!group.split) return group.wholeTitle.trim() && group.wholeUnit.trim() ? '' : 'Заполните наименование и единицу комплекта.';
   if (!group.parts.length) return 'Добавьте хотя бы одну позицию комплекта.';
   if (group.parts.some(part => !part.title.trim() || !part.unit.trim()))
     return 'Заполните название и единицу для каждой позиции.';
@@ -56,8 +64,22 @@ watch([() => props.orderId, () => props.proposalId, () => props.replacementId, r
     recheck.value = !!(props.replacementId || props.prior) && !reusable;
     groups.value = source.lines.map(line => {
       const saved = reusable?.lines.find(item => item.order_product_line_id === line.order_product_line_id);
-      const parts = saved ? saved.components : line.components;
-      return { source: line, wholeCountry: saved?.whole_country ?? line.country, split: !!parts?.length, parts: (parts || []).map(part => ({ ...part })) };
+      const orderParts = line.components_from_order ? line.components : null;
+      const confirmed = saved ? saved.components : orderParts;
+      const single = confirmed?.length === 1 ? confirmed[0] : null;
+      const whole = single?.quantity_per_parent === 1
+        && moneyToCents(single.unit_price) === moneyToCents(line.unit_price) ? single : null;
+      const previousCountry = saved && !saved.components ? saved.whole_country ?? line.country : '';
+      const parts = !whole && confirmed?.length ? confirmed : line.components;
+      return {
+        source: line,
+        wholeTitle: whole?.title ?? line.title,
+        wholeUnit: whole?.unit ?? 'шт.',
+        wholeCountry: whole ? whole.country ?? '' : previousCountry,
+        confirmedWhole: !!whole,
+        split: !!confirmed?.length && !whole,
+        parts: (parts || []).map(part => ({ ...part })),
+      };
     });
     revision.value = source.source_revision;
   } catch (err) { if (current) error.value = getApiErrorMessage(err); }
@@ -65,11 +87,20 @@ watch([() => props.orderId, () => props.proposalId, () => props.replacementId, r
 }, { immediate: true, flush: 'sync' });
 const selection = computed<WaybillComposition_Input | null>(() => {
   if (loading.value || !revision.value || recheck.value || !groups.value.length || groups.value.some(group => groupError(group))) return null;
-  return { source_revision: revision.value, lines: groups.value.map(group => ({
-    order_product_line_id: group.source.order_product_line_id,
-    ...(!group.split && group.wholeCountry !== group.source.country ? {whole_country: group.wholeCountry.trim()} : {}),
-    components: group.split ? group.parts.map(part => ({ ...part, unit_price: centsToAmount(moneyToCents(part.unit_price)!) })) : null,
-  })) };
+  return { source_revision: revision.value, lines: groups.value.map(group => {
+    const lineId = group.source.order_product_line_id;
+    if (group.split) return {
+      order_product_line_id: lineId,
+      components: group.parts.map(part => ({ ...part, unit_price: centsToAmount(moneyToCents(part.unit_price)!) })),
+    };
+    const title = group.wholeTitle.trim(), unit = group.wholeUnit.trim(), country = group.wholeCountry.trim();
+    if (group.confirmedWhole || title !== group.source.title || unit !== 'шт.') return {
+      order_product_line_id: lineId,
+      components: [{ title, unit, country, quantity_per_parent: 1, unit_price: group.source.unit_price }],
+    };
+    return { order_product_line_id: lineId, components: null,
+      ...(country !== group.source.country ? { whole_country: country } : {}) };
+  }) };
 });
 watch(selection, value => emit('change', value), { immediate: true, flush: 'sync' });
 </script>
@@ -99,11 +130,18 @@ watch(selection, value => emit('change', value), { immediate: true, flush: 'sync
           class="min-h-10 rounded-lg border px-3 text-xs font-semibold" :class="group.split === option.split ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300'"
           :aria-pressed="group.split === option.split" @click="setSplit(group, option.split)">{{ option.label }}</button>
       </div>
-      <label v-if="!group.split" class="mt-3 grid min-w-0 gap-1 text-xs font-semibold">
-        Страна происхождения
-        <input v-model="group.wholeCountry" maxlength="160" placeholder="Если известна" class="min-h-10 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-2 text-sm font-normal dark:border-slate-600 dark:bg-slate-950" />
-      </label>
+      <div v-if="!group.split" class="part-grid mt-3">
+        <label class="col-span-2">Наименование для накладной
+          <textarea v-model="group.wholeTitle" rows="2" maxlength="500" placeholder="Наименование из входящей накладной"></textarea>
+        </label>
+        <label>Единица<MeasurementUnitInput v-model="group.wholeUnit" maxlength="40" /></label>
+        <label>Страна происхождения<input v-model="group.wholeCountry" maxlength="160" placeholder="Если известна" />
+          <span v-if="group.source.country" class="text-xs font-normal text-slate-600 dark:text-slate-300">В каталоге: {{ group.source.country }}. Внесите после сверки.</span>
+        </label>
+        <p v-if="groupError(group)" class="col-span-2 text-xs text-amber-800 dark:text-amber-300" role="status">{{ groupError(group) }}</p>
+      </div>
       <div v-else class="mt-3 space-y-3">
+        <p class="text-xs">Сверьте наименования и страны происхождения с документами. Укажите согласованные продажные цены.</p>
         <div v-for="(part, index) in group.parts" :key="index" class="part-grid rounded-lg border border-slate-200 bg-white p-2.5 dark:border-slate-700 dark:bg-slate-900">
           <label class="col-span-2">Название позиции<textarea v-model="part.title" rows="2" maxlength="500"></textarea></label>
           <label>Количество на комплект<input v-model.number="part.quantity_per_parent" type="number" min="1" max="1000000" /></label>

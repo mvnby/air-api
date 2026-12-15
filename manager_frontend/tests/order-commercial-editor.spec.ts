@@ -257,7 +257,7 @@ describe('useOrderCommercialEditor', () => {
         cost: 1_000,
         logistics_components: [{
           title: 'Наружный блок',
-          country: 'Китай',
+          country: '',
           unit: 'шт.',
           quantity_per_parent: 1,
           unit_price: 0,

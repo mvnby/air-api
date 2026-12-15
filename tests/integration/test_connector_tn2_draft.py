@@ -1,12 +1,18 @@
+import hashlib
+import json
+from base64 import b64decode
 from datetime import date, datetime
+from io import BytesIO
 from types import SimpleNamespace
 
 import pytest
+from docx import Document
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import func, select
 
 from core.config import settings
-from models import CustomerContract, OrderDocument, OrderProductLink, OrderStatus
+from models import CustomerContract, OrderDocument, OrderProductLink, OrderStatus, Product
+from models.public_write_idempotency import PublicWriteIdempotency
 from routers.connector_consent_pages import consent_page
 from services.connector_auth_policy import TN2_DRAFT_SCOPE
 from tests.integration.test_connector_mcp_maintenance import call, client_for, grant, success
@@ -25,6 +31,7 @@ def test_waybill_draft_scope_requires_explicit_opt_in():
     (OrderStatus.NEGOTIATION, "base_document_id"),
     (OrderStatus.EXECUTION, "base_document_id"),
     (OrderStatus.EXECUTION, "base_customer_contract_id"),
+    (OrderStatus.NEGOTIATION, "base_customer_contract_id"),
 ])
 async def test_single_product_waybill_through_mcp(db_engine, tmp_path, monkeypatch, stage, basis_field):
     monkeypatch.setattr(settings, "SERVICE_ATTACHMENT_STORAGE_PROVIDER", "local")
@@ -32,6 +39,22 @@ async def test_single_product_waybill_through_mcp(db_engine, tmp_path, monkeypat
     async with AsyncSession(db_engine, expire_on_commit=False) as db:
         _, order, issuer, *_ = await _seed(db, tmp_path, document_type="tn2")
         line = await db.scalar(select(OrderProductLink).where(OrderProductLink.order_id == order.id))
+        catalog = await db.get(Product, line.product_id)
+        catalog.specs = {
+            "country": "Страна из каталога",
+            "logistics_components": [
+                {"title": "Каталожный блок A", "price_weight": 1},
+                {"title": "Каталожный блок B", "price_weight": 2},
+            ],
+        }
+        original_specs = catalog.specs.copy()
+        saved_components = None
+        if basis_field == "base_customer_contract_id":
+            saved_components = [
+                dict(title="Сплит-система TEST-IN / TEST-OUT", unit="компл.", quantity_per_parent=1,
+                     unit_price="3100.00", country="Проверенная страна"),
+            ]
+            line.logistics_components = saved_components
         line.price = 3100
         line.is_installation_included = False
         line.client_description = "Монтаж включён в стоимость оборудования."
@@ -58,12 +81,40 @@ async def test_single_product_waybill_through_mcp(db_engine, tmp_path, monkeypat
             target = dict(order_id=order.id, proposal_id=line.proposal_id)
             detail = success(await call(client, "get_order_proposals", target))
             source = success(await call(client, "get_order_waybill_composition", target))
+            assert source["lines"][0]["components_from_order"] == bool(saved_components)
+            if not saved_components:
+                assert len(source["lines"][0]["components"]) == 2
             args = dict(
                 **target, **{basis_field: basis.id}, legal_entity_id=issuer.id, issue_date="2026-06-02",
                 order_product_line_id=line.id, expected_proposals_version=detail["proposals_version"],
                 expected_proposal_version=detail["proposal"]["proposal_version"],
                 source_revision=source["source_revision"], idempotency_key="single-product-tn2-0001",
             )
+            if saved_components:
+                ambiguous = await call(client, "prepare_order_tn2_draft", args)
+                assert ambiguous["isError"]
+                message = ambiguous["structuredContent"]["error"]["message"]
+                assert "get_order_waybill_composition" in message and "components=null" in message
+            shipment = None
+            if stage == OrderStatus.EXECUTION:
+                if basis_field == "base_document_id":
+                    shipment = [
+                        dict(title="Кондиционер KWH12AUCXB-K6DNA2A/I внутренний блок VIOLA (R32) -25*C",
+                             unit="шт.", quantity_per_parent=1, unit_price="1099.95", country=""),
+                        dict(title="Кондиционер KWH12AUCXB-K6DNA1A/O наружный блок VIOLA (R32) -25*C",
+                             unit="шт.", quantity_per_parent=1, unit_price="2000.05", country=""),
+                    ]
+                else:
+                    shipment = source["lines"][0]["components"]
+                args.pop("order_product_line_id")
+                args["line_selection"] = {"order_product_line_id": line.id, "components": shipment}
+                unbalanced = [{**shipment[0], "unit_price": "0.01"}, *shipment[1:]]
+                invalid = await call(client, "prepare_order_tn2_draft", {
+                    **args, "line_selection": {"order_product_line_id": line.id, "components": unbalanced},
+                })
+                assert invalid["isError"] and "3100.00" in invalid["structuredContent"]["error"]["message"]
+            elif basis_field == "base_customer_contract_id":
+                args["line_selection"] = {"order_product_line_id": line.id, "components": None}
             for change in ({"source_revision": "0"*64}, {"expected_proposals_version": "0"*64},
                            {"expected_proposal_version": "0"*64}, {"legal_entity_id": issuer.id+100},
                            {"order_product_line_id": line.id+1}):
@@ -74,7 +125,20 @@ async def test_single_product_waybill_through_mcp(db_engine, tmp_path, monkeypat
                 assert expired["isError"]
                 assert "за срок открытого договора" in expired["structuredContent"]["error"]["message"]
             saved = success(await call(client, "prepare_order_tn2_draft", args))
-            replay = success(await call(client, "prepare_order_tn2_draft", args))
+            if "line_selection" not in args:
+                # Previously committed clients serialized both nullable optional fields before hashing.
+                old_payload = {"base_customer_contract_id": None, "template_id": None, **args}
+                old_payload.pop("idempotency_key")
+                old_fingerprint = hashlib.sha256(json.dumps(
+                    old_payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+                ).encode()).hexdigest()
+                receipt = await db.scalar(select(PublicWriteIdempotency).where(
+                    PublicWriteIdempotency.command_name == "authenticated:prepare_order_tn2_draft",
+                    PublicWriteIdempotency.resource_id == saved["result"]["document_id"],
+                ))
+                assert receipt.request_fingerprint == old_fingerprint
+            replay_args = args if "line_selection" in args else {**args, "line_selection": None}
+            replay = success(await call(client, "prepare_order_tn2_draft", replay_args))
             assert not saved["replayed"] and replay["replayed"] and replay["result"] == saved["result"]
             duplicate = await call(client, "prepare_order_tn2_draft", {**args, "idempotency_key": "different-key-tn2-0002"})
             assert duplicate["isError"]
@@ -101,12 +165,40 @@ async def test_single_product_waybill_through_mcp(db_engine, tmp_path, monkeypat
             assert getattr(row, basis_field) == basis.id
             unused_basis = "base_document_id" if basis_field == "base_customer_contract_id" else "base_customer_contract_id"
             assert getattr(row, unused_basis) is None
-            assert len(row.render_snapshot["table_rows"]["lines"]) == 1
-            assert row.render_snapshot["table_rows"]["lines"][0]["line.amount"] == "3100.00"
+            rows = row.render_snapshot["table_rows"]["lines"]
+            if shipment:
+                assert row.render_snapshot["meta"]["waybill_composition"]["lines"][0]["components"] == shipment
+                assert [(r["line.title"], r["line.unit"], r["line.quantity"], r["line.amount"], r["line.country"])
+                        for r in rows] == [(c["title"], c["unit"], "1", c["unit_price"], c["country"]) for c in shipment]
+                blob = next(item["resource"]["blob"] for item in preview["content"] if item["type"] == "resource")
+                document = Document(BytesIO(b64decode(blob)))
+                text = " ".join(cell.text for table in document.tables for row_ in table.rows for cell in row_.cells)
+                assert all(c["title"] in text for c in shipment)
+                changed = [{**shipment[0], "title": "Другое наименование"}, *shipment[1:]]
+                conflict = await call(client, "prepare_order_tn2_draft", {
+                    **args, "line_selection": {"order_product_line_id": line.id, "components": changed},
+                })
+                assert conflict["structuredContent"]["error"]["code"] == "idempotency_conflict"
+            else:
+                assert len(rows) == 1 and rows[0]["line.amount"] == "3100.00"
+                assert rows[0]["line.title"] == catalog.title
+                assert rows[0]["line.country"] == ""
+            await db.refresh(catalog)
+            assert catalog.specs == original_specs and catalog.title == "Кондиционер"
+            await db.refresh(line)
+            assert line.price == 3100 and line.logistics_components == saved_components
             await db.refresh(order)
             await db.refresh(basis)
             assert order.status == stage
             assert basis.status == ("active" if basis_field == "base_customer_contract_id" else "signed")
+            if "line_selection" not in args:
+                # A receipt recorded before a later saved split must still replay exactly.
+                line.logistics_components = [
+                    dict(title="Новое имя", unit="компл.", quantity_per_parent=1, unit_price="3100.00"),
+                ]
+                await db.commit()
+                replay_after_change = success(await call(client, "prepare_order_tn2_draft", args))
+                assert replay_after_change["replayed"] and replay_after_change["result"] == saved["result"]
             order.status = OrderStatus.CLOSED
             await db.commit()
             denied = await call(client, "prepare_order_tn2_draft", {**args, "idempotency_key": "single-product-tn2-0002"})
