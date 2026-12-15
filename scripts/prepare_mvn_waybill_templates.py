@@ -84,6 +84,7 @@ class Page:
         center_y=False,
         alignments=None,
         right_gutter=False,
+        bold_columns=(),
     ):
         """Entries start in XLSX columns. Every band may grow; text is never clipped."""
         row = self.table.add_row()
@@ -94,6 +95,7 @@ class Page:
             # LibreOffice stretches adjacent tables to page width. Reserve the
             # measured unprinted gutter as a borderless cell at the right edge.
             entries = [*entries, ("AE", "")]
+        bold_starts = {column_index(col) for col in bold_columns}
         raw = list(row.cells)
         spans = [(column_index(col), val) for col, val in entries]
         if not spans or spans[0][0] > 0:
@@ -114,8 +116,14 @@ class Page:
             }[cell_align]
             paragraph.paragraph_format.space_before = paragraph.paragraph_format.space_after = Pt(0)
             paragraph.paragraph_format.line_spacing = Pt(size * 1.18 if value else 1)
-            run = paragraph.add_run(value)
-            run.font.name, run.font.size, run.bold = "Liberation Sans", Pt(size if value else 1), bold
+            # Origin is a separate fact even when it shares a cell with the shipping name.
+            suffix = " " + field("line.country")
+            plain_origin = start in bold_starts and value.endswith(suffix)
+            run = paragraph.add_run(value.removesuffix(suffix) if plain_origin else value)
+            run.font.name, run.font.size, run.bold = "Liberation Sans", Pt(size if value else 1), bold or start in bold_starts
+            if plain_origin:
+                origin = paragraph.add_run(suffix)
+                origin.font.name, origin.font.size, origin.bold = "Liberation Sans", Pt(size), False
             if grid and start and not (right_gutter and start == column_index("AE")):
                 borders = OxmlElement("w:tcBorders")
                 for side in ("top", "bottom", "left", "right"):
@@ -171,8 +179,9 @@ def header(page):
                 ("M", field("transport.freight_payer")),
             ],
         )
-    page.row(3.2, [("B", "Грузоотправитель"), ("F", party("seller"))], size=6.8)
-    page.row(6.0 if truck else 3.2, [("B", "Грузополучатель"), ("F", party("customer"))], size=6.8)
+    party_emphasis = ("F",) if page.print_proof and not truck else ()
+    page.row(3.2, [("B", "Грузоотправитель"), ("F", party("seller"))], size=6.8, bold_columns=party_emphasis)
+    page.row(6.0 if truck else 3.2, [("B", "Грузополучатель"), ("F", party("customer"))], size=6.8, bold_columns=party_emphasis)
     basis = field("basis.type") + " № " + field("basis.number") + " от " + field("basis.date")
     if truck:
         page.row(
@@ -189,7 +198,7 @@ def header(page):
         )
         page.row(5.7, [("B", "Переадресовка")])
     else:
-        page.row(5.9, [("B", "Основание отпуска"), ("F", basis)])
+        page.row(5.9, [("B", "Основание отпуска"), ("F", basis)], bold_columns=party_emphasis)
     page.row(3.0 if page.print_proof else 3.5, [("B", "I. ТОВАРНЫЙ РАЗДЕЛ")], bold=True, align="center")
 
 
@@ -267,13 +276,15 @@ def goods(page):
     page.row(
         8.05, list(zip(columns, tokens)), size=6.4, grid=True, center_y=True,
         alignments=alignments, right_gutter=page.print_proof,
+        bold_columns=("B", "J", "L", "W") if page.print_proof and not truck else (),
     )
     alignments[column_index("B")] = "center"
     page.row(
         3.5,
         list(zip(columns, totals)),
-        size=6.4,
-        bold=True,
+        size=7.4 if page.print_proof and not truck else 6.4,
+        bold=truck or not page.print_proof,
+        bold_columns=("B", "K", "O", "W") if page.print_proof and not truck else (),
         grid=True,
         center_y=True,
         alignments=alignments,
@@ -312,6 +323,10 @@ def footer(page):
             "Принял грузополучатель",
         ):
             entries = [("B", label), ("I", "_____________________")]
+            if page.print_proof and label in ("Отпуск разрешил", "Сдал грузоотправитель"):
+                # Fill the two independent names in the editable draft. Neither
+                # role can be inferred from the contract signatory.
+                entries = [("B", label), ("I", "\u00a0"), ("S", "__________")]
             if label == "Товар к доставке принял":
                 entries.append(("S", "По доверенности"))
             page.row(8.25, entries)

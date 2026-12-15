@@ -258,3 +258,21 @@ def test_opt_in_print_proofs_keep_published_sources(tmp_path):
         assert gutter.text == "" and gutter._tc.tcPr.find(qn("w:tcBorders")) is None
         assert [row.height_rule for row in active_grid.rows] == [row.height_rule for row in proof_grid.rows]
     prepare_sources(load_bundle(MANIFEST), tmp_path)
+
+
+def test_tn2_proof_typography_and_signature_spaces(tmp_path):
+    manifest = prepare(tmp_path, print_proof=True)
+    source = next(item for item in manifest["templates"] if item["doc_type"] == "tn2")
+    doc = Document(tmp_path / source["source_filename"])
+    goods, total = doc.tables[1].rows[2:4]
+    for col in (1, 9, 11, 22):
+        assert goods.cells[col].paragraphs[0].runs[0].bold
+    assert not goods.cells[1].paragraphs[0].runs[-1].bold
+    assert not goods.cells[19].paragraphs[0].runs[0].bold
+    assert total.cells[22].paragraphs[0].runs[0].font.size > goods.cells[22].paragraphs[0].runs[0].font.size
+    roles = {"Отпуск разрешил", "Сдал грузоотправитель"}
+    signature_rows = [row for row in doc.tables[2].rows if row.cells[1].text in roles]
+    assert len(signature_rows) == len(roles)
+    for row in signature_rows:
+        assert not row.cells[8].text.strip()
+        assert row.cells[18].text == "__________"
