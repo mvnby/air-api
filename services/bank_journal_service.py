@@ -24,10 +24,13 @@ _CATEGORY_LABELS = {
     Category.MATERIALS: "Материалы",
     Category.ADVERTISING: "Реклама",
     Category.LOGISTICS: "Логистика",
+    Category.FUEL: "Топливо",
     Category.RENT: "Аренда",
     Category.SERVICES: "Услуги",
     Category.PAYROLL: "Зарплата",
     Category.BANK_FEES: "Комиссия банка",
+    Category.FSZN: "Взносы ФСЗН",
+    Category.OWNER_DRAW: "Вывод дохода ИП",
     Category.INTERNAL_TRANSFER: "Внутренний перевод",
     Category.OTHER: "Другое",
 }

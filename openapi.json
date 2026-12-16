@@ -46276,10 +46276,13 @@
           "materials",
           "advertising",
           "logistics",
+          "fuel",
           "rent",
           "services",
           "payroll",
           "bank_fees",
+          "fszn",
+          "owner_draw",
           "internal_transfer",
           "other"
         ],
