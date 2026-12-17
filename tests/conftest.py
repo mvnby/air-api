@@ -39,6 +39,7 @@ os.environ.update(
         "MAIL_IMAP_LEAD_AUTO_IMPORT_ENABLED": "false",
         "BELZAKUPKI_IMPORT_ENABLED": "false",
         "BELZAKUPKI_API_BASE_URL": "",
+        "BELZAKUPKI_CONNECT_IP": "",
         "BELZAKUPKI_CA_DER_BASE64": "",
         "BELZAKUPKI_INTEGRATION_KEY": "",
         "BELZAKUPKI_IMPORT_TENANT_SLUG": "",

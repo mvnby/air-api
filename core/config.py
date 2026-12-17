@@ -698,6 +698,7 @@ class Settings(BaseSettings):
     BELZAKUPKI_IMPORT_ENABLED: bool = False
     BELZAKUPKI_TENDER_MARKET_ENABLED: bool = False
     BELZAKUPKI_API_BASE_URL: str = ""
+    BELZAKUPKI_CONNECT_IP: str = ""
     BELZAKUPKI_CA_DER_BASE64: str = ""
     BELZAKUPKI_INTEGRATION_KEY: str = Field(default="", repr=False, exclude=True)
     BELZAKUPKI_IMPORT_TENANT_SLUG: str = ""

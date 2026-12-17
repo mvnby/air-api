@@ -91,6 +91,7 @@ nodes so the selected primary can own the same import after failover:
 BELZAKUPKI_IMPORT_ENABLED=true
 BELZAKUPKI_TENDER_MARKET_ENABLED=true
 BELZAKUPKI_API_BASE_URL=https://belzakupki.internal
+BELZAKUPKI_CONNECT_IP=10.77.0.1
 BELZAKUPKI_CA_DER_BASE64=<base64-of-private-ca-public-certificate>
 BELZAKUPKI_INTEGRATION_KEY=<protected-service-key>
 BELZAKUPKI_IMPORT_TENANT_SLUG=mvn
@@ -103,9 +104,10 @@ BELZAKUPKI_IMPORT_TIMEOUT_SECONDS=10
 
 ### Private collector transport
 
-Both Patroni Compose files map `belzakupki.internal` to the Belarus WireGuard
-address in both API slots and the communications worker. This is a local hosts
-entry. It needs no public DNS record or domain renewal. The collector still
+Both API nodes connect to the Belarus WireGuard IP directly. Only the collector
+client overrides the socket destination, preserving the original HTTP Host
+and TLS server name for routing and certificate verification. No public DNS
+record, host file change or domain renewal is needed. The collector still
 fetches procurement sites from Belarus regardless of the active Kitlane node.
 
 On the shared Belarus host keep this site alongside the existing Caddy sites.
@@ -145,10 +147,10 @@ docker exec belzakupki-caddy-1 cat /data/caddy/pki/authorities/local/root.crt \
   | openssl x509 -outform DER | openssl base64 -A
 ```
 
-- Stage both values in the protected environment under each project's
+- Stage the URL, IP and public CA in the protected environment under each project's
   `.deploy.lock` and use the normal Patroni app rollout. This CA is only
   trusted by the collector clients. They verify the hostname and ignore
-  proxy settings. Other HTTPS deployments can leave the CA setting empty.
+  proxy settings. Public HTTPS deployments leave the IP and CA settings empty.
 - Check from each API container that `/healthz` returns 200, anonymous
   opportunities return 401 and both authenticated feeds return 200. Verify
   unrelated paths, POST and an external request with spoofed forwarding
