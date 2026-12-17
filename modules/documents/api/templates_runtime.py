@@ -113,6 +113,7 @@ async def get_native_placeholder_catalog(
                 end_syntax=f"{{{{/if {item.name}}}}}",
             )
             for item in CONDITIONAL_FLAGS
+            if doc_type == "invoice" or not item.name.startswith("invoice.")
         ],
         tables=[
             NativePlaceholderTableItem(
