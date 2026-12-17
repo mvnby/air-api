@@ -23,6 +23,7 @@ from core.config import settings
 from core.database import async_session_maker
 from models import BelzakupkiImportCheckpoint, LeadSource, Order, OrderStatus
 from models.tenancy import TenantScope
+from services.belzakupki_http import collector_client
 from services.tenant_scope_service import SystemTenantScopeResolver
 from services.tender_lot_snapshot import native_lot_snapshot
 
@@ -674,7 +675,7 @@ class BelzakupkiImportService:
             params["cursor"] = cursor
         url = f"{base_url}/api/v1/opportunities"
         headers = {"Authorization": f"Bearer {settings.BELZAKUPKI_INTEGRATION_KEY}"}
-        async with httpx.AsyncClient(timeout=settings.BELZAKUPKI_IMPORT_TIMEOUT_SECONDS) as client:
+        async with collector_client() as client:
             try:
                 response = await client.get(url, params=params, headers=headers)
             except httpx.ReadTimeout:

@@ -1,4 +1,6 @@
 x-api-app: &api-app
+  extra_hosts: &collector-hosts
+    - "belzakupki.internal:10.77.0.1"
   image: ${BACKEND_IMAGE:?set immutable BACKEND_IMAGE in .env}
   restart: unless-stopped
   depends_on:
@@ -105,6 +107,7 @@ services:
       - "127.0.0.1:18002:8000"
 
   communications-worker:
+    extra_hosts: *collector-hosts
     image: ${BACKEND_IMAGE:?set immutable BACKEND_IMAGE in .env}
     restart: unless-stopped
     depends_on:

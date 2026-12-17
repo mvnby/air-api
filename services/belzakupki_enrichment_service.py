@@ -29,6 +29,7 @@ from schemas_belzakupki_enrichment import (
     SourceObjectDraft,
     SourceScenarioDraft,
 )
+from services.belzakupki_http import collector_client
 from services.belzakupki_customer_evidence import extract_customer_evidence
 from services.belzakupki_customer_service import enrich_registry, apply_reviewed_customer
 from services.commercial_terms_extraction import extract_commercial_terms
@@ -224,7 +225,7 @@ class BelzakupkiEnrichmentService:
         timeout = settings.BELZAKUPKI_IMPORT_TIMEOUT_SECONDS
         headers = {"Authorization": f"Bearer {key}", "Accept-Encoding": "identity"}
         try:
-            async with asyncio.timeout(timeout), httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
+            async with asyncio.timeout(timeout), collector_client() as client:
                 async with client.stream("GET", base + path, headers=headers) as response:
                     response.raise_for_status()
                     size = response.headers.get("content-length", "")
