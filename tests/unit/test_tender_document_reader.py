@@ -446,3 +446,17 @@ async def test_source_transport_caps_unknown_length_stream(monkeypatch):
     with pytest.raises(SourceDocumentTooLarge):
         await BelzakupkiEnrichmentService._fetch("source", "external", "31", max_bytes=65536)
     assert read_sizes == [0, 1]
+
+
+@pytest.mark.asyncio
+async def test_recovered_gias_file_reuses_verified_original_on_source_failure(monkeypatch):
+    from services.tender_source_reference import TenderReviewSource
+
+    ref = BelzakupkiImportService._order_fingerprint(source="goszakupki_by", external_id="123")
+    review = TenderReviewSource({}, ("gias_by", "g-123"), alternate_saved_reference=ref)
+    monkeypatch.setattr(BelzakupkiEnrichmentService, "_download_document", AsyncMock(side_effect=RuntimeError()))
+    read_saved = AsyncMock(side_effect=[None, (_docx(), "saved.docx", reader.WORD_MIME, 7)])
+    monkeypatch.setattr(reader, "_read_saved_original", read_saved)
+    result = await reader.load_tender_document(MagicMock(), SCOPE, order_id=455, document_id="31", review=review)
+    assert result.status == "complete" and result.origin == "saved_original"
+    assert [call.kwargs["source_reference"] for call in read_saved.await_args_list] == [None, ref]

@@ -243,7 +243,7 @@ change destination slugs to implicitly merge their data.
 
 Optional `tender.canonical_url` is validated independently of the producer.
 Supported exact routes are Goszakupki
-`/{marketing,etrade,request,single-source,single-source-reference,limited}/view/<positive-id>`,
+`/{marketing,etrade,request,single-source,single-source-reference,limited,auction,other,two-stage-first,two-stage-second}/view/<positive-id>`,
 IceTrade `/tenders/all/view/<positive-id>`, and BUTB
 `/auctions/viewinvitation.html?auction=<identifier>` on `zakupki.butb.by`.
 Goszakupki's procedure kind and BUTB's auction parameter remain part of identity.
@@ -458,3 +458,11 @@ preservation are covered in `test_belzakupki_intake_schema.py` and
 `test_belzakupki_lead_push.py`. Release acceptance for this disabled slice reads
 configuration/schema and runs public smoke checks; it inserts no production
 test leads.
+
+### Recovered GIAS documents
+
+When the collector supplies a public Goszakupki inventory for a GIAS detail,
+Kitlane checks the returned `documents_source_url` against the exact saved
+procedure. Downloads stay on the scoped GIAS route. The order retains its
+reviewed source when a second publication supplies a newer snapshot.
+Manager approval for adding originals to an order remains unchanged.
