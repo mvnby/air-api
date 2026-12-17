@@ -230,12 +230,20 @@ class BelzakupkiImportService:
                            for match in existing_matches.values() if isinstance(match, dict)]
             tender_time = max((time for time in prior_times if time is not None), default=None)
         replace_tender = tender_time is None or (incoming_time is not None and incoming_time >= tender_time)
+        # Recovered mirror data must not hide accepted objects or attached files.
+        prior = existing.get("tender") or {}
+        reviewed = existing.get("enrichment") or {}
+        if (isinstance(reviewed, dict) and prior.get("source") and prior.get("external_id")
+                and (reviewed.get("source"), reviewed.get("external_id")) == (prior["source"], prior["external_id"])
+                and (snapshot["tender"]["source"], snapshot["tender"]["external_id"])
+                != (prior["source"], prior["external_id"])):
+            replace_tender = False
         selected_tender = snapshot["tender"] if replace_tender else existing.get("tender", snapshot["tender"])
         next_metadata = {
             "source": selected_tender["source"],
             "external_tender_id": selected_tender["external_id"],
             "tender": selected_tender,
-            "tender_updated_at": snapshot.get("updated_at") if replace_tender else tender_time.isoformat(),
+            "tender_updated_at": snapshot.get("updated_at") if replace_tender else (tender_time.isoformat() if tender_time else None),
             "matches": matches,
             "last_synced_at": datetime.now(timezone.utc).isoformat(),
         }

@@ -18,6 +18,7 @@ class TenderReviewSource:
     documents_source_url: str | None = None
     warning: str | None = None
     document_reference: str | None = None
+    alternate_saved_reference: str | None = None
 
 
 def resolve_source_reference(order, reference):
@@ -37,6 +38,28 @@ def resolve_source_reference(order, reference):
     raise LookupError("Source reference not found on this order")
 
 
+def validate_original(order: Order, data: dict) -> None:
+    """A delegated public inventory must belong to this order's exact procedure."""
+    url = data.get("documents_source_url")
+    if url is None:
+        return
+    provider = (order.technical_meta or {}).get("belzakupki") or {}
+    original = canonical_procurement_url(provider.get("canonical_url"))
+    reference = BelzakupkiImportService._order_fingerprint(
+        source="gias_by", external_id=str(data.get("external_id"))
+    )
+    native = (provider.get("source_references") or {}).get(reference) or {}
+    if not native and (provider.get("tender") or {}).get("source") == "gias_by":
+        native = provider["tender"]
+    if (data.get("source") != "gias_by" or url == data.get("source_url")
+            or native.get("claimed_canonical_url") or (native.get("url") and native["url"] != data.get("source_url"))
+            or (native.get("canonical_url") and canonical_procurement_url(native["canonical_url"]) != original)
+            or not original or not original.startswith("https://goszakupki.by/")
+            or canonical_procurement_url(url) != original or provider.get("canonical_conflicts")
+            or provider.get("identity_conflicts") or (provider.get("tender") or {}).get("claimed_canonical_url")):
+        raise ValueError("Unverified Goszakupki document inventory")
+
+
 async def detail_for_reference(order, reference):
     source, external_id = resolve_source_reference(order, reference)
     if (source, external_id) == _source_identity(order):
@@ -44,6 +67,7 @@ async def detail_for_reference(order, reference):
     data = (await BelzakupkiEnrichmentService._fetch(source, external_id)).json()
     if not isinstance(data, dict) or data.get("source") != source or str(data.get("external_id")) != external_id:
         raise ValueError("Belzakupki detail identity mismatch")
+    validate_original(order, data)
     return data
 
 
@@ -75,6 +99,12 @@ def goszakupki_document_reference(order: Order) -> tuple[str, str] | None:
 async def source_for_manager_review(order: Order) -> TenderReviewSource:
     primary = await BelzakupkiEnrichmentService._detail(order)
     identity = _source_identity(order)
+    if primary.get("documents_source_url") and BelzakupkiEnrichmentService._documents(primary):
+        mirror = goszakupki_document_reference(order)
+        return TenderReviewSource(
+            primary, identity, documents_source_url=canonical_procurement_url(primary["documents_source_url"]),
+            alternate_saved_reference=mirror[0] if mirror else None,
+        )
     mirror = None if BelzakupkiEnrichmentService._documents(primary) else goszakupki_document_reference(order)
     if mirror is None:
         return TenderReviewSource(primary, identity)
