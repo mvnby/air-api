@@ -157,12 +157,36 @@ docker exec belzakupki-caddy-1 cat /data/caddy/pki/authorities/local/root.crt \
   headers return 403. Keep credentials and opaque cursors out of logs.
 - On the active primary check for `BELZAKUPKI_IMPORT_DONE` through the end of
   a fresh sweep and a new `tender_market_checkpoint.completed_at`. Compare
-  active publications and eligible matches against the scoped feeds. A full
-  sweep recovers currently offered records, not an archive of expired notices.
+  active publications and eligible matches against the scoped feeds. The first
+  sweep and recovery after a 12-hour interruption request a signed 30-day
+  history window. Only notices already collected upstream can be recovered.
+  The archive shows matches and review candidates with known submission
+  deadlines in the last 30 days. It does not create leads or expose CRM links.
 - On failure restore the previous trusted private configuration or disable
   both scheduled imports until repaired. Preserve checkpoints and never
   revert to an abandoned domain. Re-provision the public root if the local
   CA is replaced.
+
+### Контроль приёма
+
+В разделе «Тендеры» Manager показывает последний успешный поиск каждой
+площадки, время полного обхода рынка и для системной витрины время принятого
+пакета входящих. После двух часов без обновлений успешный поиск помечается
+устаревшим. Блокировку площадки видно отдельно, даже если API работает.
+
+Ошибки приёма входящих и обновления рынка учитываются отдельно в
+`tender_market_checkpoint.monitor`. После трёх ошибок подряд и при восстановлении
+пишется `TENDER_FEED_TRANSITION`. Уведомления получает только привязанный
+владелец платформы с включённым Telegram. Пустая корректная страница
+считается успешной. Проверяйте доступность сервера отдельно, остановленный
+планировщик сам сообщить о сбое не сможет.
+
+Для сравнения правил возьмите сообщения `TENDER_PROFILE_SHADOW` одного
+обхода от `first=1` до `terminal=1` при неизменной версии профилей.
+`accepted_excluded` и `accepted_review` показывают, какие принятые совпадения
+новые правила исключат или направят на проверку. `declined_match` показывает
+дополнительные совпадения среди допустимых записей. Счётчики включают зеркала.
+Сверка не меняет отбор, сделки и рассылки.
 
 ### Карточки тендеров в Telegram
 

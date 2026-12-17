@@ -47,6 +47,7 @@ class BelzakupkiImportResult:
     skipped: int = 0
     stale: bool = False
     order_id: int | None = None
+    scope: tuple[int, int] | None = None
 
 
 class BelzakupkiImportService:
@@ -621,6 +622,7 @@ class BelzakupkiImportService:
         if current_time.tzinfo is None or current_time.utcoffset() is None:
             raise ValueError("Belzakupki import clock must be timezone-aware")
 
+        decisions = []
         async with session.begin():
             checkpoint = await cls._locked_checkpoint(session, tenant_scope=tenant_scope)
             if checkpoint.cursor != cursor_before:
@@ -636,6 +638,7 @@ class BelzakupkiImportService:
                     result.skipped += 1
                     continue
                 accepted = cls._is_accepted(item, now=current_time)
+                decisions.append((item, accepted))
                 if accepted:
                     result.accepted += 1
                 await cls._upsert_opportunity(
@@ -652,6 +655,17 @@ class BelzakupkiImportService:
         # Observe the committed page, including rejected rows with durable IDs.
         from services.jev_shadow_service import JevShadowService
         await JevShadowService.enqueue_tenders(tenant_scope=tenant_scope, items=items)
+        try:
+            from services.tender_profile_shadow import observe_page
+
+            async with asyncio.timeout(3):
+                await observe_page(
+                    session, tenant_scope, decisions, now=current_time, total=result.processed,
+                    first=cursor_before is None, terminal=next_cursor is None,
+                )
+        except Exception:
+            # Never retry a committed page or expose provider data on an observation error.
+            logger.warning("TENDER_PROFILE_SHADOW failed rows=%d", result.processed)
         return result
 
     @classmethod
@@ -707,6 +721,7 @@ class BelzakupkiImportService:
                 page=page,
                 cursor_before=cursor,
             )
+        result.scope = (tenant_scope.tenant_id, tenant_scope.storefront_id)
         from services.communications.tender_document_updates import refresh_tender_cards
 
         try:

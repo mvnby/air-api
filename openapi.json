@@ -35894,7 +35894,8 @@
             "schema": {
               "enum": [
                 "match",
-                "review"
+                "review",
+                "archive"
               ],
               "type": "string",
               "default": "match",
@@ -119239,6 +119240,31 @@
         ],
         "title": "TenderEvidence"
       },
+      "TenderImportHealth": {
+        "properties": {
+          "last_success_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Success At"
+          },
+          "failing": {
+            "type": "boolean",
+            "title": "Failing"
+          }
+        },
+        "type": "object",
+        "required": [
+          "failing"
+        ],
+        "title": "TenderImportHealth"
+      },
       "TenderLeadPushResult": {
         "properties": {
           "order_id": {
@@ -119537,6 +119563,28 @@
           "syncing": {
             "type": "boolean",
             "title": "Syncing",
+            "default": false
+          },
+          "source_health": {
+            "items": {
+              "$ref": "#/components/schemas/TenderSourceHealth"
+            },
+            "type": "array",
+            "title": "Source Health"
+          },
+          "import_health": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TenderImportHealth"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sync_failing": {
+            "type": "boolean",
+            "title": "Sync Failing",
             "default": false
           }
         },
@@ -119984,6 +120032,49 @@
           "name"
         ],
         "title": "TenderSearchProfile"
+      },
+      "TenderSourceHealth": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "goszakupki_by",
+              "gias_by",
+              "icetrade_by",
+              "butb_by"
+            ],
+            "title": "Source"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "blocked",
+              "failed",
+              "unknown",
+              "stale"
+            ],
+            "title": "State"
+          },
+          "last_success_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Success At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "state"
+        ],
+        "title": "TenderSourceHealth"
       },
       "TenderWorkflowIdentity": {
         "properties": {

@@ -26,7 +26,7 @@ router = APIRouter(prefix="/api/manager", tags=["manager-tender-module"])
 @router.get("/tender-market", response_model=TenderMarketResults, operation_id=operation_ids.LIST_MANAGER_TENDER_MARKET)
 async def list_manager_tender_market(
     response: Response,
-    desired: Literal["match", "review"] = "match",
+    desired: Literal["match", "review", "archive"] = "match",
     profile: str | None = Query(None, min_length=1, max_length=96),
     before_id: int | None = Query(None, gt=0), settings_version: int | None = Query(None, ge=0),
     limit: int = Query(30, ge=1, le=100),

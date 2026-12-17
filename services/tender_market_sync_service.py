@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
 import httpx
@@ -17,6 +17,7 @@ from schemas_tender_market import MarketPageInput, MarketPublicationInput
 from services.belzakupki_http import collector_client
 from services.belzakupki_canonical_identity import canonical_procurement_url
 from services.tender_lot_snapshot import native_lot_snapshot
+from services.tender_monitor import source_snapshot
 
 _MAX_RESPONSE_BYTES = 16 * 1024 * 1024
 _PAGES_PER_SYNC = 3
@@ -52,9 +53,11 @@ def _canonical_url(publication: MarketPublicationInput, source_url: str) -> str 
     return canonical_procurement_url(source_url)
 
 
-async def _pull_page(cursor: str | None) -> MarketPageInput:
+async def _pull_page(cursor: str | None, *, recover: bool = False) -> MarketPageInput:
     root = settings.BELZAKUPKI_API_BASE_URL.rstrip("/")
     params = {"limit": 100}
+    if recover:
+        params["history_days"] = 30
     if cursor:
         params["cursor"] = cursor
     timeout = settings.BELZAKUPKI_IMPORT_TIMEOUT_SECONDS
@@ -79,18 +82,28 @@ class TenderMarketSyncService:
                     and settings.BELZAKUPKI_API_BASE_URL.strip() and settings.BELZAKUPKI_INTEGRATION_KEY)
 
     @staticmethod
-    async def run_scheduled_sync() -> None:
+    async def run_scheduled_sync() -> bool:
         for _ in range(_PAGES_PER_SYNC):
-            if not await TenderMarketSyncService._sync_page():
+            more = await TenderMarketSyncService._sync_page()
+            if more is None:
+                return False
+            if not more:
                 break
+        return True
 
     @staticmethod
-    async def _sync_page() -> bool:
+    async def _sync_page() -> bool | None:
         async with async_session_maker() as db:
             checkpoint = await TenderMarketDAO.checkpoint(db)
             token = (checkpoint.cursor, checkpoint.generation)
+            # A replay is requested only at a sweep boundary. The producer
+            # carries its window in the signed cursor through all continuations.
+            recover = checkpoint.cursor is None and (
+                not checkpoint.monitor.get("history_replayed") or not checkpoint.completed_at
+                or datetime.now(timezone.utc) - _as_utc(checkpoint.completed_at) >= timedelta(hours=12)
+            )
         try:
-            page = await _pull_page(token[0])
+            page = await _pull_page(None, recover=True) if recover else await _pull_page(token[0])
         except httpx.HTTPStatusError as error:
             if token[0] is None or error.response.status_code != 400:
                 raise
@@ -101,10 +114,10 @@ class TenderMarketSyncService:
                 if (current.cursor, current.generation) == token:
                     current.cursor = None
                     current.generation += 1
-            return False
+            return None
         async with async_session_maker() as db, db.begin():
             stored = await TenderMarketSyncService.store_page(db, token, page)
-            return stored and page.has_more
+            return page.has_more if stored else None
 
     @staticmethod
     async def store_page(
@@ -146,7 +159,16 @@ class TenderMarketSyncService:
             await session.flush()
             await TenderMarketDAO.deactivate_unseen(session, checkpoint.generation)
             checkpoint.generation += 1
-            checkpoint.completed_at = datetime.now(timezone.utc)
+            now = datetime.now(timezone.utc)
+            if page.history_days == 30:
+                checkpoint.monitor = {**checkpoint.monitor, "history_replayed": True}
+            elif checkpoint.completed_at and now - _as_utc(checkpoint.completed_at) >= timedelta(hours=12):
+                # The outage can start in the middle of an ordinary sweep.
+                checkpoint.monitor = {**checkpoint.monitor, "history_replayed": False}
+            checkpoint.completed_at = now
+        if page.source_health:
+            health = source_snapshot(page.source_health, datetime.now(timezone.utc))
+            checkpoint.monitor = {**checkpoint.monitor, "sources": [item.model_dump(mode="json") for item in health]}
         checkpoint.cursor = page.next_cursor
         logger.info("Tender market page stored accepted=%d supplied=%d terminal=%s",
                     len(incoming), len(page.items), not page.has_more)

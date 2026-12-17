@@ -1174,6 +1174,7 @@ export type { TemplateAuditReportResult } from './models/TemplateAuditReportResu
 export type { TemplateExternalEditSyncPayload } from './models/TemplateExternalEditSyncPayload';
 export type { TemplateExternalEditSyncResponse } from './models/TemplateExternalEditSyncResponse';
 export type { TenderEvidence } from './models/TenderEvidence';
+export type { TenderImportHealth } from './models/TenderImportHealth';
 export type { TenderLeadPushResult } from './models/TenderLeadPushResult';
 export type { TenderLotMatch } from './models/TenderLotMatch';
 export type { TenderMarketCrmLink } from './models/TenderMarketCrmLink';
@@ -1191,6 +1192,7 @@ export type { TenderProfilePreview } from './models/TenderProfilePreview';
 export type { TenderProfilePreviewItem } from './models/TenderProfilePreviewItem';
 export type { TenderQualificationFact } from './models/TenderQualificationFact';
 export type { TenderSearchProfile } from './models/TenderSearchProfile';
+export type { TenderSourceHealth } from './models/TenderSourceHealth';
 export type { TenderWorkflowIdentity } from './models/TenderWorkflowIdentity';
 export type { TenderWorkflowLinkPayload } from './models/TenderWorkflowLinkPayload';
 export type { TenderWorkflowPayload } from './models/TenderWorkflowPayload';
