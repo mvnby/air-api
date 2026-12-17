@@ -14,6 +14,7 @@ from core.database import async_session_maker
 from crud.tender_market import TenderMarketDAO
 from models import TenderMarketPublication
 from schemas_tender_market import MarketPageInput, MarketPublicationInput
+from services.belzakupki_http import collector_client
 from services.belzakupki_canonical_identity import canonical_procurement_url
 from services.tender_lot_snapshot import native_lot_snapshot
 
@@ -58,7 +59,7 @@ async def _pull_page(cursor: str | None) -> MarketPageInput:
         params["cursor"] = cursor
     timeout = settings.BELZAKUPKI_IMPORT_TIMEOUT_SECONDS
     headers = {"Authorization": f"Bearer {settings.BELZAKUPKI_INTEGRATION_KEY}", "Accept-Encoding": "identity"}
-    async with asyncio.timeout(timeout), httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
+    async with asyncio.timeout(timeout), collector_client() as client:
         async with client.stream("GET", f"{root}/api/v1/tender-market/publications", params=params, headers=headers) as response:
             response.raise_for_status()
             if response.headers.get("content-encoding", "identity").lower() != "identity":

@@ -89,7 +89,10 @@ nodes so the selected primary can own the same import after failover:
 
 ```dotenv
 BELZAKUPKI_IMPORT_ENABLED=true
-BELZAKUPKI_API_BASE_URL=https://maxikor.fun
+BELZAKUPKI_TENDER_MARKET_ENABLED=true
+BELZAKUPKI_API_BASE_URL=https://belzakupki.internal
+BELZAKUPKI_CONNECT_IP=10.77.0.1
+BELZAKUPKI_CA_DER_BASE64=<base64-of-private-ca-public-certificate>
 BELZAKUPKI_INTEGRATION_KEY=<protected-service-key>
 BELZAKUPKI_IMPORT_TENANT_SLUG=mvn
 BELZAKUPKI_IMPORT_STOREFRONT_SLUG=main
@@ -98,6 +101,68 @@ BELZAKUPKI_IMPORT_PAGE_SIZE=100
 BELZAKUPKI_IMPORT_INCLUDE_RULES_ONLY=false
 BELZAKUPKI_IMPORT_TIMEOUT_SECONDS=10
 ```
+
+### Private collector transport
+
+Both API nodes connect to the Belarus WireGuard IP directly. Only the collector
+client overrides the socket destination, preserving the original HTTP Host
+and TLS server name for routing and certificate verification. No public DNS
+record, host file change or domain renewal is needed. The collector still
+fetches procurement sites from Belarus regardless of the active Kitlane node.
+
+On the shared Belarus host keep this site alongside the existing Caddy sites.
+The allowed peers are the Netherlands WireGuard peer and the observed local
+Docker gateway after NAT. Recheck both if networking changes. Match the TCP
+peer, never a forwarded header. The collector still authenticates every feed,
+detail and document request.
+
+```caddyfile
+belzakupki.internal {
+    tls internal
+    @intake {
+        remote_ip 10.77.0.2 172.18.0.1
+        method GET
+        path /healthz /api/v1/opportunities /api/v1/tenders/* /api/v1/tender-market/publications /api/v1/tender-market/tenders/*
+    }
+    handle @intake {
+        reverse_proxy api:8000
+    }
+    handle {
+        respond 403
+    }
+}
+```
+
+- Back up the shared Caddyfile under the deployment locks. Validate the candidate
+  and reload Caddy, preserving the bind-mounted file inode. Compare the loaded
+  configuration with the file and recheck the public API. Preserve the Caddy
+  data volume across releases and restarts.
+- Read only the **public root certificate** from Caddy over trusted SSH.
+  Compare its SHA-256 fingerprint on the host and at provisioning. Set
+  `BELZAKUPKI_CA_DER_BASE64` to the single-line output of this command on both
+  nodes. Never distribute a key or pin the short-lived server certificate.
+
+```bash
+docker exec belzakupki-caddy-1 cat /data/caddy/pki/authorities/local/root.crt \
+  | openssl x509 -outform DER | openssl base64 -A
+```
+
+- Stage the URL, IP and public CA in the protected environment under each project's
+  `.deploy.lock` and use the normal Patroni app rollout. This CA is only
+  trusted by the collector clients. They verify the hostname and ignore
+  proxy settings. Public HTTPS deployments leave the IP and CA settings empty.
+- Check from each API container that `/healthz` returns 200, anonymous
+  opportunities return 401 and both authenticated feeds return 200. Verify
+  unrelated paths, POST and an external request with spoofed forwarding
+  headers return 403. Keep credentials and opaque cursors out of logs.
+- On the active primary check for `BELZAKUPKI_IMPORT_DONE` through the end of
+  a fresh sweep and a new `tender_market_checkpoint.completed_at`. Compare
+  active publications and eligible matches against the scoped feeds. A full
+  sweep recovers currently offered records, not an archive of expired notices.
+- On failure restore the previous trusted private configuration or disable
+  both scheduled imports until repaired. Preserve checkpoints and never
+  revert to an abandoned domain. Re-provision the public root if the local
+  CA is replaced.
 
 ### Карточки тендеров в Telegram
 
