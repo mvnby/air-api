@@ -171,6 +171,25 @@ measurement units and uncertainty. Mention a photo attachment only after an
 upload tool returns its saved ID.
 
 When requested, call `prepare_service_order_contract` on the saved version.
+For B2B equipment with installation, ask whether the agreed price is for goods
+with installation included or for work with materials. Read the exact proposal
+and existing documents. Use equipment_contract_terms with the agreed subject,
+payment schedule and issuer. Preserve the saved price and line composition,
+including historical sales with installation indicated in text alone.
+Preview the saved contract or act with `preview_equipment_contract_or_act`.
+For a sale with one goods line and explicit TN-2 request, read
+`get_order_waybill_composition`, select an eligible basis, save via
+`prepare_order_tn2_draft` and preview the returned revision with
+`preview_order_tn2_draft`. The commercial line may be one kit while its
+waybill lists one confirmed shipment name or several confirmed parts. Use
+line_selection.components for exact names, units, quantities per kit and
+agreed outward unit prices. Confirm any proposed allocation to the cent and
+retain the kit total. A supplier invoice alone does not establish origin.
+Leave unknown origin blank for review, even if a brand or catalog suggests
+a country. Keep TTN-1 separate. For work, use the scoped
+completion act with the selected basis, work and agreed material quantities.
+Ask how materials included in a single work price should be recorded before
+adding any separately priced goods. Show existing drafts before corrections.
 A private customer's equipment installation or maintenance/repair uses the
 matching native B2C act type. Save and select its physical equipment first with
 `get_order_equipment` / `save_order_equipment`, then pass consumer_terms with

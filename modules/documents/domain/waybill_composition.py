@@ -39,6 +39,9 @@ class WaybillComposition(BaseModel):
 class WaybillSourceLine(BaseModel):
     order_product_line_id: int
     components: list[WaybillComponent] | None
+    components_from_order: bool = Field(default=False, description=(
+        "True when these positions were saved for the order line. Catalog positions are suggestions for explicit selection."
+    ))
     product_id: int | None
     title: str
     country: str

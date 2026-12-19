@@ -509,6 +509,7 @@ async def generate_manager_order_document(
             scope_service_line_quantities=scope_service_line_quantities,
             scope_product_line_ids=scope_product_line_ids,
             additional_conditions=payload.additional_conditions if payload else None,
+            waybill_composition=payload.waybill_composition if payload else None,
             tenant_scope=tenant_scope,
         )
     except OrderDocumentsLockedError as exc:

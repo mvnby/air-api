@@ -16,6 +16,10 @@ from schemas_connector_mcp import OrderIdInput, WriteInput
 from schemas_order_diagnostics import PrepareOrderTechnicalActPayload
 
 
+class OrderWaybillCompositionInput(OrderIdInput):
+    proposal_id: int = Field(gt=0)
+
+
 class OrderDocumentsListInput(OrderIdInput):
     document_type: str | None = Field(default=None, min_length=1, max_length=64)
     site_id: int | None = Field(default=None, gt=0)

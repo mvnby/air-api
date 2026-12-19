@@ -13,6 +13,7 @@ from sqlmodel import select
 from core.config import settings
 from models import DocumentLegalEntity, OrderDocument
 from modules.documents.application import DocumentContextSelection, ManagedDocumentService
+from modules.documents.application.replacement_guard import ACTIVE_REPLACEMENT_STATUSES
 from modules.documents.application.customer_readiness import check_saved_document_readiness
 from modules.documents.application.errors import ManagedDocumentConflictError, ManagedDocumentNotFoundError
 from modules.documents.domain.business_terms import BusinessDocumentTerms, PaymentScheduleItem
@@ -136,20 +137,84 @@ async def _result(session, ctx, document, *, template_storage=None):
     )
 
 
+class ExistingEquipmentContractError(ManagedDocumentConflictError):
+    def __init__(self, document, artifacts):
+        self.document_id = document.id
+        self.legal_entity_id = document.legal_entity_id
+        self.document_status = document.status
+        self.document_revision = draft_revision(document, artifacts)
+        self.manager_url = _url(document.order_id, document.proposal_id, document.id)
+        if document.status == "draft":
+            self.next_step = "preview_equipment_contract_or_act"
+            action = "Покажите его предпросмотр и уточните, какие изменения нужны."
+        else:
+            self.next_step = "list_contract_amendment_bases"
+            action = "Для изменения выберите основание и уточните, нужна ли редакция или допсоглашение."
+        super().__init__(f"Для этого варианта уже есть договор №{document.id} ({document.status}). {action}")
+
+
+async def _check_existing_equipment_contract(session, scope, order_id, proposal_id, issuer_id):
+    # The command holds the order lock across this check and creation, including
+    # concurrent calls with different idempotency keys.
+    existing = await session.scalar(select(OrderDocument).where(
+        OrderDocument.tenant_id == scope.tenant_id,
+        OrderDocument.order_id == order_id,
+        OrderDocument.proposal_id == proposal_id,
+        OrderDocument.doc_type == "contract",
+        OrderDocument.legal_entity_id == issuer_id,
+        OrderDocument.origin.is_distinct_from("external_upload"),
+        OrderDocument.status.in_(ACTIVE_REPLACEMENT_STATUSES),
+    ).order_by((OrderDocument.status == "draft").desc(), OrderDocument.id.desc()).limit(1))
+    if existing is not None:
+        artifacts = await ManagedDocumentService.list_artifacts(session, tenant_scope=scope, document_id=existing.id)
+        raise ExistingEquipmentContractError(existing, artifacts)
+
+
+def _equipment_contract_terms(proposal, products, services, terms):
+    if proposal.status == "rejected":
+        raise ManagedDocumentConflictError("Выберите действующее предложение или восстановите отклонённый вариант")
+    if terms.contract_scenario in {"supply", "supply_installation"}:
+        if len(products) != 1 or products[0].quantity <= 0 or products[0].price <= 0 or services:
+            raise ManagedDocumentConflictError(
+                "Для поставки с включённым монтажом выберите вариант с одной товарной строкой "
+                "по согласованной цене и без отдельных услуг"
+            )
+    elif not any(line.quantity > 0 for line in services):
+        raise ManagedDocumentConflictError("Для договора на работы выберите вариант с согласованной строкой работ")
+    return BusinessDocumentTerms(
+        **terms.model_dump(exclude={"payment_schedule"}),
+        payment_schedule=tuple(PaymentScheduleItem(**item.model_dump()) for item in terms.payment_schedule),
+    )
+
+
 async def prepare_service_order_contract(session, ctx, data, *, template_storage=None):
     scope = ctx.tenant_scope
+    equipment_terms = data.equipment_contract_terms
+    load_order = (
+        OrderProposalCommandService.load_order if equipment_terms is not None
+        else OrderProposalCommandService._load_order_for_write
+    )
     try:
-        order = await OrderProposalCommandService._load_order_for_write(
-            session, data.order_id, tenant_scope=scope
-        )
+        order = await load_order(session, data.order_id, tenant_scope=scope)
     except ValueError as exc:
         raise HTTPException(404, "Order not found") from exc
-    if OrderService._status_value(order.status) != "negotiation" and data.replaces_document_id is None:
-        raise ManagedDocumentConflictError("Document drafts require an order in negotiation")
-    if order.workflow_type not in {"repair", "service_work", "maintenance"} and not (
-        data.document_type == "b2c_supply_installation_act" and order.workflow_type in {"sales_installation", "sales"}
-    ):
-        raise HTTPException(409, "Choose a repair, maintenance or service order in Manager")
+    status = OrderService._status_value(order.status)
+    if equipment_terms is not None:
+        if data.document_type != "contract" or data.legal_entity_id is None:
+            raise ManagedDocumentConflictError(
+                "Для договора с оборудованием выберите тип contract и действующее юрлицо (legal_entity_id)"
+            )
+        if status not in {"negotiation", "execution"}:
+            raise ManagedDocumentConflictError(
+                "Черновик доступен на стадиях «Переговоры» и «Исполнение». Проверьте состояние выбранного заказа."
+            )
+    else:
+        if status != "negotiation" and data.replaces_document_id is None:
+            raise ManagedDocumentConflictError("Document drafts require an order in negotiation")
+        if order.workflow_type not in {"repair", "service_work", "maintenance"} and not (
+            data.document_type == "b2c_supply_installation_act" and order.workflow_type in {"sales_installation", "sales"}
+        ):
+            raise HTTPException(409, "Choose a repair, maintenance or service order in Manager")
     customer = (
         await TenantEntityAccessService.get_customer(session, order.customer_id, tenant_scope=scope)
         if order.customer_id
@@ -166,33 +231,41 @@ async def prepare_service_order_contract(session, ctx, data, *, template_storage
     proposal = next((p for p in order.proposals if p.id == data.proposal_id and not p.is_archived), None)
     if proposal is None:
         raise HTTPException(404, "Proposal not found")
-    if data.replaces_document_id is None and not any(line.proposal_id == proposal.id for line in order.service_links):
-        raise ManagedDocumentConflictError("Add at least one service to the selected proposal")
+    terms = None
+    if equipment_terms is not None:
+        # proposal_version refreshes the parent row; retain the loaded lines under its lock.
+        products = [line for line in order.product_links if line.proposal_id == proposal.id]
+        services = [line for line in order.service_links if line.proposal_id == proposal.id]
+    else:
+        if data.replaces_document_id is None and not any(line.proposal_id == proposal.id for line in order.service_links):
+            raise ManagedDocumentConflictError("Add at least one service to the selected proposal")
+        if data.document_type == "contract":
+            terms = BusinessDocumentTerms(
+                contract_scenario="installation" if order.workflow_type == "service_work" else order.workflow_type,
+                payment_schedule=(PaymentScheduleItem(
+                    share_percent=Decimal("100"), due_event="before_work", due_day_kind="banking",
+                ),),
+            )
     version = await proposal_version(session, order.id, proposal.id)
     if version != data.expected_version:
         raise ManagedDocumentConflictError(
             "Proposal changed; read its current version before preparing the draft"
         )
     source = None
-    if data.replaces_document_id is not None:
+    if data.replaces_document_id is not None and equipment_terms is None:
         source = await ManagedDocumentService.get_document(session, tenant_scope=scope, document_id=data.replaces_document_id)
         artifacts = await ManagedDocumentService.list_artifacts(session, tenant_scope=scope, document_id=source.id)
         if draft_revision(source, artifacts) != data.expected_document_revision:
             raise ManagedDocumentConflictError("Source document changed; read its current revision")
     issuer = await _issuer(session, scope, data.legal_entity_id)
-    scenario = "installation" if order.workflow_type == "service_work" else order.workflow_type
-    terms = (
-        BusinessDocumentTerms(
-            contract_scenario=scenario,
-            payment_schedule=(
-                PaymentScheduleItem(
-                    share_percent=Decimal("100"), due_event="before_work", due_day_kind="banking"
-                ),
-            ),
-        )
-        if data.document_type == "contract"
-        else None
-    )
+    if equipment_terms is not None:
+        await _check_existing_equipment_contract(session, scope, order.id, proposal.id, issuer.id)
+        if data.replaces_document_id is not None or data.expected_document_revision is not None:
+            raise ManagedDocumentConflictError(
+                "Это создание нового договора. Найдите исходный договор через list_order_documents, "
+                "уточните редакцию или выберите основание для допсоглашения."
+            )
+        terms = _equipment_contract_terms(proposal, products, services, equipment_terms)
     selection = DocumentContextSelection(
         order_id=order.id,
         proposal_id=proposal.id,
@@ -215,6 +288,7 @@ async def prepare_service_order_contract(session, ctx, data, *, template_storage
             template_storage=storage,
             commit=False,
             replaces_document_id=data.replaces_document_id,
+            expected_proposal_version=data.expected_version if equipment_terms is not None else None,
         )
     except ManagedDocumentNotFoundError as exc:
         raise HTTPException(

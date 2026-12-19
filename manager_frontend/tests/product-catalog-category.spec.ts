@@ -92,6 +92,22 @@ describe('Product catalog group editing', () => {
     wrapper.unmount();
   });
 
+  it('retains the supplied country for each shipping name and leaves missing origin blank', async () => {
+    const wrapper = await mountEditor(product({ specs: {
+      logistics_components: [
+        { title: 'Наружный блок', country: 'Япония' },
+        { title: 'Внутренний блок' },
+      ],
+    } }));
+    await categoryButton(wrapper, 'Бытовые').trigger('click');
+    expect(await save(wrapper)).toBe(true);
+    expect(api.updateProduct.mock.calls[0]![1].specs.logistics_components).toEqual([
+      expect.objectContaining({ title: 'Наружный блок', country: 'Япония' }),
+      expect.objectContaining({ title: 'Внутренний блок', country: '' }),
+    ]);
+    wrapper.unmount();
+  });
+
   it('allows explicit recalculation for a product already in automatic mode', async () => {
     const wrapper = await mountEditor();
     await categoryButton(wrapper, 'Авто').trigger('click');

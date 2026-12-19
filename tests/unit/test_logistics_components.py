@@ -1,98 +1,43 @@
+from types import SimpleNamespace
+
+import pytest
+
 from models import OrderProductLink, Product
+from modules.documents.application.logistics_rows import waybill_composition_source
+from modules.documents.domain.waybill_composition import WaybillComposition
 from services.documents.logistics import LogisticsSheetStrategy
 
 
-def _link(
-    *,
-    price: int = 1803,
-    quantity: int = 1,
-    specs: dict | None = None,
-    logistics_components: list[dict] | None = None,
-) -> OrderProductLink:
-    product = Product(
-        title="Кондиционер Test-24",
-        slug="conditioner-test-24",
-        price=price,
-        specs={**(specs or {}), "area_m2": 70},
-    )
-    link = OrderProductLink(
-        product_id=1,
-        quantity=quantity,
-        price=price,
-        logistics_components=logistics_components,
-    )
+@pytest.mark.parametrize(("form", "amount_column"), [("tn2", 13), ("ttn1", 12)])
+def test_legacy_waybill_uses_exact_outbound_composition(form, amount_column):
+    product = Product(title="Комплект", slug="synthetic-kit", price=99, specs={
+        "logistics_components": [{"title": "Подсказка", "price_weight": 1}],
+    })
+    link = OrderProductLink(id=1, product_id=1, quantity=2, price=1803, cost=500)
     link.product = product
-    return link
+    strategy = LogisticsSheetStrategy(None, 1)
+    strategy.order = SimpleNamespace(product_links=[link], service_links=[SimpleNamespace(price=250, quantity=1)])
+    rows, _ = strategy._prepare_sheet_data(form)
+    assert len(rows) == 2 and rows[0][0] == "Комплект"
+    assert rows[-1][amount_column] == "3606.00"
 
+    def selection(price):
+        return WaybillComposition.model_validate({
+            "source_revision": waybill_composition_source([link]).source_revision,
+            "lines": [{"order_product_line_id": 1, "components": [
+                {"title": "А", "unit": "шт.", "quantity_per_parent": 2, "unit_price": "600.01", "country": "BY"},
+                {"title": "Б", "unit": "компл.", "quantity_per_parent": 1, "unit_price": price},
+            ]}],
+        })
 
-def test_logistics_default_two_block_split_rounds_inner_to_nearest_10():
-    components = [
-        {"title": "Внутренний блок MDSAF-24HRN8", "price_weight": 1, "kind": "indoor"},
-        {"title": "Наружный блок MDOAF-24HN8", "price_weight": 2, "kind": "outdoor"},
+    rows, totals = strategy._prepare_sheet_data(form, selection("602.98"))
+    assert totals["{{total_amount}}"] == "3606.00"
+    assert totals["{{sum_word}}"] == totals["{{total_amount_in_words}}"] == totals["{{total_with_vat_words}}"]
+    assert totals["{{sum_word}}"] != totals["{{total_services_word}}"]
+    assert [row[0] for row in rows] == ["А,\nстрана происх. BY", "Б", "ИТОГО"]
+    assert [(row[8], row[9], row[10], row[amount_column]) for row in rows[:2]] == [
+        ("шт.", "4", "600.01", "2400.04"), ("компл.", "2", "602.98", "1205.96"),
     ]
-    rows = LogisticsSheetStrategy._expand_product_link_for_logistics(
-        _link(specs={"logistics_components": components})
-    )
-
-    assert [row["unit_price"] for row in rows] == [600, 1203]
-    assert sum(row["line_total"] for row in rows) == 1803
-    assert rows[0]["title"] == "Внутренний блок MDSAF-24HRN8,\nстрана происх. Китай"
-    assert rows[1]["title"] == "Наружный блок MDOAF-24HN8,\nстрана происх. Китай"
-
-
-def test_order_level_logistics_components_override_product_template():
-    rows = LogisticsSheetStrategy._expand_product_link_for_logistics(
-        _link(
-            specs={
-                "logistics_components": [
-                    {"title": "Внутренний блок из товара", "price_weight": 1},
-                    {"title": "Наружный блок из товара", "price_weight": 2},
-                ]
-            },
-            logistics_components=[
-                {"title": "Позиция заказа 1", "country": "Китай", "unit_price": 700},
-                {"title": "Позиция заказа 2", "country": "Китай", "unit_price": 1103},
-            ],
-        )
-    )
-
-    assert [row["title"] for row in rows] == [
-        "Позиция заказа 1,\nстрана происх. Китай",
-        "Позиция заказа 2,\nстрана происх. Китай",
-    ]
-    assert [row["unit_price"] for row in rows] == [700, 1103]
-    assert sum(row["line_total"] for row in rows) == 1803
-
-
-def test_product_specs_template_expands_multiple_components_and_keeps_total():
-    rows = LogisticsSheetStrategy._expand_product_link_for_logistics(
-        _link(
-            price=2500,
-            specs={
-                "country": "Китай",
-                "logistics_components": [
-                    {"title": "Внутренний кассетный блок", "price_weight": 1},
-                    {"title": "Наружный блок", "price_weight": 2},
-                    {"title": "Декоративная панель", "price_weight": 0.5, "kind": "accessory"},
-                ],
-            },
-        )
-    )
-
-    assert len(rows) == 3
-    assert rows[0]["unit_price"] == 710
-    assert rows[1]["unit_price"] == 1430
-    assert rows[2]["unit_price"] == 360
-    assert sum(row["line_total"] for row in rows) == 2500
-
-
-def test_logistics_fallback_keeps_single_product_row():
-    rows = LogisticsSheetStrategy._expand_product_link_for_logistics(
-        _link(quantity=2, specs={})
-    )
-
-    assert len(rows) == 1
-    assert rows[0]["title"] == "Кондиционер Test-24,\nстрана происх. Китай"
-    assert rows[0]["quantity"] == 2
-    assert rows[0]["unit_price"] == 1803
-    assert rows[0]["line_total"] == 3606
+    assert rows[-1][amount_column] == "3606.00"
+    with pytest.raises(ValueError, match="цены и количество"):
+        strategy._prepare_sheet_data(form, selection("602.99"))

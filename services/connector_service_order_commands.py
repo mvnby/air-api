@@ -51,12 +51,16 @@ async def execute_service_order_tool(session, actor, name, inputs):
             _SavedResource(id=resource_id), resource_type=resource_type, resource_id=resource_id
         )
 
+    excluded_fields = {"idempotency_key"}
+    if name == "prepare_service_order_contract" and inputs.equipment_contract_terms is None:
+        # Preserve fingerprints stored before explicit equipment contracts existed.
+        excluded_fields.add("equipment_contract_terms")
     outcome = await AuthenticatedCommandService.execute(
         session,
         actor=actor,
         command_name=name,
         idempotency_key=inputs.idempotency_key,
-        payload=inputs.model_dump(mode="json", exclude={"idempotency_key"}),
+        payload=inputs.model_dump(mode="json", exclude=excluded_fields),
         response_model=ConnectorServiceOrderResult if name == "create_service_order" else _SavedResource,
         operation=operation,
     )
