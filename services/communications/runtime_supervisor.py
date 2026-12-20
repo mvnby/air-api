@@ -2,11 +2,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
-import signal
 from collections.abc import Awaitable, Callable
 from typing import Protocol
 
+from core.runtime_controls import fail_stop_process
 from services.communications.runtime_config import (
     CommunicationRuntimeConfig,
     CommunicationRuntimeError,
@@ -66,7 +65,7 @@ class CommunicationRuntimeSupervisor:
 
     @staticmethod
     def _kill_process() -> None:
-        os.kill(os.getpid(), signal.SIGKILL)
+        fail_stop_process()
 
     async def run(self, stop_event: asyncio.Event) -> None:
         runtime_lock: RuntimeLock | None = None
