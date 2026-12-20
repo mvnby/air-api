@@ -12,7 +12,8 @@ from sqlmodel import select
 
 from core.config import settings
 from core.request_context import current_request_id
-from models import AnalyticsConnection, StorefrontDomain, TenantAuditEvent
+from crud.tenancy import TenancyDAO
+from models import AnalyticsConnection, TenantAuditEvent
 from models.tenancy import TenantScope
 from schemas_analytics import AnalyticsConnectionItem
 from services.analytics_connection_contracts import (
@@ -47,6 +48,18 @@ class AnalyticsConnectionService:
                 trust_env=False,
             )
         )
+
+    @staticmethod
+    async def primary_hostname(session: AsyncSession, *, tenant_scope: TenantScope) -> str:
+        hostname = await TenancyDAO.primary_hostname_for_verification(
+            session, storefront_id=tenant_scope.storefront_id,
+        )
+        if hostname is None:
+            raise AnalyticsConnectionError(
+                "storefront_domain_unavailable",
+                "У филиала не настроен активный основной домен",
+            )
+        return hostname
 
     @staticmethod
     async def _get_connection(
@@ -359,24 +372,11 @@ class AnalyticsConnectionService:
             provider=YANDEX_WEBMASTER,
         )
         token = self._resolve_secret(existing, oauth_token, "oauth_token")
-        domain = (
-            await session.execute(
-                select(StorefrontDomain).where(
-                    StorefrontDomain.storefront_id == tenant_scope.storefront_id,
-                    StorefrontDomain.is_primary.is_(True),
-                    StorefrontDomain.status == "active",
-                )
-            )
-        ).scalar_one_or_none()
-        if domain is None:
-            raise AnalyticsConnectionError(
-                "storefront_domain_unavailable",
-                "У филиала не настроен активный основной домен",
-            )
+        hostname = await self.primary_hostname(session, tenant_scope=tenant_scope)
         try:
             verified = await YandexWebmasterProvider(client_factory=self._client_factory).verify(
                 oauth_token=token,
-                primary_hostname=domain.hostname,
+                primary_hostname=hostname,
             )
         except Exception as exc:
             raise self._provider_error(exc, provider_label="Яндекс Вебмастер") from exc
@@ -385,7 +385,7 @@ class AnalyticsConnectionService:
             tenant_scope=tenant_scope,
             provider=YANDEX_WEBMASTER,
             public_config={
-                "primary_hostname": domain.hostname,
+                "primary_hostname": hostname,
                 **{str(key): str(value) for key, value in verified.items() if value is not None},
             },
             credentials={"oauth_token": token},

@@ -1,25 +1,29 @@
+import ast
 from pathlib import Path
 
 
-def test_refactored_routers_do_not_perform_direct_db_work():
-    repo_root = Path(__file__).resolve().parents[2]
-    router_paths = [
-        repo_root / "routers" / "manager_orders_write.py",
-        repo_root / "routers" / "manager_calendar.py",
-    ]
-    forbidden = (
-        "async_session_maker",
-        "session.add",
-        "session.commit",
-        "session.delete",
-        "session.execute",
-        "select(",
-    )
-
-    for path in router_paths:
-        source = path.read_text()
-        for token in forbidden:
-            assert token not in source, f"{path.name} contains direct DB token {token!r}"
+def test_manager_routers_delegate_database_operations():
+    routers = Path(__file__).resolve().parents[2] / "routers"
+    # HTTP handlers may still roll back a failed request.
+    db_methods = {
+        "add", "add_all", "commit", "delete", "exec", "execute", "flush", "get",
+        "refresh", "scalar", "scalars",
+    }
+    violations = []
+    for path in sorted(routers.glob("manager*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            if (isinstance(func, ast.Name) and func.id in {"async_session_maker", "select"}) or (
+                isinstance(func, ast.Attribute)
+                and isinstance(func.value, ast.Name)
+                and func.value.id in {"db", "session"}
+                and func.attr in db_methods
+            ):
+                violations.append(f"{path.name}:{node.lineno} {ast.unparse(func)}")
+    assert not violations, violations
 
 
 def test_order_service_does_not_raise_manager_http_errors():

@@ -9,6 +9,8 @@
     "reviewed_stage"
   ],
   "review_stages": {
+    "51": "Owner-only manual bank expense categories, concurrent changes, category filters, totals and accounting CSV. Reviewed 2026-12-12",
+    "50": "System bank email journal, filtered accounting export and non-posting mailbox archive indexing. Reviewed 2026-12-12 for #1375",
     "49": "Private Manager proposal product search: crm.manage, selected storefront pricing and permission-filtered commercial fields. Reviewed 2026-12-08 for issue 1350",
     "48": "Telegram order fulfilment: scoped reservation actions, manual payment records, confirmed native document issuance and private stored PDFs. Reviewed 2026-11-28",
     "47": "Telegram order desk: scoped saved proposals and lines, contacts and planning, lifecycle commands, client quote text, native invoice/offer drafts and private PDF previews. Reviewed 2026-11-28",
@@ -766,6 +768,12 @@
       ["POST /api/manager/orders/{order_id}/maintenance-offers", "prepare_manager_maintenance_offer", false, 8],
       ["POST /api/manager/orders/{order_id}/maintenance-offers/{offer_id}/commands", "command_manager_maintenance_offer", false, 8],
       ["POST /api/manager/orders/{order_id}/maintenance-workspace", "prepare_manager_maintenance_workspace", false, 20]
+    ],
+    "routers/manager_bank_operations.py": [
+      ["GET /api/manager/mail/bank-operations", "list_manager_bank_operations", false, 51],
+      ["GET /api/manager/mail/bank-operations/export", "export_manager_bank_operations", false, 51],
+      ["PUT /api/manager/mail/bank-operations/{operation_key}/expense-category", "set_manager_bank_expense_category", false, 51],
+      ["POST /api/manager/mail/bank-operations/import-archive", "import_manager_bank_archive", false, 50]
     ],
     "routers/manager_mail.py": [
       ["DELETE /api/manager/mail/bank-receipts/{receipt_id}", "delete_manager_bank_receipt", false, 2],

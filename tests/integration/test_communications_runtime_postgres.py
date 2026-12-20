@@ -1,6 +1,5 @@
 import asyncio
 from dataclasses import replace
-from datetime import timezone
 from uuid import uuid4
 
 import pytest
@@ -272,14 +271,26 @@ async def test_postgres_failover_never_overlaps_provider_calls(
         ),
     )
 
-    acquired_locks = []
+    first_pid = None
+    standby_contended = asyncio.Event()
 
     class CapturingLockService:
         @classmethod
         async def try_acquire(cls, *args, **kwargs):
+            nonlocal first_pid
             runtime_lock = await RuntimeLockService.try_acquire(*args, **kwargs)
-            if runtime_lock.acquired:
-                acquired_locks.append(runtime_lock)
+            if not runtime_lock.acquired:
+                standby_contended.set()
+            elif first_pid is None:
+                # Read before the ownership monitor starts using this connection.
+                try:
+                    assert runtime_lock.connection is not None
+                    first_pid = await runtime_lock.connection.scalar(
+                        text("SELECT pg_backend_pid()")
+                    )
+                except BaseException:
+                    await runtime_lock.release()
+                    raise
             return runtime_lock
 
     lock_name = f"mvn:test:communications-failover:{uuid4()}"
@@ -293,8 +304,10 @@ async def test_postgres_failover_never_overlaps_provider_calls(
         heartbeat_seconds=0.05,
         lock_retry_seconds=0.02,
         lock_check_seconds=0.02,
-        db_probe_timeout_seconds=0.2,
-        fencing_seconds=2.3,
+        # Allow a real database round trip under CI load and retain the full
+        # handoff window validated by CommunicationRuntimeConfig.
+        db_probe_timeout_seconds=1,
+        fencing_seconds=6,
         shutdown_seconds=0.4,
         provider_timeout_seconds=1,
         provider_close_seconds=0.05,
@@ -307,6 +320,17 @@ async def test_postgres_failover_never_overlaps_provider_calls(
         "failover-two": asyncio.Event(),
     }
     first_provider_cancelled = asyncio.Event()
+
+    async def wait_for_signal(task, signal):
+        # Startup includes fencing and several independent database checks.
+        # Surface an early supervisor failure instead of hiding it in cleanup.
+        await _wait_until(
+            lambda: signal.is_set() or task.done(),
+            timeout=base_config.fencing_seconds + 10 * base_config.db_probe_timeout_seconds,
+        )
+        if task.done():
+            await task
+            pytest.fail("Supervisor stopped before the expected failover signal")
 
     class ProviderPipeline:
         def __init__(self, instance_id, safety_check):
@@ -357,16 +381,12 @@ async def test_postgres_failover_never_overlaps_provider_calls(
     first_task = asyncio.create_task(first.run(first_stop))
     second_task = None
     try:
-        await asyncio.wait_for(started["failover-one"].wait(), timeout=4)
-        assert acquired_locks and acquired_locks[0].connection is not None
-        first_pid = int(
-            (
-                await acquired_locks[0].connection.execute(
-                    text("SELECT pg_backend_pid()")
-                )
-            ).scalar_one()
-        )
+        await wait_for_signal(first_task, started["failover-one"])
+        assert first_pid is not None
         second_task = asyncio.create_task(second.run(second_stop))
+        await wait_for_signal(second_task, standby_contended)
+        assert not started["failover-two"].is_set()
+        assert active_provider_calls == 1
         async with runtime_postgres_engine.connect() as observer:
             observer = await observer.execution_options(isolation_level="AUTOCOMMIT")
             assert (
@@ -376,7 +396,7 @@ async def test_postgres_failover_never_overlaps_provider_calls(
                 )
             ).scalar_one() is True
 
-        await asyncio.wait_for(started["failover-two"].wait(), timeout=5)
+        await wait_for_signal(second_task, started["failover-two"])
         first_result = await asyncio.gather(first_task, return_exceptions=True)
         assert isinstance(first_result[0], CommunicationRuntimeLockLost)
         assert first_provider_cancelled.is_set() is True

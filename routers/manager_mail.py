@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, File, Header, Query, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from routers import manager_operation_ids as mail_operation_ids
+from routers.manager_bank_operations import router as bank_operations_router
 
 from core.database import get_session
 from core.command_actor import CommandActor, get_command_idempotency_key
@@ -80,6 +81,8 @@ router = APIRouter(
     tags=["manager/mail"],
     dependencies=[Depends(require_system_manager_tenant_scope)],
 )
+
+router.include_router(bank_operations_router)
 
 
 @router.post("/orders/{order_id}/draft", response_model=MailMessageResponse,
@@ -164,8 +167,8 @@ async def import_manager_bank_receipts(
 ):
     """
     Synchronously import up to 100 bank-notification messages from the configured IMAP
-    source, deduplicate known receipts and run matching that can create linked order
-    payments. New receipt notifications are attempted separately; notification failure does
+    source. Journal credit and debit notifications. Only new credits can create order
+    payments. Expense and journal counters are separate from receipt IDs and counts. New receipt notifications are attempted separately; notification failure does
     not undo import. Configured processed-folder handling can move successfully imported
     messages out of the source mailbox; invalid configuration/input returns 400. No caller
     replay receipt is supplied; inspect import counters/current receipts after uncertain
@@ -530,7 +533,8 @@ async def delete_manager_bank_receipt(
     Delete a platform receipt only when it has no matched_payment_id. A receipt linked to
     payment must instead be marked erroneous through status handling. Missing receipt or
     refusal returns 400, including repeat after deletion. This does not delete the original
-    mailbox message. Requires system-tenant Manager access. These are platform mail/receipt
+    mailbox message. A voided email receipt stays excluded in the journal and on
+    subsequent mail polls. Requires system-tenant Manager access. These are platform mail/receipt
     records, not a current-storefront-only journal.
 
     Access requires an authenticated Manager session/JWT and live membership; see [Manager

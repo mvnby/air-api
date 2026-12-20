@@ -6,6 +6,7 @@ from sqlmodel import select
 
 from models import BankReceipt, Order, Payment, PaymentType
 from services.bank_receipt_currency import require_receipt_order_amounts
+from services.bank_receipt_locking import lock_order_ids, lock_receipt
 from services.bank_receipt_service import BankReceiptService
 from services.order_service import OrderService
 
@@ -113,12 +114,7 @@ class BankReceiptAllocationService:
         metadata_updates: Optional[dict[str, Any]] = None,
         allow_payer_unp_mismatch: bool = False,
     ) -> BankReceipt:
-        receipt_result = await session.execute(
-            select(BankReceipt).where(BankReceipt.id == receipt_id).with_for_update()
-        )
-        receipt = receipt_result.scalar_one_or_none()
-        if not receipt:
-            raise ValueError("Bank receipt not found")
+        receipt = await lock_receipt(session, receipt_id)
         if receipt.amount <= 0:
             raise ValueError("Bank receipt amount is not valid")
         if receipt.status in {"void", "closed_orders", "non_order_income", "parse_failed"}:
@@ -148,6 +144,7 @@ class BankReceiptAllocationService:
 
         existing_result = await session.execute(
             select(Payment).where(Payment.bank_receipt_id == receipt.id).order_by(Payment.id.asc())
+            .execution_options(populate_existing=True)
         )
         existing_payments = list(existing_result.scalars().all())
         existing_by_order: dict[int, float] = {}
@@ -157,6 +154,8 @@ class BankReceiptAllocationService:
                 existing_by_order.get(order_id, 0) + payment.amount
             )
         existing_order_ids = set(existing_by_order)
+        affected_order_ids = existing_order_ids | seen_order_ids
+        await lock_order_ids(session, affected_order_ids)
 
         if normalized_allocations:
             orders = await BankReceiptService._load_receipt_candidate_orders(
@@ -198,7 +197,6 @@ class BankReceiptAllocationService:
         if existing_signature == requested_signature:
             return receipt
 
-        affected_order_ids = existing_order_ids | seen_order_ids
         previous_payment_ids = [int(payment.id or 0) for payment in existing_payments if payment.id]
         for payment in existing_payments:
             await session.delete(payment)
@@ -220,7 +218,7 @@ class BankReceiptAllocationService:
         await session.flush()
 
         for order_id in affected_order_ids:
-            order = orders_by_id.get(order_id) or await session.get(Order, order_id)
+            order = orders_by_id.get(order_id) or await session.get(Order, order_id, populate_existing=True)
             if not order:
                 continue
             await OrderService._refresh_order_financials(session, order)

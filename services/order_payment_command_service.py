@@ -8,7 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from sqlmodel import select
 
-from models import BankReceipt, Customer, Order, Payment, PaymentCurrency, PaymentType
+from models import Customer, Order, Payment, PaymentCurrency, PaymentType
+from services.bank_receipt_locking import lock_payment_receipt
 from services.command_transaction import command_transaction
 from services.order_service import OrderService
 from services.tenant_entity_access_service import TenantEntityAccessService
@@ -123,16 +124,20 @@ class OrderPaymentCommandService:
         tenant_scope: TenantScope,
     ) -> List[Dict[str, Any]]:
         async with command_transaction(session):
+            receipt = await lock_payment_receipt(
+                session, order_id=order_id, payment_id=payment_id, scope=tenant_scope,
+            )
             order = await TenantEntityAccessService.get_order(
                 session,
                 order_id,
                 tenant_scope=tenant_scope,
                 for_update=True,
+                populate_existing=True,
             )
             if not order:
                 raise ValueError("Order not found")
 
-            payment = await session.get(Payment, payment_id)
+            payment = await session.get(Payment, payment_id, populate_existing=True)
             if not payment or payment.order_id != order_id:
                 raise ValueError("Payment not found on this order")
 
@@ -150,6 +155,8 @@ class OrderPaymentCommandService:
             affected_order_ids = {int(order_id)}
 
             if bank_receipt_id:
+                if receipt is None or receipt.id != bank_receipt_id:
+                    raise ValueError("Payment not found on this order")
                 all_linked_ids = list(
                     (
                         await session.execute(
@@ -161,6 +168,7 @@ class OrderPaymentCommandService:
                 )
                 linked_payments_result = await session.execute(
                     select(Payment)
+                    .execution_options(populate_existing=True)
                     .join(Order, Order.id == Payment.order_id)
                     .outerjoin(Customer, Customer.id == Order.customer_id)
                     .where(
@@ -182,25 +190,23 @@ class OrderPaymentCommandService:
                         affected_order_ids.add(int(linked_payment.order_id))
                     await session.delete(linked_payment)
 
-                receipt = await session.get(BankReceipt, bank_receipt_id)
-                if receipt:
-                    metadata = dict(receipt.match_meta or {})
-                    metadata.update(
-                        {
-                            "manual_status": "requires_review",
-                            "manual_reason": "payment_deleted_from_order",
-                            "previous_status": receipt.status,
-                            "previous_matched_order_id": receipt.matched_order_id,
-                            "previous_matched_payment_id": receipt.matched_payment_id,
-                            "previous_matched_payment_ids": deleted_payment_ids
-                            or None,
-                        }
-                    )
-                    receipt.status = "requires_review"
-                    receipt.matched_order_id = None
-                    receipt.matched_payment_id = None
-                    receipt.match_meta = metadata
-                    session.add(receipt)
+                metadata = dict(receipt.match_meta or {})
+                metadata.update(
+                    {
+                        "manual_status": "requires_review",
+                        "manual_reason": "payment_deleted_from_order",
+                        "previous_status": receipt.status,
+                        "previous_matched_order_id": receipt.matched_order_id,
+                        "previous_matched_payment_id": receipt.matched_payment_id,
+                        "previous_matched_payment_ids": deleted_payment_ids
+                        or None,
+                    }
+                )
+                receipt.status = "requires_review"
+                receipt.matched_order_id = None
+                receipt.matched_payment_id = None
+                receipt.match_meta = metadata
+                session.add(receipt)
             else:
                 await session.delete(payment)
             await session.flush()
@@ -210,6 +216,7 @@ class OrderPaymentCommandService:
                     session,
                     affected_order_id,
                     tenant_scope=tenant_scope,
+                    populate_existing=True,
                 )
                 if not affected_order:
                     continue

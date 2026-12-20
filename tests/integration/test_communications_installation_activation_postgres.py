@@ -32,6 +32,7 @@ from services.communications.installation_notifications import (
 from services.communications.installation_activation_fence import (
     INSTALLATION_ACTIVATION_FENCE_LOCK,
     InstallationEventEnqueueFenceBusy,
+    acquire_installation_activation_fence,
 )
 from services.communications.outbox_service import IntegrationOutboxService
 from services.communications.processing_scope import CommunicationProcessingScope
@@ -357,22 +358,33 @@ async def test_normal_enqueues_share_the_fence_without_serializing(
     activation_context,
 ):
     factory, _ = activation_context
-    async with factory() as first_session:
-        first = await IntegrationOutboxService.enqueue_with_result(
-            first_session,
+
+    async def enqueue(session, order_id):
+        return await IntegrationOutboxService.enqueue_with_result(
+            session,
             event_type=INSTALLATION_ESTIMATE_LEAD_CREATED_EVENT,
             aggregate_type="order",
-            aggregate_id=703,
-            payload=_payload(703),
-            idempotency_key="activation-fence:703",
+            aggregate_id=order_id,
+            payload=_payload(order_id),
+            idempotency_key=f"activation-fence:{order_id}",
         )
+
+    async with factory() as first_session, factory() as second_session:
+        first = await enqueue(first_session, 703)
         assert first.created is True
 
-        second = await asyncio.wait_for(
-            _enqueue(factory, order_id=704),
-            timeout=1,
-        )
-        assert second.created is True
+        # Bound actual lock waits separately from connection and statement setup.
+        await second_session.execute(text("SET LOCAL lock_timeout = '1s'"))
+        async with asyncio.timeout(10):
+            second = await enqueue(second_session, 704)
+            assert second.created is True
+
+            # Each transaction can upgrade its own shared lock only when no
+            # other holder remains. Prove both hold it until commit.
+            assert await acquire_installation_activation_fence(first_session) is False
+            assert await acquire_installation_activation_fence(second_session) is False
+            await second_session.commit()
+            assert await acquire_installation_activation_fence(first_session) is True
         await first_session.rollback()
 
 

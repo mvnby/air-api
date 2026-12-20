@@ -46,6 +46,37 @@ class ManagerTenantAccessRow:
 
 class TenancyDAO:
     @staticmethod
+    async def primary_hostname_for_verification(
+        session: AsyncSession, *, storefront_id: int,
+    ) -> str | None:
+        # Analytics setup precedes provider verification. Public links require
+        # the stricter verified_at check in active_primary_domains below.
+        return (await session.execute(
+            select(StorefrontDomain.hostname).where(
+                StorefrontDomain.storefront_id == storefront_id,
+                StorefrontDomain.is_primary.is_(True),
+                StorefrontDomain.status == "active",
+            )
+        )).scalar_one_or_none()
+
+    @staticmethod
+    async def membership_with_tenant(
+        session: AsyncSession, *, membership_id: int, staff_user_id: int, tenant_id: int,
+    ) -> tuple[TenantMembership, Tenant] | None:
+        statement = (
+            select(TenantMembership, Tenant)
+            .join(Tenant, Tenant.id == TenantMembership.tenant_id)
+            .where(
+                TenantMembership.id == membership_id,
+                TenantMembership.staff_user_id == staff_user_id,
+                TenantMembership.tenant_id == tenant_id,
+            )
+            .execution_options(populate_existing=True)
+        )
+        row = (await session.execute(statement)).first()
+        return (row[0], row[1]) if row is not None else None
+
+    @staticmethod
     async def active_primary_domains(session, *, storefront_ids):
         rows = (await session.execute(select(StorefrontDomain).where(
             StorefrontDomain.storefront_id.in_(storefront_ids), StorefrontDomain.status == "active",

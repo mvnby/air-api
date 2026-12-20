@@ -98,13 +98,29 @@ describe('orders list table', () => {
     expect(wrapper.emitted('open')).toEqual([[501]]);
   });
 
-  it('shows direct named view controls and emits the existing list value', async () => {
-    const wrapper = mount(OrdersViewToggle, { props: { modelValue: 'kanban' } });
-    const tableButton = wrapper.get('button[aria-label="Таблица"]');
-
-    expect(tableButton.attributes('aria-pressed')).toBe('false');
-    await tableButton.trigger('click');
-    expect(wrapper.emitted('update:modelValue')).toEqual([['list']]);
+  it('keeps one pressed view, stable native buttons and both existing model values', async () => {
+    const wrapper = mount(OrdersViewToggle, { props: { modelValue: 'kanban' }, attachTo: document.body });
+    try {
+      const group = wrapper.get('[role="group"][aria-label="Вид заказов"]');
+      const buttons = group.findAll<HTMLButtonElement>('button');
+      expect(buttons.map(button => button.text())).toEqual(['Канбан', 'Таблица']);
+      for (const button of buttons) {
+        expect(button.attributes('type')).toBe('button');
+        expect(button.classes()).toContain('kitlane-button--compact');
+        expect(button.get('svg').attributes('aria-hidden')).toBe('true');
+      }
+      const activeView = () => group.findAll('button[aria-pressed="true"]').map(button => button.text());
+      expect(activeView()).toEqual(['Канбан']);
+      const table = group.get<HTMLButtonElement>('button[aria-label="Таблица"]');
+      expect(table.attributes('aria-pressed')).toBe('false');
+      table.element.focus();
+      await table.trigger('click');
+      await wrapper.setProps({ modelValue: 'list' });
+      expect(activeView()).toEqual(['Таблица']);
+      expect(document.activeElement).toBe(table.element);
+      await group.get('button[aria-label="Канбан"]').trigger('click');
+      expect(wrapper.emitted('update:modelValue')).toEqual([['list'], ['kanban']]);
+    } finally { wrapper.unmount(); }
   });
 
   it('sorts contact and margin explicitly while keeping amount non-sortable', async () => {

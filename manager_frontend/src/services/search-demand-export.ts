@@ -1,5 +1,6 @@
 import type { DashboardSearchQuery } from '../client';
 import { formatSearchDemandProvider } from './dashboard-overview';
+import { downloadCsv } from './download-csv';
 
 
 const csvCell = (value: string | number | null | undefined) => {
@@ -23,11 +24,5 @@ export const buildSearchDemandCsv = (rows: DashboardSearchQuery[]) => {
 };
 
 export const downloadSearchDemandCsv = (rows: DashboardSearchQuery[], source: string) => {
-  const blob = new Blob([buildSearchDemandCsv(rows)], { type: 'text/csv;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `poiskovye-zaprosy-${source}-${new Date().toISOString().slice(0, 10)}.csv`;
-  link.click();
-  URL.revokeObjectURL(url);
+  downloadCsv(buildSearchDemandCsv(rows), `poiskovye-zaprosy-${source}-${new Date().toISOString().slice(0, 10)}.csv`);
 };

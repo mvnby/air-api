@@ -4,6 +4,7 @@ import asyncio
 import json
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from threading import get_ident
 from types import SimpleNamespace
 
 import httpx
@@ -17,6 +18,7 @@ from schemas_incoming import IncomingListResponse, IncomingResponse
 from services.connector_auth_policy import ConnectorAuthError
 from services.connector_auth_service import ConnectorAuthService
 from services.connector_mcp import ConnectorMCPApplication
+from services.connector_mcp_tools import TOOLS, ConnectorTool
 from services.incoming_command_service import IncomingCommandService
 
 
@@ -129,6 +131,55 @@ async def test_real_sdk_handshake_discovery_and_actor_isolation(mcp_client):
     assert second["structuredContent"]["staff_user_id"] == 2
     assert first["structuredContent"]["tenant_id"] != second["structuredContent"]["tenant_id"]
     assert checks.count(("token-one", "kitlane:read")) >= 4
+
+
+@pytest.mark.asyncio
+async def test_discovery_builds_static_definitions_once_off_loop_and_rechecks_access(mcp_client, monkeypatch):
+    client, access, checks, adapter = mcp_client
+    definition = ConnectorTool.definition
+    builds = []
+
+    def record_build(tool):
+        builds.append((tool.name, get_ident()))
+        return definition(tool)
+
+    monkeypatch.setattr(ConnectorTool, "definition", record_build)
+    first, second = await asyncio.gather(
+        _rpc(client, "tools/list"),
+        _rpc(client, "tools/list", token="token-two"),
+    )
+    tools = first.json()["result"]["tools"]
+    assert tools == second.json()["result"]["tools"]
+    assert [tool["name"] for tool in tools] == list(TOOLS)
+    assert [name for name, _ in builds] == list(TOOLS)
+    assert all(thread != get_ident() for _, thread in builds)
+    assert ("token-two", "kitlane:read") in checks
+
+    # Even a consumer modifying nested schema data must not affect a later request.
+    definitions = await adapter._list_tools()
+    definitions[0].inputSchema.clear()
+    definitions[0].meta["securitySchemes"][0]["scopes"].clear()
+    assert (await _rpc(client, "tools/list")).json()["result"]["tools"] == tools
+    assert len(builds) == len(TOOLS)
+    del access["token-two"]
+    assert (await _rpc(client, "tools/list", token="token-two")).status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_discovery_uses_each_application_registry_and_retries_failed_generation(monkeypatch):
+    first = ConnectorMCPApplication(session_factory=_sessions)
+    second = ConnectorMCPApplication(session_factory=_sessions)
+    monkeypatch.setattr("services.connector_mcp.TOOLS", {"get_order": TOOLS["get_order"]})
+    assert [tool.name for tool in await first._list_tools()] == ["get_order"]
+
+    def fail():
+        raise ValueError("Invalid tool schema")
+
+    monkeypatch.setattr("services.connector_mcp.TOOLS", {"bad": SimpleNamespace(definition=fail)})
+    with pytest.raises(ValueError, match="Invalid tool schema"):
+        await second._list_tools()
+    monkeypatch.setattr("services.connector_mcp.TOOLS", {"get_task": TOOLS["get_task"]})
+    assert [tool.name for tool in await second._list_tools()] == ["get_task"]
 
 
 @pytest.mark.asyncio

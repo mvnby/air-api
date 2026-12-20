@@ -1,15 +1,17 @@
 import re
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, List, Optional
 
 from sqlalchemy import func, or_
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import lazyload, selectinload
 from sqlmodel import select
 
 from models import BankReceipt, Customer, Order, OrderDocument, OrderStatus, Payment, PaymentCurrency, PaymentType
 from services.bank_email_parser_service import BankEmailParseError, BankEmailParserService, ParsedBankReceipt
+from services.bank_mail_archive import BankMailArchive
 from services.bank_receipt_currency import receipt_order_amounts, require_receipt_order_amounts
+from services.bank_receipt_locking import enter_receipt_write, lock_order_ids, lock_receipt
 from services.order_service import OrderService
 
 
@@ -19,6 +21,8 @@ class BankReceiptImportResult:
     created: int = 0
     duplicates: int = 0
     failed: int = 0
+    expenses: int = 0
+    journal_created: int = 0
     receipt_ids: List[int] = field(default_factory=list)
     created_receipt_ids: List[int] = field(default_factory=list)
 
@@ -131,6 +135,7 @@ class BankReceiptService:
                 parse_error=str(exc),
             )
 
+        await enter_receipt_write(session)
         session.add(receipt)
         await session.flush()
         if receipt.status != "parse_failed":
@@ -235,6 +240,7 @@ class BankReceiptService:
         *,
         order_ids: Optional[List[int]] = None,
         allow_closed_order_ids: Optional[set[int]] = None,
+        lock_candidates: bool = False,
     ) -> list[Order]:
         unique_order_ids = sorted({int(order_id) for order_id in (order_ids or []) if order_id})
         if not unique_order_ids and not receipt.payer_unp:
@@ -250,11 +256,22 @@ class BankReceiptService:
         else:
             conditions.append(Customer.inn == receipt.payer_unp)
 
+        if lock_candidates:
+            # Lock before reading balances. The display/matching order differs
+            # from the lock order. Never include a newly arrived, unlocked row.
+            locked_ids = await session.scalars(
+                select(Order.id).join(Customer, Customer.id == Order.customer_id)
+                .where(*conditions).order_by(Order.id).with_for_update(of=Order)
+            )
+            conditions.append(Order.id.in_(list(locked_ids)))
+
         stmt = (
             select(Order)
             .join(Customer, Customer.id == Order.customer_id)
             .where(*conditions)
             .options(
+                # Load only the payer and the inputs to Order.calculate_totals.
+                lazyload("*"),
                 selectinload(Order.customer),
                 selectinload(Order.payments),
                 selectinload(Order.proposals),
@@ -263,6 +280,7 @@ class BankReceiptService:
                 selectinload(Order.installers),
             )
             .order_by(Order.created_at.asc(), Order.id.asc())
+            .execution_options(populate_existing=True)
         )
         result = await session.execute(stmt)
         orders = list(result.scalars().all())
@@ -271,7 +289,6 @@ class BankReceiptService:
 
         eligible_orders = []
         for order in orders:
-            await session.refresh(order, attribute_names=["payments", "proposals", "product_links", "service_links", "installers"])
             order.calculate_totals()
             if receipt_order_amounts(order, receipt.currency) is None:
                 if unique_order_ids:
@@ -446,8 +463,10 @@ class BankReceiptService:
 
     @staticmethod
     async def match_receipt(session: AsyncSession, receipt: BankReceipt) -> BankReceipt:
-        if receipt.id and receipt.matched_payment_id:
-            return receipt
+        if receipt.id:
+            receipt = await lock_receipt(session, receipt.id)
+            if receipt.matched_payment_id or receipt.status in {"void", "closed_orders", "non_order_income", "parse_failed"}:
+                return receipt
         base_meta = dict(receipt.match_meta or {})
         if BankReceiptService._looks_like_non_order_income(receipt.payment_purpose):
             receipt.status = "non_order_income"
@@ -468,7 +487,7 @@ class BankReceiptService:
             await session.flush()
             return receipt
 
-        orders = await BankReceiptService._load_receipt_candidate_orders(session, receipt)
+        orders = await BankReceiptService._load_receipt_candidate_orders(session, receipt, lock_candidates=True)
         document_candidates = await BankReceiptService.find_document_reference_candidates(session, receipt)
         exact_orders: List[Order] = []
         for order in orders:
@@ -564,9 +583,7 @@ class BankReceiptService:
     ) -> BankReceipt:
         from services.bank_receipt_allocation_service import BankReceiptAllocationService
 
-        receipt = await session.get(BankReceipt, receipt_id)
-        if not receipt:
-            raise ValueError("Bank receipt not found")
+        receipt = await lock_receipt(session, receipt_id)
         existing_payment_result = await session.execute(
             select(Payment).where(Payment.bank_receipt_id == receipt.id).limit(1)
         )
@@ -578,7 +595,7 @@ class BankReceiptService:
         orders = await BankReceiptService._load_receipt_candidate_orders(
             session,
             receipt,
-            order_ids=[order_id],
+            order_ids=[order_id], lock_candidates=True,
         )
         order = orders[0]
         balance_due = BankReceiptService._money(require_receipt_order_amounts(order, receipt.currency).balance_due)
@@ -614,9 +631,7 @@ class BankReceiptService:
     ) -> BankReceipt:
         from services.bank_receipt_allocation_service import BankReceiptAllocationService
 
-        receipt = await session.get(BankReceipt, receipt_id)
-        if not receipt:
-            raise ValueError("Bank receipt not found")
+        receipt = await lock_receipt(session, receipt_id)
         if receipt.amount <= 0:
             raise ValueError("Bank receipt amount is not valid")
 
@@ -635,7 +650,9 @@ class BankReceiptService:
         if len(set(requested_order_ids)) < 2:
             raise ValueError("Select at least two unpaid orders for group payment")
 
-        orders = await BankReceiptService._load_receipt_candidate_orders(session, receipt, order_ids=requested_order_ids)
+        orders = await BankReceiptService._load_receipt_candidate_orders(
+            session, receipt, order_ids=requested_order_ids, lock_candidates=True,
+        )
         expected_unp = BankReceiptService._normalize_unp(receipt.payer_unp)
         if not expected_unp:
             raise ValueError("Bank receipt payer UNP is required for group payment")
@@ -677,9 +694,7 @@ class BankReceiptService:
         status: str,
         reason: Optional[str] = None,
     ) -> BankReceipt:
-        receipt = await session.get(BankReceipt, receipt_id)
-        if not receipt:
-            raise ValueError("Bank receipt not found")
+        receipt = await lock_receipt(session, receipt_id)
 
         normalized_status = str(status or "").strip().lower()
         if normalized_status not in {
@@ -699,12 +714,15 @@ class BankReceiptService:
         old_order_id = receipt.matched_order_id
         deleted_payment_ids: list[int] = []
         if normalized_status in {"void", "requires_review", *BankReceiptService.RESOLVED_UNMATCHED_STATUSES}:
-            payments_result = await session.execute(select(Payment).where(Payment.bank_receipt_id == receipt.id))
+            payments_result = await session.execute(
+                select(Payment).where(Payment.bank_receipt_id == receipt.id).execution_options(populate_existing=True)
+            )
             payments = list(payments_result.scalars().all())
             if not payments and old_payment_id:
-                payment = await session.get(Payment, old_payment_id)
+                payment = await session.get(Payment, old_payment_id, populate_existing=True)
                 payments = [payment] if payment and payment.bank_receipt_id == receipt.id else []
             affected_order_ids = {int(payment.order_id) for payment in payments if payment and payment.order_id}
+            await lock_order_ids(session, affected_order_ids)
             for payment in payments:
                 if not payment:
                     continue
@@ -712,7 +730,7 @@ class BankReceiptService:
                 await session.delete(payment)
             await session.flush()
             for order_id in affected_order_ids:
-                order = await session.get(Order, order_id)
+                order = await session.get(Order, order_id, populate_existing=True)
                 if order:
                     await OrderService._refresh_order_financials(session, order)
                     order.is_paid = order.balance_due <= BankReceiptService.EXACT_AMOUNT_TOLERANCE
@@ -741,10 +759,9 @@ class BankReceiptService:
 
     @staticmethod
     async def delete_receipt(session: AsyncSession, *, receipt_id: int) -> None:
-        receipt = await session.get(BankReceipt, receipt_id)
-        if not receipt:
-            raise ValueError("Bank receipt not found")
+        receipt = await lock_receipt(session, receipt_id)
         if receipt.matched_payment_id:
             raise ValueError("Cannot delete bank receipt linked to a payment; mark it as erroneous instead")
+        await BankMailArchive.retain_void(session, receipt)
         await session.delete(receipt)
         await session.commit()

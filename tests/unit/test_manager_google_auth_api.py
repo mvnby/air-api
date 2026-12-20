@@ -17,10 +17,10 @@ from models.tenancy import TenantScope
 from routers.manager_google_auth import (
     GOOGLE_OAUTH_STATE_TTL_SECONDS,
     _complete_analytics_google_oauth,
-    _oauth_owner_binding_is_active,
 )
 from routers.manager_google_auth import router as manager_google_auth_router
 from services.analytics_provider_types import AnalyticsProviderError
+from services.google_oauth_owner import oauth_owner_binding_is_active
 
 
 class _GoogleServiceStub:
@@ -63,7 +63,7 @@ async def google_auth_client(monkeypatch):
         )
 
     monkeypatch.setattr(
-        "routers.manager_google_auth.LegacyOwnerAuthGuard.state",
+        "services.google_oauth_owner.LegacyOwnerAuthGuard.state",
         _legacy_state,
     )
     app = FastAPI()
@@ -456,11 +456,11 @@ async def test_google_auth_owner_binding_rejects_demoted_staff(monkeypatch):
         )
 
     monkeypatch.setattr(
-        "routers.manager_google_auth.StaffUserService.get_by_id",
+        "services.google_oauth_owner.StaffUserService.get_by_id",
         fake_get_by_id,
     )
 
-    assert await _oauth_owner_binding_is_active(
+    assert await oauth_owner_binding_is_active(
         object(),
         {
             "auth_source": "staff",
@@ -482,11 +482,11 @@ async def test_google_auth_legacy_binding_is_revoked_by_staff_shadow(monkeypatch
         )
 
     monkeypatch.setattr(
-        "routers.manager_google_auth.LegacyOwnerAuthGuard.state",
+        "services.google_oauth_owner.LegacyOwnerAuthGuard.state",
         fake_state,
     )
 
-    assert await _oauth_owner_binding_is_active(
+    assert await oauth_owner_binding_is_active(
         object(),
         {
             "auth_source": "legacy",
@@ -509,11 +509,11 @@ async def test_google_auth_staff_binding_rejects_stale_auth_version(monkeypatch)
         )
 
     monkeypatch.setattr(
-        "routers.manager_google_auth.StaffUserService.get_by_id",
+        "services.google_oauth_owner.StaffUserService.get_by_id",
         fake_get_by_id,
     )
 
-    assert await _oauth_owner_binding_is_active(
+    assert await oauth_owner_binding_is_active(
         object(),
         {
             "auth_source": "staff_password",
@@ -558,11 +558,11 @@ async def test_google_auth_owner_binding_requires_active_system_membership(
             return _Result()
 
     monkeypatch.setattr(
-        "routers.manager_google_auth.StaffUserService.get_by_id",
+        "services.google_oauth_owner.StaffUserService.get_by_id",
         fake_get_by_id,
     )
 
-    assert await _oauth_owner_binding_is_active(
+    assert await oauth_owner_binding_is_active(
         _Session(),
         {
             "auth_source": "staff_password",

@@ -92,6 +92,30 @@ it('restores every board filter from the return URL and keeps its history positi
 });
 
 
+it('keeps the selected row and filters through view changes and restores the view on return', async () => {
+  window.history.replaceState({}, '', '/manager/orders?view=list&segment=b2b&groupBy=none&search=офис&workFilter=unpaid&filtersOpen=true');
+  const get = vi.spyOn(orderBoardApi, 'page').mockResolvedValue(response([order(1)]));
+  wrapper = mountDashboard(); await flushPromises();
+  const row = 'input[aria-label="Выбрать заказ #1"]';
+  await wrapper.get(row).setValue(true);
+  for (const [name, view] of [['Канбан', 'kanban'], ['Таблица', 'list']] as const) {
+    const button = wrapper.get(`button[aria-label="${name}"]`);
+    await button.trigger('click'); await flushPromises();
+    expect(button.attributes('aria-pressed')).toBe('true');
+    expect(get).toHaveBeenLastCalledWith(expect.objectContaining({ search: 'офис', segment: 'b2b', work_filter: 'unpaid' }));
+    expect(Object.fromEntries(new URLSearchParams(location.search))).toMatchObject({
+      view, segment: 'b2b', groupBy: 'none', search: 'офис', workFilter: 'unpaid',
+    });
+    expect(localStorage.getItem('manager_orders_view')).toBe(view);
+  }
+  expect(wrapper.get(row).element).toHaveProperty('checked', true);
+  wrapper.unmount();
+  localStorage.setItem('manager_orders_view', 'kanban');
+  wrapper = mountDashboard(); await flushPromises();
+  expect(wrapper.get('button[aria-label="Таблица"]').attributes('aria-pressed')).toBe('true');
+  expect(wrapper.get('input[type="search"]').element).toHaveProperty('value', 'офис');
+});
+
 describe('empty order columns by client type', () => {
   const action = 'Показать все типы клиентов';
 
@@ -297,6 +321,13 @@ it('retains list selection/export controls, server sorting and scoped group alia
   const checkbox = wrapper.get('input[aria-label="Выбрать заказ #1"]');
   await checkbox.setValue(true);
   expect(wrapper.text()).toContain('Экспорт 1');
+  await wrapper.get('button[aria-label="Поиск и фильтры"]').trigger('click');
+  const actions = wrapper.get('[role="group"][aria-label="Выбор и перенос заказов"]');
+  await actions.findAll('button').find(button => button.text() === 'Выбрать показанные')!.trigger('click');
+  expect(actions.text()).toContain('Экспорт 2');
+  await actions.findAll('button').find(button => button.text() === 'Снять выбор')!.trigger('click');
+  expect(actions.text()).not.toContain('Экспорт');
+  expect(checkbox.element).toHaveProperty('checked', false);
   const sortButton = wrapper.findAll('button').find(button => button.text().includes('Заказ и клиент'))!;
   await sortButton.trigger('click'); await flushPromises();
   expect(get).toHaveBeenLastCalledWith(expect.objectContaining({ sort: 'created_at_asc', page: 1 }));

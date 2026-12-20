@@ -31,6 +31,21 @@ describe('Kitlane design guide', () => {
     expect(guide.get('#guide-field-quantity').attributes()).toMatchObject({ type: 'number', inputmode: 'numeric', min: '1' })
   })
 
+  it('changes only the sample layout when switching the order view', async () => {
+    const guide = mount(DesignGuide)
+    const sample = guide.get('#order-view')
+    const url = location.href
+    const preference = localStorage.getItem('manager_orders_view')
+    await sample.get('button[aria-label="Таблица"]').trigger('click')
+    expect(sample.get('table').text()).toContain('Переговоры')
+    await sample.get('button[aria-label="Канбан"]').trigger('click')
+    expect(sample.find('table').exists()).toBe(false)
+    expect(sample.text()).toContain('Переговоры')
+    expect(location.href).toBe(url)
+    expect(localStorage.getItem('manager_orders_view')).toBe(preference)
+    guide.unmount()
+  })
+
   it('renders the actual Selection composition and keeps guide actions local', async () => {
     const guide = mount(DesignGuide)
     const actualPrice = guide.get('section[aria-labelledby="selection"] input')

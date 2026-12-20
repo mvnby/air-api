@@ -19,6 +19,7 @@ Production server intentionally runs from Docker images only (no git checkout in
    - `RUN_REPORT_LEGACY_LINKS=true`
    - `DRY_RUN=true`
 3. Manual commands on prod:
+   - System bank mail journal: use the [Manager archive preview and confirmation](mail-workspace.md#проверка-и-добавление-архива). Check counts before indexing saved notices. No payment replay or mailbox changes.
    - Report only:
      - `docker compose -f /opt/air-api/docker-compose.prod.yml exec -T app python3 scripts/report_legacy_tag_links.py`
    - Report CRM branch candidates (orders grouped by customer/address):

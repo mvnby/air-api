@@ -1,5 +1,6 @@
 """Explicit tender context and reversible associations, never business-record merges."""
-from sqlalchemy import or_
+from sqlalchemy import and_, or_
+from sqlalchemy.orm import Bundle, lazyload, load_only
 from sqlmodel import select
 
 from models import Customer, LeadSource, Order, OrderStatus
@@ -18,11 +19,11 @@ class TenderWorkflowService:
         return (model.tenant_id == scope.tenant_id) & (model.storefront_id == scope.storefront_id)
 
     @classmethod
-    async def order(cls, session, order_id, scope, *, lock=False):
+    async def order(cls, session, order_id, scope, *, lock=False, options=()):
         if lock and scope.demo_read_only:
             raise InboxError("Демонстрационный доступ: изменения запрещены", 403)
         order = await TenantEntityAccessService.get_order(session, order_id, tenant_scope=scope,
-            for_update=lock, populate_existing=lock)
+            for_update=lock, populate_existing=lock, options=options)
         if not order or order.lead_source not in (LeadSource.EMAIL, LeadSource.BELZAKUPKI):
             raise InboxError("Закупка не найдена", 404)
         if order.linked_order_id:
@@ -217,9 +218,20 @@ class TenderWorkflowService:
 
     @classmethod
     async def candidates(cls, session, *, order_id, tenant_scope, search=None, limit=20):
-        await cls.order(session, order_id, tenant_scope)
-        query = (select(Order).outerjoin(TenderWorkflowContext, TenderWorkflowContext.order_id == Order.id)
+        await cls.order(session, order_id, tenant_scope,
+            options=(lazyload("*"), load_only(Order.lead_source, Order.linked_order_id)))
+        # Context and order triage are both unique per order, so joining them
+        # preserves pagination and avoids separate lookups for every candidate.
+        candidate = Bundle("candidate", Order.id, Order.lead_source, Order.title,
+            Order.status, Order.closing_result, Order.technical_meta)
+        query = (select(candidate, TenderWorkflowContext, InboxTriageState)
+            .select_from(Order)
+            .outerjoin(TenderWorkflowContext, TenderWorkflowContext.order_id == Order.id)
+            .outerjoin(InboxTriageState, and_(InboxTriageState.entity_kind == "order",
+                InboxTriageState.entity_id == Order.id, cls.scope(InboxTriageState, tenant_scope)))
             .outerjoin(Customer, Customer.id == Order.customer_id)
+            .options(load_only(InboxTriageState.archived_at))
+            .execution_options(populate_existing=True)
             .where(TenantEntityAccessService.order_clause(tenant_scope),
                 TenantEntityAccessService.order_customer_clause(tenant_scope),
                 or_(TenderWorkflowContext.order_id.is_(None),
@@ -228,5 +240,5 @@ class TenderWorkflowService:
                 Order.id != order_id, Order.linked_order_id.is_(None)))
         if search and search.strip():
             query = query.where(LeadsInboxService.search_clause(search))
-        orders = (await session.execute(query.order_by(Order.created_at.desc(), Order.id.desc()).limit(min(100, limit)))).scalars().all()
-        return [await cls.identity(session, order, tenant_scope) for order in orders]
+        rows = await session.execute(query.order_by(Order.created_at.desc(), Order.id.desc()).limit(min(100, limit)))
+        return [cls.identity_value(order, context, state) for order, context, state in rows]

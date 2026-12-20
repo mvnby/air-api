@@ -40,10 +40,90 @@ beforeEach(() => {
 
 afterEach(() => {
   for (const wrapper of wrappers.splice(0)) wrapper.unmount();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
+const click = (wrapper: VueWrapper, label: string) =>
+  wrapper.findAll('button').find(button => button.text().includes(label))!.trigger('click');
+
 describe('LeadQualifyModal customer choice', () => {
+  it('removes previous candidates as soon as the phone changes', async () => {
+    vi.useFakeTimers();
+    const wrapper = mount(LeadQualifyModal, { props: { lead: lead as never } });
+    wrappers.push(wrapper);
+    await flushPromises();
+    expect(wrapper.text()).toContain(candidate.name);
+    await click(wrapper, 'Контакты и адрес');
+    const phone = wrapper.findAll('label').find(label => label.text().trim() === 'Телефон')!.get('input');
+    await phone.setValue('+375291112233');
+    expect(wrapper.text()).not.toContain(candidate.name);
+    expect(api.getManagerCustomers).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(api.getManagerCustomers).toHaveBeenLastCalledWith(1, 10, '+375 (29) 111-22-33');
+  });
+
+  it('ignores a late company match during the next UNP debounce', async () => {
+    vi.useFakeTimers();
+    let resolveOld!: (result: Awaited<ReturnType<typeof api.getManagerCustomers>>) => void;
+    vi.mocked(api.getManagerCustomers).mockImplementationOnce(() => new Promise(resolve => { resolveOld = resolve; }));
+    const company = { ...lead, customer_type: 'company', customer_inn: '123456789' };
+    const wrapper = mount(LeadQualifyModal, { props: { lead: company as never } });
+    wrappers.push(wrapper);
+    await click(wrapper, 'Реквизиты бизнеса');
+    await wrapper.get('input[placeholder="9 цифр"]').setValue('987654321');
+    resolveOld({ items: [{ ...candidate, name: 'Старая компания', inn: company.customer_inn, type: 'company' }] } as never);
+    await flushPromises();
+    expect(wrapper.text()).not.toContain('Старая компания');
+    expect(api.getManagerCustomers).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(api.getManagerCustomers).toHaveBeenLastCalledWith(1, 10, '987654321');
+  });
+
+  it('keeps the explicit choice when a type change supersedes a pending search', async () => {
+    vi.useFakeTimers();
+    const company = { ...lead, customer_type: 'company', customer_inn: '123456789' };
+    const wrapper = mount(LeadQualifyModal, { props: { lead: company as never } });
+    wrappers.push(wrapper);
+    await click(wrapper, 'Реквизиты бизнеса');
+    await wrapper.get('input[placeholder="9 цифр"]').setValue('987654321');
+    await click(wrapper, 'Физлицо');
+    await flushPromises();
+    await click(wrapper, candidate.name);
+    await vi.advanceTimersByTimeAsync(500);
+    await click(wrapper, 'Обслуживание');
+    await click(wrapper, 'В переговоры');
+    await flushPromises();
+    expect(api.patchManagerOrder).toHaveBeenCalledWith(lead.id, expect.objectContaining({ customer_id: candidate.id }));
+    expect(api.getManagerCustomers).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not start a pending customer search after closing the dialog', async () => {
+    vi.useFakeTimers();
+    const company = { ...lead, customer_type: 'company', customer_inn: '' };
+    const wrapper = mount(LeadQualifyModal, { props: { lead: company as never } });
+    wrappers.push(wrapper);
+    await click(wrapper, 'Реквизиты бизнеса');
+    await wrapper.get('input[placeholder="9 цифр"]').setValue('987654321');
+    await wrapper.get('button[aria-label="Закрыть квалификацию"]').trigger('click');
+    await vi.advanceTimersByTimeAsync(500);
+    expect(api.getManagerCustomers).not.toHaveBeenCalled();
+  });
+
+  it('releases the branch picker if loading the chosen customer fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(api.getManagerCustomerBranches).mockRejectedValueOnce(new Error('offline'));
+    const wrapper = mount(LeadQualifyModal, { props: { lead: lead as never } });
+    wrappers.push(wrapper);
+    await flushPromises();
+    await click(wrapper, candidate.name);
+    await click(wrapper, 'Филиал и объект');
+    await flushPromises();
+    expect(api.getManagerCustomerBranches).toHaveBeenCalledWith(candidate.id);
+    expect(wrapper.get('select').attributes('disabled')).toBeUndefined();
+    expect(wrapper.text()).not.toContain('Загрузка филиалов');
+  });
+
   it('shows a fuzzy search result as a candidate and links only after explicit selection', async () => {
     const wrapper = mount(LeadQualifyModal, { props: { lead: lead as never } });
     wrappers.push(wrapper);

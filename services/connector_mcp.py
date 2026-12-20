@@ -1,16 +1,18 @@
 """Official MCP Streamable HTTP transport with live bearer authorization."""
 
+import asyncio
 import logging
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
+from copy import deepcopy
 from urllib.parse import urlsplit
 
 from fastapi import HTTPException
 from mcp.server.lowlevel import Server
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from mcp.server.transport_security import TransportSecuritySettings
-from mcp.types import CallToolResult, TextContent
+from mcp.types import CallToolResult, TextContent, Tool
 from mcp.shared.exceptions import McpError
 from mcp.types import ErrorData
 from pydantic import ValidationError
@@ -84,6 +86,8 @@ class ConnectorMCPApplication:
 
     def __init__(self, *, session_factory: Callable = async_session_maker):
         self.session_factory = session_factory
+        self._tool_definitions: list[Tool] | None = None
+        self._tool_definitions_lock = asyncio.Lock()
         self.server = Server("kitlane", version="1.7.0", instructions=(
             "Use Kitlane to read accessible CRM/equipment records, save incoming requests, manage personal tasks and prepare maintenance findings/drafts. "
             "Commercial consent and repair execution remain separate; do not infer prices or completed work. "
@@ -123,8 +127,15 @@ class ConnectorMCPApplication:
         async with self.session_manager.run():
             yield
 
-    async def _list_tools(self):
-        return [tool.definition() for tool in TOOLS.values()]
+    async def _list_tools(self) -> list[Tool]:
+        # Only the static registry is shared. Authorization stays request-scoped.
+        async with self._tool_definitions_lock:
+            if self._tool_definitions is None:
+                self._tool_definitions = await run_in_threadpool(
+                    lambda: [tool.definition() for tool in TOOLS.values()]
+                )
+        # The SDK retains mutable Tool objects, including nested schemas and scopes.
+        return await run_in_threadpool(deepcopy, self._tool_definitions)
 
     async def _resource_access(self):
         token = _bearer.get()

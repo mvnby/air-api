@@ -20,6 +20,7 @@ from services.catalog_invalidation_commit_service import (
     CatalogInvalidationCommitService,
 )
 from services.catalog_mutation_contracts import CatalogMutationBatch
+from services.media_content import read_image_body, read_local_media
 from services.media_storage_service import ProductMediaStorage, get_product_media_storage
 from services.product_image_processing_contract import (
     CATALOG_VARIANT_TYPES,
@@ -560,8 +561,8 @@ class ProductImageVariantService:
     @staticmethod
     async def _source_content_for_url(url: str) -> bytes | None:
         source_path = ProductImageVariantService._local_media_path_for_url(url)
-        if source_path and source_path.exists():
-            return source_path.read_bytes()
+        if source_path:
+            return await read_local_media(source_path)
         if ProductImageVariantService._is_configured_remote_media_url(url):
             return await ProductImageVariantService._download_remote_media_content(url)
         return None
@@ -585,20 +586,14 @@ class ProductImageVariantService:
     @staticmethod
     async def _download_remote_media_content(url: str) -> bytes:
         async with httpx.AsyncClient(timeout=SOURCE_IMAGE_TIMEOUT_SECONDS, follow_redirects=True) as client:
-            response = await client.get(url, headers={"Accept": "image/*"})
-            response.raise_for_status()
-            content_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
-            if content_type and not content_type.startswith("image/"):
-                raise ValueError("Remote source is not an image")
-            content_length = response.headers.get("content-length")
-            if content_length and int(content_length) > MAX_SOURCE_IMAGE_BYTES:
-                raise ValueError("Remote source image is too large")
-            content = response.content
-            if not content:
-                raise ValueError("Remote source image is empty")
-            if len(content) > MAX_SOURCE_IMAGE_BYTES:
-                raise ValueError("Remote source image is too large")
-            return content
+            async with client.stream("GET", url, headers={"Accept": "image/*"}) as response:
+                response.raise_for_status()
+                content_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+                if content_type and not content_type.startswith("image/"):
+                    raise ValueError("Remote source is not an image")
+                return await read_image_body(
+                    response, max_bytes=MAX_SOURCE_IMAGE_BYTES, label="Remote source image",
+                )
 
     @staticmethod
     def _image_size(content: bytes) -> tuple[int | None, int | None]:
