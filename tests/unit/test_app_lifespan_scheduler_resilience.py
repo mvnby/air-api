@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 import core.app_lifespan as app_lifespan
+from services.runtime_lock_service import RuntimeLock
 
 
 class FakeRuntimeLock:
@@ -382,6 +383,50 @@ async def test_active_scheduler_shutdown_fail_stops_before_cancel_and_unlock(
     assert events == ["fail_stop", "scheduler_cancel", "lock_release"]
     assert runtime_lock.release_calls == 1
     assert app.state.scheduler_work_started is False
+
+
+@pytest.mark.asyncio
+async def test_shutdown_fail_stops_while_failed_probe_invalidates_connection(monkeypatch):
+    fail_stop = _enable_scheduler(monkeypatch)
+    monkeypatch.setattr(app_lifespan, "_scheduler_lock_check_seconds", lambda: 0.001)
+    monkeypatch.setattr(app_lifespan, "_scheduler_lock_probe_timeout_seconds", lambda: 3)
+    invalidating = asyncio.Event()
+
+    async def invalidate():
+        invalidating.set()
+        await asyncio.Event().wait()
+
+    connection = SimpleNamespace(
+        closed=False,
+        execute=AsyncMock(side_effect=ConnectionError("probe failed")),
+        invalidate=invalidate,
+        close=AsyncMock(),
+    )
+    runtime_lock = RuntimeLock("mvn:scheduler", connection, True, "test lock acquired")
+    monkeypatch.setattr(
+        app_lifespan.RuntimeLockService,
+        "wait_until_acquired",
+        AsyncMock(return_value=runtime_lock),
+    )
+    monkeypatch.setattr(
+        app_lifespan,
+        "_resume_catalog_import_jobs",
+        AsyncMock(return_value=True),
+    )
+    _, cancelled = _install_controllable_scheduler(monkeypatch)
+    cancelled_at_fail_stop = []
+    fail_stop.side_effect = lambda: cancelled_at_fail_stop.append(cancelled[0].is_set())
+    app = SimpleNamespace(state=SimpleNamespace())
+
+    async with app_lifespan.app_lifespan(app):
+        await asyncio.wait_for(invalidating.wait(), timeout=1)
+        assert not runtime_lock.acquired
+        assert app.state.scheduler_work_started
+        fail_stop.assert_not_called()
+
+    fail_stop.assert_called_once_with()
+    assert cancelled_at_fail_stop == [False]
+    assert cancelled[0].is_set()
 
 
 @pytest.mark.asyncio
