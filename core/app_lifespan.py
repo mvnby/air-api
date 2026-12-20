@@ -437,20 +437,15 @@ async def _stop_scheduler_supervisor(app: FastAPI) -> None:
     if supervisor_task is None:
         return
 
-    runtime_lock = getattr(app.state, "scheduler_runtime_lock", None)
-    scheduler_work_started = bool(
+    # A failed probe clears lock.acquired before awaiting connection cleanup.
+    # Scheduler threads may still be running if shutdown interrupts that wait.
+    if (
         getattr(app.state, "scheduler_work_started", False)
-    )
-    scheduler_ownership_active = bool(
-        scheduler_work_started
-        and runtime_lock is not None
-        and runtime_lock.acquired
         and not getattr(app.state, "scheduler_fail_stop_initiated", False)
-    )
-    if scheduler_ownership_active:
+    ):
         logger.critical(
-            "Scheduler loop is active during application shutdown; "
-            "terminating the process before releasing runtime ownership."
+            "Scheduler work may still be active during application shutdown; "
+            "terminating the process before cleanup."
         )
         app.state.scheduler_fail_stop_initiated = True
         try:
