@@ -263,16 +263,18 @@ scheduler probes that connection at least every five seconds while it runs; a
 probe is bounded to three seconds so a blackholed backend also stops the current
 loop. Ownership loss, a probe deadline, or an unexpected scheduler-loop exit is
 fail-stop: the API process records `faulted`, cancels the loop, and immediately
-sends itself `SIGKILL`. Docker restarts the container, which also guarantees that
-threads and subprocesses such as an in-flight backup cannot survive as a second
-scheduler owner. This is the safe temporary boundary until scheduler jobs move
+exits with `os._exit(137)`. The communications worker uses the same exit path
+when it cannot stop safely. A self-directed `SIGKILL` can leave container PID 1
+alive with a stopped scheduler. Docker restarts the container so threads and
+subprocesses such as an in-flight backup cannot survive as a second scheduler
+owner. This is the safe temporary boundary until scheduler jobs move
 to a dedicated service with durable per-job fencing. A new owner holds the lock
 through a minimum twelve-second fencing grace before starting loops. Deployment
 also bounds scheduler-owner container shutdown to five seconds before Docker
 force-kills it. The fencing delay is therefore longer than both that kill
 deadline and the previous release's default shutdown/liveness window, including
 the first rollout where the old image does not yet have shutdown fail-stop.
-Normal application shutdown also sends `SIGKILL` before cancellation or runtime
+Normal application shutdown also exits immediately before cancellation or runtime
 lock release once scheduler work has started. This applies even when the asyncio
 task already looks done or cancelled: cancellation of an `asyncio.to_thread`
 call does not stop its worker thread, and a cooperative unlock could otherwise
@@ -287,6 +289,15 @@ Lowering the polling delay cannot shorten that safety window. Scheduler locking
 is fail-closed:
 `RUNTIME_DB_LOCKS_ENABLED=false` or a non-PostgreSQL database keeps scheduler
 loops stopped instead of permitting multiple owners.
+
+After an unplanned container restart on `zakup`, check the active slot and
+`127.0.0.1:18080/api/ready` separately. Docker can reassign the app IP while
+nginx retains its previous address. If the primary slot is ready but the
+proxy returns 502, verify the upstream matches the active service and compare
+the failed upstream IP with the current container IP. Under the deployment
+lock, recheck the role and slot, then run `nginx -t` and, on success,
+`nginx -s reload` inside `api-proxy`. Verify local and public readiness and
+repeat the strict HA audit.
 
 Catalog import startup is conservative: it may schedule a `queued` job only
 when the database contains no `running` job. A `running` job is never

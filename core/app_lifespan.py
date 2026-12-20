@@ -1,6 +1,4 @@
 import asyncio
-import os
-import signal
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
@@ -9,6 +7,7 @@ from fastapi import FastAPI
 from core.config import settings
 from core.database import async_session_maker, init_db
 from core.logger import logger
+from core.runtime_controls import fail_stop_process
 from services.runtime_lock_service import RuntimeLockService
 
 
@@ -81,7 +80,7 @@ def _scheduler_runtime_fail_stop() -> None:
     logger.critical(
         "Scheduler runtime entered a fatal state; terminating the process for fencing."
     )
-    os.kill(os.getpid(), signal.SIGKILL)
+    fail_stop_process()
 
 
 def _set_scheduler_runtime_snapshot(
@@ -460,7 +459,7 @@ async def _stop_scheduler_supervisor(app: FastAPI) -> None:
             logger.exception(
                 "Scheduler shutdown fail-stop callback returned an error."
             )
-        # SIGKILL never returns in production. Keeping this fallback makes the
+        # os._exit never returns in production. Keeping this fallback makes the
         # shutdown sequence testable with an injected callback while preserving
         # the critical ordering: fail-stop first, then cancellation and unlock.
         logger.critical(
