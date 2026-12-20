@@ -443,3 +443,88 @@ async def test_market_reads_delegated_inventory_with_the_scoped_gias_identity(mo
     fetch.return_value = httpx.Response(200, json={**body, "documents_source_url": "https://goszakupki.by/request/view/888"})
     with pytest.raises(ValueError, match="inventory reference"):
         await market_original_inventory(publication)
+
+
+@pytest.mark.asyncio
+async def test_archive_only_expired_matching_notices_for_one_month(database):
+    profile = TenderSearchProfile(name="Вентиляция", included_directions=["ventilation"])
+    async with database.begin() as session:
+        session.add(TenantTenderModule(tenant_id=11, entitled=True, enabled=True, version=1,
+                                       profiles=[profile.model_dump(mode="json")]))
+    now = datetime.now(timezone.utc)
+    await put(database, (None, 1), *[
+        {**notice(number, "Монтаж вентиляции", active=days <= 0), "deadline_at": now - timedelta(days=days)}
+        for number, days in ((1, 1), (2, 9), (3, 31), (4, -1))
+    ], notice(5, "Монтаж вентиляции", active=False))
+    scope = TenantScope(tenant_id=11, storefront_id=11)
+    async with database() as session:
+        result = await TenderMarketService.list(
+            session, scope, desired="archive", profile_name=None, before_id=None, settings_version=None, limit=30,
+        )
+        assert [row.source_url.split("/")[-1] for row in result.items] == ["2", "1"]
+        assert all(not row.crm_link for row in result.items)
+        with pytest.raises(TenderModuleError):
+            await TenderMarketService.visible_publication(session, scope, result.items[0].id)
+        assert not list(await session.scalars(select(Order)))
+
+
+@pytest.mark.asyncio
+async def test_replay_survives_partial_sweep_interrupted_by_outage(database, monkeypatch):
+    monkeypatch.setattr(tender_market_sync_service, "async_session_maker", database)
+    async with database.begin() as session:
+        checkpoint = await session.get(TenderMarketCheckpoint, 1)
+        checkpoint.monitor = {"history_replayed": True}
+        checkpoint.completed_at = datetime.now(timezone.utc) - timedelta(days=3)
+        checkpoint.cursor = "ordinary"
+    fetch = AsyncMock(side_effect=[
+        MarketPageInput(items=[], has_more=False),
+        MarketPageInput(items=[], history_days=30, next_cursor="replay", has_more=True),
+        MarketPageInput(items=[], history_days=30, has_more=False),
+        MarketPageInput(items=[], has_more=False),
+    ])
+    monkeypatch.setattr(tender_market_sync_service, "_pull_page", fetch)
+    for _ in range(3):
+        assert await TenderMarketSyncService.run_scheduled_sync()
+    assert [call.args for call in fetch.await_args_list] == [("ordinary",), (None,), ("replay",), (None,)]
+    assert [call.kwargs for call in fetch.await_args_list] == [{}, {"recover": True}, {}, {}]
+
+
+@pytest.mark.asyncio
+async def test_health_empty_page_alert_once_recover_once_and_scope(database, monkeypatch):
+    from services import tender_monitor as monitor
+
+    now = datetime.now(timezone.utc)
+    monkeypatch.setattr(monitor, "async_session_maker", database)
+    alert = AsyncMock(return_value=True)
+    monkeypatch.setattr(monitor, "_alert", alert)
+    async with database.begin() as session:
+        assert await TenderMarketSyncService.store_page(session, (None, 1), MarketPageInput(
+            items=[], has_more=False, source_health=[
+                dict(source="goszakupki_by", state="blocked", extra="redact"),
+                dict(source="gias_by", state="ok", last_success_at=now),
+                dict(source="butb_by", state="ok", last_success_at=now - timedelta(hours=3)),
+                dict(source="invalid", state="failed"),
+            ],
+        ))
+    for _ in range(2):
+        await monitor._record("import", False, (11, 12))
+    alert.assert_not_awaited()
+    for _ in range(3):
+        await monitor._record("import", False, (11, 12))
+    alert.assert_awaited_once_with("import", True)
+    async with database() as session:
+        status = (await session.get(TenderMarketCheckpoint, 1)).monitor
+        assert "redact" not in str(status)
+        health = monitor.market_health(status, TenantScope(11, 12, True), now)
+        assert health["import_health"].failing and not health["sync_failing"]
+        assert [item.state for item in health["source_health"]] == ["blocked", "ok", "stale"]
+        for scope in (TenantScope(11, 13, True), TenantScope(11, 12), TenantScope(12, 12)):
+            assert "import_health" not in monitor.market_health(status, scope, now)
+    await monitor._record("import", True, (11, 12))
+    await monitor._record("import", True, (11, 12))
+    assert alert.await_count == 2
+    alert.assert_awaited_with("import", False)
+    async with database() as session:
+        status = (await session.get(TenderMarketCheckpoint, 1)).monitor
+        health = monitor.market_health(status, TenantScope(11, 12, True), now)
+        assert health["import_health"].last_success_at and not health["import_health"].failing

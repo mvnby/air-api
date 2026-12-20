@@ -681,6 +681,11 @@ async def load_tender_document(
                 identity["origin"] = "source"
             except (SourceDocumentInventoryUnavailable, SourceDocumentNotFound, httpx.HTTPError, RuntimeError):
                 saved = await _read_saved_original(session, scope, **identity)
+                if saved is None and review and review.alternate_saved_reference:
+                    alternate = {**identity, "source_reference": review.alternate_saved_reference}
+                    saved = await _read_saved_original(session, scope, **alternate)
+                    if saved:
+                        identity = alternate
                 if saved is None:
                     return TenderDocumentReadResult(
                         **identity, status="unavailable", diagnostics=["Оригинал недоступен через источник закупки."]

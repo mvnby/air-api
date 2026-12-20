@@ -30,7 +30,7 @@ export class ManagerTenderModuleService {
      * @throws ApiError
      */
     public static listManagerTenderMarket(
-        desired: 'match' | 'review' = 'match',
+        desired: 'match' | 'review' | 'archive' = 'match',
         profile?: (string | null),
         beforeId?: (number | null),
         settingsVersion?: (number | null),

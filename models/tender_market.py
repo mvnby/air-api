@@ -36,3 +36,4 @@ class TenderMarketCheckpoint(SQLModel, table=True):
     cursor: str | None = Field(default=None, sa_column=Column(String(2048), nullable=True))
     generation: int = Field(default=1, sa_column=Column(Integer, nullable=False))
     completed_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True), nullable=True))
+    monitor: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False, server_default="{}"))

@@ -56,9 +56,12 @@
   --kitlane-control-pad-compact: 0.4rem 0.625rem;
   --kitlane-control-gap: 0.35rem;
   --kitlane-control-gap-compact: 0.25rem;
-  --kitlane-control-focus: var(--kitlane-accent-text);
   --kitlane-control-danger: #b42328;
   --kitlane-control-success: #166534;
+}
+/* The guide can switch theme below :root. Resolve the focus color there too. */
+:root, .dark {
+  --kitlane-control-focus: var(--kitlane-accent-text);
 }
 .dark {
   --kitlane-control-danger: #fca5a5;

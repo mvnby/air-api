@@ -4,7 +4,7 @@ import hashlib
 import re
 from urllib.parse import parse_qs, urlencode, urlsplit
 
-GOS_KINDS = r"marketing|etrade|request|single-source|single-source-reference|limited"
+GOS_KINDS = r"marketing|etrade|request|single-source|single-source-reference|limited|auction|other|two-stage-first|two-stage-second"
 
 
 def procurement_native_fingerprint(*, source: str, external_id: str) -> str:

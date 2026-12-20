@@ -53,10 +53,12 @@ async def test_belzakupki_retries_only_a_read_timeout_for_the_same_page(
         return httpx.Response(status, json=page)
 
     async_client = httpx.AsyncClient
-    monkeypatch.setattr(
-        "services.belzakupki_import_service.httpx.AsyncClient",
-        lambda **kwargs: async_client(transport=httpx.MockTransport(handle), **kwargs),
-    )
+
+    def direct_client(**kwargs):
+        assert kwargs.get("trust_env") is False
+        return async_client(transport=httpx.MockTransport(handle), **kwargs)
+
+    monkeypatch.setattr("services.belzakupki_http.httpx.AsyncClient", direct_client)
     monkeypatch.setattr("asyncio.sleep", AsyncMock())
 
     if expected_error is None:

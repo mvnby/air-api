@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy import and_, case, or_, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,7 +18,13 @@ def _source_priority(publication):
     )
 
 
-def _with_current_gias_mirror(query, now: datetime):
+def _in_window(publication, now: datetime, archive: bool):
+    if archive:
+        return and_(publication.deadline_at <= now, publication.deadline_at > now - timedelta(days=30))
+    return and_(publication.active.is_(True), or_(publication.deadline_at.is_(None), publication.deadline_at > now))
+
+
+def _with_current_gias_mirror(query, now: datetime, *, archive: bool = False):
     publication = TenderMarketPublication
     reference = aliased(publication)
     mirror = aliased(publication)
@@ -29,8 +35,7 @@ def _with_current_gias_mirror(query, now: datetime):
             publication.lot_snapshot["lot_inventory_complete"].as_boolean().is_not(True),
             reference.source == "gias_by",
             reference.canonical_url == publication.canonical_url,
-            reference.active.is_(True),
-            (reference.deadline_at.is_(None)) | (reference.deadline_at > now),
+            _in_window(reference, now, archive),
             reference.seen_generation == publication.seen_generation,
             reference.provider_updated_at >= publication.provider_updated_at,
             reference.lot_snapshot["lot_inventory_complete"].as_boolean().is_(True),
@@ -102,26 +107,30 @@ class TenderMarketDAO:
 
     @staticmethod
     async def candidates(
-        session: AsyncSession, *, before_id: int | None, now: datetime, limit: int,
+        session: AsyncSession, *, before_id: int | None, now: datetime, limit: int, archive: bool = False,
     ) -> list[tuple[TenderMarketPublication, TenderMarketPublication | None]]:
         publication = TenderMarketPublication
         alternative = aliased(publication)
         priority = _source_priority(publication)
         alternative_priority = _source_priority(alternative)
-        preferred = select(alternative.id).where(
-            alternative.canonical_url == publication.canonical_url, alternative.active.is_(True),
-            (alternative.deadline_at.is_(None)) | (alternative.deadline_at > now),
+        better = and_(
+            _in_window(alternative, now, archive),
             or_(alternative_priority < priority, and_(
                 alternative_priority == priority, alternative.id > publication.id,
             )),
+        )
+        if archive:
+            # A mirror may already carry an extension to the submission deadline.
+            better = or_(better, _in_window(alternative, now, False))
+        preferred = select(alternative.id).where(
+            alternative.canonical_url == publication.canonical_url, better,
         ).correlate(publication)
         conditions = (
-            publication.active.is_(True),
-            (publication.deadline_at.is_(None)) | (publication.deadline_at > now),
+            _in_window(publication, now, archive),
             ~preferred.exists(),
         )
         query = select(publication).where(*conditions)
         if before_id is not None:
             query = query.where(publication.id < before_id)
-        query = _with_current_gias_mirror(query.order_by(publication.id.desc()).limit(limit), now)
+        query = _with_current_gias_mirror(query.order_by(publication.id.desc()).limit(limit), now, archive=archive)
         return list((await session.execute(query)).tuples())

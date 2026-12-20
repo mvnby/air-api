@@ -92,6 +92,30 @@ it('restores every board filter from the return URL and keeps its history positi
 });
 
 
+it('keeps the selected row and filters through view changes and restores the view on return', async () => {
+  window.history.replaceState({}, '', '/manager/orders?view=list&segment=b2b&groupBy=none&search=офис&workFilter=unpaid&filtersOpen=true');
+  const get = vi.spyOn(orderBoardApi, 'page').mockResolvedValue(response([order(1)]));
+  wrapper = mountDashboard(); await flushPromises();
+  const row = 'input[aria-label="Выбрать заказ #1"]';
+  await wrapper.get(row).setValue(true);
+  for (const [name, view] of [['Канбан', 'kanban'], ['Таблица', 'list']] as const) {
+    const button = wrapper.get(`button[aria-label="${name}"]`);
+    await button.trigger('click'); await flushPromises();
+    expect(button.attributes('aria-pressed')).toBe('true');
+    expect(get).toHaveBeenLastCalledWith(expect.objectContaining({ search: 'офис', segment: 'b2b', work_filter: 'unpaid' }));
+    expect(Object.fromEntries(new URLSearchParams(location.search))).toMatchObject({
+      view, segment: 'b2b', groupBy: 'none', search: 'офис', workFilter: 'unpaid',
+    });
+    expect(localStorage.getItem('manager_orders_view')).toBe(view);
+  }
+  expect(wrapper.get(row).element).toHaveProperty('checked', true);
+  wrapper.unmount();
+  localStorage.setItem('manager_orders_view', 'kanban');
+  wrapper = mountDashboard(); await flushPromises();
+  expect(wrapper.get('button[aria-label="Таблица"]').attributes('aria-pressed')).toBe('true');
+  expect(wrapper.get('input[type="search"]').element).toHaveProperty('value', 'офис');
+});
+
 describe('empty order columns by client type', () => {
   const action = 'Показать все типы клиентов';
 

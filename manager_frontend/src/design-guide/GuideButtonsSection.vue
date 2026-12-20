@@ -1,7 +1,15 @@
 <script setup lang="ts">
 import { ArrowRight, Check, Pencil, Plus, Trash2 } from 'lucide-vue-next'
 import { onMounted, onUnmounted, ref } from 'vue'
+import type { DashboardView } from '../api'
+import OrdersViewToggle from '../components/orders/OrdersViewToggle.vue'
 import KitlaneActionButton from '../components/ui/KitlaneActionButton.vue'
+
+const orderView = ref<DashboardView>('kanban')
+const sampleOrders = [
+  { id: 1, stage: 'Переговоры' },
+  { id: 2, stage: 'Работы' },
+]
 
 const densities = [
   { id: 'normal', label: 'Обычная', use: 'В отдельной форме или диалоге.' },
@@ -145,6 +153,28 @@ onUnmounted(() => observer?.disconnect())
       </ul>
       <p role="status" class="sr-only">{{ lastAction ? 'Нажата кнопка: ' + lastAction.label + '. Тестовые данные не сохраняются.' : '' }}</p>
       <a class="kitlane-link" href="#selection">К примеру строки предложения</a>
+    </div>
+
+    <div id="order-view" class="buttons-panel">
+      <h3>5. Переключение вида заказов</h3>
+      <p>В «Заказах» откройте «Поиск и фильтры». Здесь тот же переключатель меняет вид двух демонстрационных заказов.</p>
+      <OrdersViewToggle v-model="orderView" />
+      <div v-if="orderView === 'kanban'" class="grid grid-cols-2 gap-2">
+        <div v-for="order in sampleOrders" :key="order.id" class="button-example">
+          <h4>{{ order.stage }}</h4>
+          <span class="text-sm">Заказ № {{ order.id }}</span>
+        </div>
+      </div>
+      <table v-else class="text-left text-sm" aria-label="Пример заказов">
+        <thead><tr><th>Заказ</th><th>Этап</th></tr></thead>
+        <tbody>
+          <tr v-for="order in sampleOrders" :key="order.id">
+            <td>№ {{ order.id }}</td><td>{{ order.stage }}</td>
+          </tr>
+        </tbody>
+      </table>
+      <p>Галочка и заливка показывают выбранный вид. У этой кнопки <code>aria-pressed="true"</code>. Перемещайтесь между кнопками клавишей Tab. Нажмите Enter или пробел, чтобы сменить вид.</p>
+      <p>Вкладки переключают колонки мобильного канбана. Ссылка открывает другой заказ.</p>
     </div>
   </section>
 </template>

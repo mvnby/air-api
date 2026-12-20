@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { ManagerTenderModuleService, type TenderMarketItem, type TenderMarketResults } from '../client';
+import { ManagerTenderModuleService, type TenderMarketItem, type TenderMarketResults, type TenderSourceHealth } from '../client';
+import KitlaneActionButton from '../components/ui/KitlaneActionButton.vue';
 import TenderMarketEvidencePanel from '../features/tenders/TenderMarketEvidencePanel.vue';
 import { openManagerChild, replaceManagerLocation, returnToManager } from '../services/manager-navigation-history';
 import { orderPageUrl } from '../services/order-navigation';
@@ -11,7 +12,13 @@ const params = new URLSearchParams(window.location.search);
 const fromInbox = params.get('from') === 'inbox';
 const inboxReturn = window.history.state?.managerReturn?.href;
 const inboxPath = typeof inboxReturn === 'string' && inboxReturn.split('?')[0] === '/manager/leads' ? inboxReturn : '/manager/leads?source=belzakupki';
-const mode = ref<'match' | 'review'>(params.get('show') === 'review' ? 'review' : 'match');
+const modes = [
+  { value: 'match', label: 'Подходят' },
+  { value: 'review', label: 'На проверке' },
+  { value: 'archive', label: 'Архив' },
+] as const;
+const mode = ref(modes.find((item) => item.value === params.get('show'))?.value ?? 'match');
+const archive = computed(() => mode.value === 'archive');
 const profile = ref((params.get('profile') || '').slice(0, 96));
 const rows = ref<TenderMarketItem[]>([]);
 const result = ref<TenderMarketResults | null>(null);
@@ -24,6 +31,13 @@ const portalName: Record<string, string> = {
   gias_by: 'ГИАС',
   icetrade_by: 'ICETRADE',
   butb_by: 'БУТБ',
+};
+const sourceWarning: Record<TenderSourceHealth['state'], string> = {
+  ok: '',
+  blocked: 'Доступ заблокирован',
+  failed: 'Ошибка поиска',
+  stale: 'Данные устарели',
+  unknown: 'Состояние неизвестно',
 };
 const crmPath = (link: NonNullable<TenderMarketItem['crm_link']>) => link.kind === 'incoming'
   ? `/manager/leads?kind=order&itemId=${link.id}&from=market` : orderPageUrl(link.id, window.location.pathname + window.location.search);
@@ -67,8 +81,8 @@ async function load(more = false) {
 
 watch([mode, profile], () => {
   const url = new URL(window.location.href);
-  if (url.pathname === '/manager/tenders') {
-    if (mode.value === 'review') url.searchParams.set('show', 'review'); else url.searchParams.delete('show');
+  if (url.pathname === '/manager/tenders' || url.pathname === '/manager/tenders/') {
+    if (mode.value === 'match') url.searchParams.delete('show'); else url.searchParams.set('show', mode.value);
     if (profile.value) url.searchParams.set('profile', profile.value); else url.searchParams.delete('profile');
     replaceManagerLocation(url.pathname + url.search);
   }
@@ -85,12 +99,14 @@ onBeforeUnmount(() => { version++; });
       <a v-if="canManageSettings" href="/manager/settings?tab=modules" @click.exact.prevent="openManagerChild('/manager/settings?tab=modules')" class="text-sm font-semibold text-brand-700 underline">Настройки поиска</a>
     </header>
     <div class="flex flex-wrap items-end gap-3">
-      <div class="flex gap-2" aria-label="Выдача тендеров">
-        <button type="button" class="btn-mini-outline" :aria-pressed="mode === 'match'" @click="mode = 'match'">Подходят</button>
-        <button type="button" class="btn-mini-outline" :aria-pressed="mode === 'review'" @click="mode = 'review'">На проверке</button>
+      <div class="flex flex-wrap gap-2" role="group" aria-label="Выдача тендеров">
+        <KitlaneActionButton v-for="item in modes" :key="item.value" density="compact"
+          :variant="mode === item.value ? 'primary' : 'neutral'" :aria-pressed="mode === item.value"
+          @click="mode = item.value">{{ item.label }}</KitlaneActionButton>
       </div>
-      <label v-if="result?.profile_names.length" class="min-w-[12rem] text-sm">Профиль
-        <select v-model="profile" class="field-input mt-1">
+      <label v-if="result?.profile_names.length" class="kitlane-field kitlane-field--compact max-w-full">
+        <span class="kitlane-label">Профиль</span>
+        <select v-model="profile" class="kitlane-control kitlane-control--compact">
           <option value="">Все профили</option>
           <option v-for="name in result.profile_names" :key="name" :value="name">{{ name }}</option>
         </select>
@@ -98,27 +114,51 @@ onBeforeUnmount(() => { version++; });
     </div>
     <p v-if="loading" role="status" class="text-sm text-slate-500">Проверяем публикации по профилю…</p>
     <p v-if="error" role="alert" class="text-sm text-red-700">{{ error }}</p>
-    <button v-if="error" type="button" class="btn-mini-outline" @click="load()">Обновить</button>
-    <p v-if="result?.syncing" class="text-xs text-slate-500">Обновляется лента источников.</p>
-    <p v-if="result?.last_sync_at" class="text-xs text-slate-500">Лента сверена {{ formatSync(result.last_sync_at) }}</p>
+    <KitlaneActionButton v-if="error" density="compact" @click="load()">Обновить</KitlaneActionButton>
+    <section v-if="!error && result && (result.source_health?.length || result.last_sync_at || result.syncing || result.sync_failing || result.import_health)"
+      aria-label="Обновление тендеров" class="kitlane-hint space-y-2">
+      <template v-if="result.source_health?.length">
+        <p class="font-semibold">Последний успешный поиск по площадкам</p>
+        <dl class="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <div v-for="entry in result.source_health" :key="entry.source">
+            <dt class="font-semibold">{{ portalName[entry.source] }}</dt>
+            <dd>{{ entry.last_success_at ? formatSync(entry.last_success_at) : 'Нет данных' }}</dd>
+            <dd v-if="sourceWarning[entry.state]" class="kitlane-hint font-semibold" data-state="error">{{ sourceWarning[entry.state] }}</dd>
+          </div>
+        </dl>
+      </template>
+      <div class="flex flex-wrap gap-x-4 gap-y-1">
+        <span v-if="result.last_sync_at">Последний полный обход {{ formatSync(result.last_sync_at) }}</span>
+        <span v-if="result.sync_failing" class="kitlane-hint font-semibold" data-state="error">Не удалось обновить ленту</span>
+        <span v-else-if="result.syncing">Идёт обновление ленты</span>
+        <span v-if="result.import_health">
+          Последний успешный импорт во входящие {{ result.import_health.last_success_at ? formatSync(result.import_health.last_success_at) : '— нет данных' }}
+          <strong v-if="result.import_health.failing" class="kitlane-hint" data-state="error"> · Ошибка импорта</strong>
+        </span>
+        <span>Время по Минску</span>
+      </div>
+    </section>
+    <p v-if="archive" class="kitlane-hint">Здесь собраны процедуры с истёкшим сроком подачи предложений.</p>
     <div v-if="!error && !loading && !rows.length" class="text-sm text-slate-500">
       {{ result?.last_sync_at ? 'В этой части выдачи нет подходящих публикаций.' : 'Публикации появятся после синхронизации источника.' }}
     </div>
     <ul v-if="rows.length" class="space-y-2">
       <li v-for="row in rows" :key="row.id" class="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-        <a v-if="publicationUrl(row.source_url)" :href="publicationUrl(row.source_url)" target="_blank" rel="noopener noreferrer" class="break-words font-semibold text-brand-700 underline">{{ row.title }}</a>
+        <a v-if="!archive && publicationUrl(row.source_url)" :href="publicationUrl(row.source_url)" target="_blank" rel="noopener noreferrer" class="break-words font-semibold text-brand-700 underline">{{ row.title }}</a>
         <p v-else class="break-words font-semibold">{{ row.title }}</p>
-        <p class="mt-1 text-xs text-slate-500">
-          {{ portalName[row.source] || row.source }}<span v-if="row.deadline_at"> · До {{ formatDate(row.deadline_at) }}</span>
+        <p class="kitlane-hint mt-1">
+          {{ portalName[row.source] || row.source }}<span v-if="row.deadline_at"> · {{ archive ? 'Срок истёк ' + formatSync(row.deadline_at) : 'До ' + formatDate(row.deadline_at) }}</span>
         </p>
         <p class="mt-2 text-xs">{{ row.profiles.map((item) => item.name).join(' · ') }}</p>
-        <a v-if="row.crm_link" :href="crmPath(row.crm_link)" class="mr-3 inline-flex min-h-11 items-center text-sm font-semibold text-brand-700 underline" @click.exact.prevent="openManagerChild(crmPath(row.crm_link))">{{ row.crm_link.kind === 'incoming' ? 'Открыть во входящих' : 'Открыть заказ' }} №{{ row.crm_link.id }}</a>
-        <button type="button" class="btn-mini-outline mt-2"
-          :aria-expanded="openEvidenceId === row.id" @click="openEvidenceId = openEvidenceId === row.id ? null : row.id"
-        >ТЗ и оригиналы</button>
-        <TenderMarketEvidencePanel v-if="openEvidenceId === row.id" :publication-id="row.id" />
+        <template v-if="!archive">
+          <a v-if="row.crm_link" :href="crmPath(row.crm_link)" class="mr-3 inline-flex min-h-11 items-center text-sm font-semibold text-brand-700 underline" @click.exact.prevent="openManagerChild(crmPath(row.crm_link))">{{ row.crm_link.kind === 'incoming' ? 'Открыть во входящих' : 'Открыть заказ' }} №{{ row.crm_link.id }}</a>
+          <KitlaneActionButton density="compact" class="mt-2"
+            :aria-expanded="openEvidenceId === row.id" @click="openEvidenceId = openEvidenceId === row.id ? null : row.id"
+          >ТЗ и оригиналы</KitlaneActionButton>
+          <TenderMarketEvidencePanel v-if="openEvidenceId === row.id" :publication-id="row.id" />
+        </template>
       </li>
     </ul>
-    <button v-if="nextId && !error" type="button" class="btn-mini-outline" :disabled="loading" @click="load(true)">Следующие публикации</button>
+    <KitlaneActionButton v-if="nextId && !error" density="compact" :disabled="loading" @click="load(true)">Следующие публикации</KitlaneActionButton>
   </main>
 </template>
