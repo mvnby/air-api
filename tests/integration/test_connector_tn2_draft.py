@@ -71,8 +71,20 @@ async def test_single_product_waybill_through_mcp(db_engine, tmp_path, monkeypat
             basis = OrderDocument(
                 order_id=order.id, tenant_id=1, legal_entity_id=issuer.id, proposal_id=line.proposal_id,
                 doc_type="contract", status="signed", internal_reference="tn2-basis", number="Д-1",
+                official_date=date(2026, 6, 1), render_snapshot={"meta": {"customer_id": order.customer_id}},
+            )
+            unknown_party = OrderDocument(
+                order_id=order.id, tenant_id=1, legal_entity_id=issuer.id, proposal_id=line.proposal_id,
+                doc_type="contract", status="signed", internal_reference="tn2-no-party", number="Д-2",
                 official_date=date(2026, 6, 1),
             )
+            db.add(unknown_party)
+            mismatched_party = OrderDocument(
+                order_id=order.id, tenant_id=1, legal_entity_id=issuer.id, proposal_id=line.proposal_id,
+                doc_type="contract", status="signed", internal_reference="tn2-old-party", number="Д-0",
+                official_date=date(2026, 6, 1), render_snapshot={"meta": {"customer_id": order.customer_id + 1}},
+            )
+            db.add(mismatched_party)
         db.add(basis)
         await db.commit()
         scopes = "kitlane:read kitlane:orders:write kitlane:contracts:drafts:write"
@@ -95,6 +107,19 @@ async def test_single_product_waybill_through_mcp(db_engine, tmp_path, monkeypat
                 assert ambiguous["isError"]
                 message = ambiguous["structuredContent"]["error"]["message"]
                 assert "get_order_waybill_composition" in message and "components=null" in message
+                incomplete = await call(client, "prepare_order_tn2_draft", {
+                    **args, "line_selection": {"order_product_line_id": line.id},
+                })
+                assert incomplete["isError"] and "components=null" in incomplete["structuredContent"]["error"]["message"]
+            else:
+                unknown_customer = await call(client, "prepare_order_tn2_draft", {
+                    **args, "base_document_id": unknown_party.id,
+                })
+                assert unknown_customer["isError"] and "Manager" in unknown_customer["structuredContent"]["error"]["message"]
+                wrong_customer = await call(client, "prepare_order_tn2_draft", {
+                    **args, "base_document_id": mismatched_party.id,
+                })
+                assert wrong_customer["isError"] and "клиент" in wrong_customer["structuredContent"]["error"]["message"]
             shipment = None
             if stage == OrderStatus.EXECUTION:
                 if basis_field == "base_document_id":

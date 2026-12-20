@@ -81,7 +81,8 @@ TN2_DRAFT_TOOL = (
     "Create one new TN-2 goods waybill draft for the explicitly chosen sale with installation included "
     "in the price of one product line, without a separate service. Read get_order_proposals "
     "and get_order_waybill_composition first. Choose a valid open customer contract or an issued, sent or signed contract for this "
-    "variant and issuer. line_selection.components=null uses the catalog whole product title; "
+    "variant, issuer and current customer. Verify legacy contracts without a saved customer ID in Manager. "
+    "line_selection.components=null uses the catalog whole product title; "
     "set whole_country only for a confirmed origin. Supply one component with quantity_per_parent=1 and full unit_price "
     "for a whole set with a different supplier name or unit. Supply multiple components for a confirmed split. "
     "Each component specifies shipment title, unit, quantity_per_parent and agreed selling unit_price. "
@@ -122,7 +123,7 @@ async def execute_tn2_draft(session, actor, inputs):
             line_selection = line_selection.model_copy(update={"whole_country": ""})
         if services or [line.order_product_line_id for line in source.lines] != [line_selection.order_product_line_id]:
             raise ManagedDocumentConflictError("Выберите вариант с одним товаром и монтажом в его цене")
-        if inputs.line_selection is None and source.lines[0].components_from_order:
+        if source.lines[0].components_from_order and "components" not in line_selection.model_fields_set:
             raise ManagedDocumentConflictError(
                 "В заказе сохранён отгрузочный состав. Прочитайте get_order_waybill_composition и передайте "
                 "сохранённые строки в line_selection.components, либо явно выберите товар целиком "
@@ -141,6 +142,17 @@ async def execute_tn2_draft(session, actor, inputs):
             session, order=order, issuer_id=inputs.legal_entity_id, document_type="tn2", issue_date=inputs.issue_date,
             base_document_id=inputs.base_document_id, base_customer_contract_id=inputs.base_customer_contract_id, lock=True,
         )
+        # Register entries already verify their customer in resolve_native_basis.
+        # A standalone contract may predate a customer change on the same order.
+        if base_doc is not None:
+            snapshot = base_doc.render_snapshot
+            meta = snapshot.get("meta") if isinstance(snapshot, dict) else None
+            customer_id = meta.get("customer_id") if isinstance(meta, dict) else None
+            if type(customer_id) is not int or customer_id <= 0 or customer_id != order.customer_id:
+                raise ManagedDocumentConflictError(
+                    "Не удалось подтвердить, что договор оформлен на текущего клиента. "
+                    "Сверьте основание ТН-2 в Manager."
+                )
         existing = await session.scalar(select(OrderDocument).where(
             OrderDocument.tenant_id == scope.tenant_id, OrderDocument.order_id == order.id,
             OrderDocument.proposal_id == proposal.id, OrderDocument.legal_entity_id == inputs.legal_entity_id,

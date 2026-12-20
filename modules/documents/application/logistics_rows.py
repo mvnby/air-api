@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, DecimalException, ROUND_HALF_UP
 from typing import Mapping, Sequence
 
 from models import OrderProductLink
@@ -25,9 +25,18 @@ def waybill_composition_source(
             raise ValueError("Укажите положительное количество товара в предложении")
         parent_price = _decimal(link.price)
         saved = _order_components(link.logistics_components)
-        components = saved or _catalog_components(
-            getattr(product, "specs", None), parent_price
-        )
+        try:
+            components = saved or _catalog_components(getattr(product, "specs", None), parent_price)
+            parts = [
+                WaybillComponent(**{**item, "unit_price": _money(item["unit_price"])})
+                for item in components
+            ]
+        except (ValueError, DecimalException, OverflowError):
+            # Invalid catalog hints (including a negative rounding remainder)
+            # must not prevent printing the whole item. Saved choices are binding.
+            if saved:
+                raise
+            parts = []
         groups.append(
             WaybillSourceLine(
                 order_product_line_id=link.id,
@@ -37,13 +46,7 @@ def waybill_composition_source(
                 quantity=link.quantity,
                 unit_price=_money(parent_price),
                 components_from_order=bool(saved),
-                components=[
-                    WaybillComponent(
-                        **{**item, "unit_price": _money(item["unit_price"])}
-                    )
-                    for item in components
-                ]
-                or None,
+                components=parts or None,
             )
         )
     encoded = json.dumps(
