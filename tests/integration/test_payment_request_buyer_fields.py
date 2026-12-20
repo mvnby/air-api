@@ -147,3 +147,59 @@ async def test_actual_address_preserves_legacy_contract_and_invoice_offer(db):
         else:
             printed = render(invoice_source(revised=True), snapshot)
             assert (customer.actual_address in printed[1]) is (role == "offer")
+
+
+@pytest.mark.asyncio
+async def test_invoice_conditions_rejected_on_contract_upload(db, tmp_path):
+    from modules.documents.application.template_versions import (
+        NativeTemplateVersionService, TemplateVersionError,
+    )
+    from modules.documents.infrastructure.template_source_storage import PrivateTemplateSourceStorage
+    from services.private_attachment_storage_service import LocalPrivateAttachmentStorage
+
+    _, issuer, _, _ = await _seed_order(db)
+    scope = TenantScope(tenant_id=1, storefront_id=1, is_system=True)
+    source = invoice_source(revised=True)
+    contract = discover_native_placeholder_contract(source)
+    storage = PrivateTemplateSourceStorage(LocalPrivateAttachmentStorage(tmp_path / "private"))
+
+    async def upload(kind):
+        template = await NativeTemplateVersionService.create_template(
+            db, tenant_scope=scope, legal_entity_id=issuer.id, name=kind, doc_type=kind,
+        )
+        return await NativeTemplateVersionService.upload_native_docx_version(
+            db, tenant_scope=scope, legal_entity_id=issuer.id, template_id=template.id,
+            filename="invoice.docx", content=source, placeholder_contract=contract, storage=storage,
+        )
+
+    with pytest.raises(TemplateVersionError, match="invoice"):
+        await upload("contract")
+    assert not (tmp_path / "private").exists()
+    version = await upload("invoice")
+    assert "invoice.itemize_buyer" in version.placeholder_schema["conditions"]
+
+
+@pytest.mark.asyncio
+async def test_individual_template_audit_preview_prints_standard_payer(monkeypatch):
+    from modules.documents.application import template_audit_preview
+
+    source = invoice_source(revised=True)
+    contract = discover_native_placeholder_contract(source)
+    template = SimpleNamespace(id=1, doc_type="invoice", document_role_type=None)
+    version = SimpleNamespace(version=1, source_filename="invoice.docx")
+    report = SimpleNamespace(legal_sources_hash="a" * 64, context_hash="b" * 64)
+    proposal = SimpleNamespace(source_hash="c" * 64, context_hash=report.context_hash,
+                               legal_sources_hash=report.legal_sources_hash)
+
+    async def material(*args, **kwargs):
+        return report, template, proposal, version, source, contract
+
+    monkeypatch.setattr(template_audit_preview, "proposal_material", material)
+    context = await template_audit_preview.fictional_preview_context(None, None, 1, 1)
+    output = await template_audit_preview.render_proposal_preview(
+        None, None, 1, 1, context.model_copy(update={"format": "docx"}), pdf_converter=None,
+    )
+    paragraphs = [p.text for p in Document(BytesIO(output)).paragraphs]
+    assert [p for p in paragraphs if p.startswith("Плательщик:")] == [
+        f"Плательщик: {context.values['customer.full_name']}, {context.values['customer.legal_address']}"
+    ]

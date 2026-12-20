@@ -27,6 +27,7 @@ from modules.documents.infrastructure.template_source_storage import (
     PrivateTemplateSourceStorage,
 )
 from modules.documents.domain.placeholder_catalog import (
+    condition_applies_to_document,
     MAINTENANCE_OBSERVATION_ROW_PLACEHOLDERS, ORDER_INSPECTION_ROW_PLACEHOLDERS, ORDER_TECHNICAL_ACT_TYPES,
 )
 from modules.documents.domain import (
@@ -113,7 +114,7 @@ async def get_native_placeholder_catalog(
                 end_syntax=f"{{{{/if {item.name}}}}}",
             )
             for item in CONDITIONAL_FLAGS
-            if doc_type == "invoice" or not item.name.startswith("invoice.")
+            if condition_applies_to_document(item.name, doc_type)
         ],
         tables=[
             NativePlaceholderTableItem(

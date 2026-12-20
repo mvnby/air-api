@@ -20,6 +20,11 @@ class ConditionDescriptor:
     group: str
 
 
+def condition_applies_to_document(name: str, doc_type: str) -> bool:
+    # Only invoice snapshots provide the optional buyer field flags.
+    return doc_type == "invoice" or not name.startswith("invoice.")
+
+
 SCALAR_PLACEHOLDERS: tuple[PlaceholderDescriptor, ...] = (
     *(PlaceholderDescriptor(f"amendment.{key}", label, "Дополнительное соглашение") for key, label in (
         ("original_amount", "Первоначальная сумма договора"), ("other_amount", "Другие действующие изменения"),
