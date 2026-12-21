@@ -2038,6 +2038,47 @@ async def test_manager_order_tn2_generation_uses_requested_proposal_logistics_co
     assert second_tn2_resp.json()["doc_id"] != first_tn2["doc_id"]
 
 
+    # A per-document shipping name is independent of the saved commercial lines.
+    source = await async_client.get(f"/api/manager/document-system/orders/{order.id}/waybill-composition",
+                                    params={"proposal_id": second_proposal["id"]}, headers=headers)
+    assert source.status_code == 200, source.text
+    source_data = source.json()
+    printed_line = {"order_product_line_id": source_data["lines"][0]["order_product_line_id"], "components": [
+        {"title": "Комплект по отгрузке", "country": "", "unit": "компл.", "quantity_per_parent": 1, "unit_price": "1803.00"},
+    ]}
+    choice = {"source_revision": source_data["source_revision"], "lines": [printed_line]}
+    for form in ("tn2", "ttn1"):
+        path = f"/api/manager/orders/{order.id}/documents/{form}"
+        params = {"proposal_id": second_proposal["id"], "base_document_id": contract.id}
+        calls_before = len(sheet_captures)
+        stale = await async_client.post(path, params=params, json={"waybill_composition": {
+            **choice, "source_revision": "0" * 64,
+        }}, headers=headers)
+        assert stale.status_code == 400 and "Обновите состав" in stale.text
+        assert len(sheet_captures) == calls_before
+        prepared = await async_client.post(path, params=params, json={"waybill_composition": choice}, headers=headers)
+        assert prepared.status_code == 200, prepared.text
+        assert prepared.json()["scope_meta"]["waybill_composition"]["source_revision"] == choice["source_revision"]
+        rows = sheet_captures[-1]
+        assert len(rows) == 2 and rows[0][0] == "Комплект по отгрузке"
+        assert rows[0][8:11] == ["компл.", "1", "1803.00"]
+        amount_column = 13 if form == "tn2" else 12
+        assert rows[-1][amount_column] == "1803.00"
+        split_choice = {**choice, "lines": [{**printed_line, "components": [
+            {"title": "Внутренний А-1", "unit": "шт.", "quantity_per_parent": 1, "unit_price": "590.33", "country": "BY"},
+            {"title": "Наружный Б-2", "unit": "шт.", "quantity_per_parent": 1, "unit_price": "1212.67"},
+        ]}]}
+        split = await async_client.post(path, params=params, json={"waybill_composition": split_choice}, headers=headers)
+        assert split.status_code == 200, split.text
+        rows = sheet_captures[-1]
+        assert [(row[0], row[amount_column]) for row in rows] == [
+            ("Внутренний А-1,\nстрана происх. BY", "590.33"), ("Наружный Б-2", "1212.67"), ("ИТОГО", "1803.00"),
+        ]
+    after = await async_client.get(f"/api/manager/document-system/orders/{order.id}/waybill-composition",
+                                   params={"proposal_id": second_proposal["id"]}, headers=headers)
+    assert after.json() == source_data
+
+
 @pytest.mark.asyncio
 async def test_manager_order_patch_validation_errors(async_client, db):
     customer = Customer(tenant_id=1, name="Validation", phone="+375299999999", type=CustomerType.individual)

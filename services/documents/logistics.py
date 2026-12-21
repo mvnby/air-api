@@ -1,7 +1,11 @@
 from datetime import datetime
-import math
-from typing import Any, Dict, List, Optional, Tuple
+from decimal import Decimal
+from typing import Dict, List, Optional, Tuple
+
 from num2words import num2words
+
+from modules.documents.application.logistics_rows import build_logistics_rows
+from modules.documents.domain.waybill_composition import WaybillComposition
 
 from services.google_service import get_google_service
 from services.documents.base import BaseDocumentStrategy, TEMPLATES, DOC_NAMES
@@ -10,14 +14,13 @@ from models import CustomerContract, OrderDocument
 class LogisticsSheetStrategy(BaseDocumentStrategy):
     """Strategy for TN-2 and TTN-1 using Google Sheets API."""
 
-    DEFAULT_COUNTRY = "Китай"
-    LOGISTICS_COMPONENT_KINDS = {"indoor", "outdoor", "accessory", "other"}
 
     async def generate(
         self,
         doc_type: str,
         *,
         template_id: Optional[str] = None,
+        waybill_composition: WaybillComposition | None = None,
         doc_number: Optional[str] = None,
         document_date: Optional[datetime] = None,
         base_document: Optional[OrderDocument] = None,
@@ -46,7 +49,7 @@ class LogisticsSheetStrategy(BaseDocumentStrategy):
              })
 
         # Calculate Totals & Rows
-        table_rows, totals = self._prepare_sheet_data(doc_type)
+        table_rows, totals = self._prepare_sheet_data(doc_type, waybill_composition)
         
         # Enriched Replacements with Totals
         replacements.update(totals)
@@ -126,7 +129,7 @@ class LogisticsSheetStrategy(BaseDocumentStrategy):
                 ],
             }
 
-    def _prepare_sheet_data(self, doc_type: str) -> Tuple[List[List[str]], Dict[str, str]]:
+    def _prepare_sheet_data(self, doc_type: str, composition: WaybillComposition | None = None) -> Tuple[List[List[str]], Dict[str, str]]:
         table_rows = []
         is_ttn1 = (doc_type == "ttn1")
         config = self._get_sheet_config(doc_type)
@@ -134,55 +137,51 @@ class LogisticsSheetStrategy(BaseDocumentStrategy):
         start_col = config['start_addr'][0] # 'B'
 
         total_qty = 0
-        total_cost_net = 0.0
-        total_cost_gross = 0.0
+        total_cost_net = Decimal(0)
+        total_cost_gross = Decimal(0)
         total_weight = 0.0
         
-        # Rows
+        for component in build_logistics_rows(self.order.product_links, composition):
+            title = self._format_title_with_country(component["line.title"], component["line.country"])
+            unit = component["line.unit"]
+            qty = int(component["line.quantity"])
+            price = Decimal(component["line.unit_price"])
+            cost = Decimal(component["line.amount"])
+
+            # VAT Logic: Hardcoded "без НДС" for now based on original code.
+            cost_with_vat = cost
+            vat_rate = "без НДС"
+
+            row_logical = [
+                title,                  # 0
+                unit,                   # 1
+                str(qty),               # 2
+                f"{price:.2f}",         # 3
+                f"{cost:.2f}",          # 4
+                vat_rate,               # 5
+                "-",                    # 6
+                f"{cost_with_vat:.2f}", # 7
+            ]
+
+            if is_ttn1:
+                row_logical.extend([str(qty), "0.00", "X"]) # 8, 9, 10 (Seats, Mass, Note)
+            else:
+                row_logical.append("X") # 8 (Note)
+
+            sparse_row = self._build_sparse_row(row_logical, col_map, start_col)
+            table_rows.append(sparse_row)
+
+            total_qty += qty
+            total_cost_net += cost
+            total_cost_gross += cost_with_vat
+
         for link in self.order.product_links:
-            for component_line in self._expand_product_link_for_logistics(link):
-                p = component_line.get("product")
-                title = component_line["title"]
-                unit = component_line["unit"]
-                qty = component_line["quantity"]
-                price = component_line["unit_price"]
-                cost = component_line["line_total"]
-            
-                # VAT Logic: Hardcoded "без НДС" for now based on original code.
-                cost_with_vat = cost
-                vat_rate = "без НДС"
-
-                row_logical = [
-                    title,                  # 0
-                    unit,                   # 1
-                    str(qty),               # 2
-                    f"{price:.2f}",         # 3
-                    f"{cost:.2f}",          # 4
-                    vat_rate,               # 5
-                    "-",                    # 6
-                    f"{cost_with_vat:.2f}", # 7
-                ]
-
-                if is_ttn1:
-                    row_logical.extend([str(qty), "0.00", "X"]) # 8, 9, 10 (Seats, Mass, Note)
-                else:
-                    row_logical.append("X") # 8 (Note)
-
-                sparse_row = self._build_sparse_row(row_logical, col_map, start_col)
-                table_rows.append(sparse_row)
-
-                total_qty += qty
-                total_cost_net += cost
-                total_cost_gross += cost_with_vat
-
-                # Weight calc
-                if p and p.specs:
-                    spec_w = p.specs.get("weight") or p.specs.get("weight_net") or p.specs.get("вес")
-                    if spec_w:
-                        try:
-                            total_weight += (float(spec_w) * qty)
-                        except Exception:
-                            pass  # Ignore weight parsing errors
+            specs = getattr(link.product, "specs", None) or {}
+            weight = specs.get("weight") or specs.get("weight_net") or specs.get("вес")
+            try:
+                total_weight += float(weight or 0) * link.quantity
+            except (TypeError, ValueError):
+                pass
 
         # Total Row
         if table_rows:
@@ -199,11 +198,14 @@ class LogisticsSheetStrategy(BaseDocumentStrategy):
             sparse_total = self._build_sparse_row(total_logical, col_map, start_col)
             table_rows.append(sparse_total)
 
-        # Totals Dict
+        amount_words = self._amount_in_words(total_cost_gross)
         totals_map = {
+            "{{total_amount}}": f"{total_cost_gross:.2f}",
+            "{{total_amount_in_words}}": amount_words,
+            "{{sum_word}}": amount_words,
             "{{total_qty}}": str(total_qty),
             "{{total_vat}}": "0.00",
-            "{{total_with_vat_words}}": self._amount_in_words(total_cost_gross),
+            "{{total_with_vat_words}}": amount_words,
             "{{total_qty_words}}": num2words(total_qty, lang='ru'),
             "{{total_weight}}": f"{total_weight:.2f}",
             "{{total_weight_words}}": num2words(total_weight, lang='ru')
@@ -218,209 +220,16 @@ class LogisticsSheetStrategy(BaseDocumentStrategy):
              services_word_val = f"{total_services_sum:.2f}"
         
         totals_map["{{total_services_word}}"] = services_word_val.capitalize()
-        totals_map["{{sum_word}}"] = totals_map["{{total_services_word}}"] # Fallback
 
         return table_rows, totals_map
 
-    @classmethod
-    def _expand_product_link_for_logistics(cls, link: Any) -> List[Dict[str, Any]]:
-        product = getattr(link, "product", None)
-        product_title = getattr(product, "title", None) or "Товар"
-        parent_qty = max(1, int(getattr(link, "quantity", 1) or 1))
-        parent_unit_price = float(getattr(link, "price", 0) or 0)
-        product_country = cls._product_country(product)
-
-        order_components = cls._normalize_order_components(getattr(link, "logistics_components", None))
-        if order_components:
-            components = cls._ensure_component_prices(order_components, parent_unit_price)
-        else:
-            template_components = cls._normalize_product_template_components(product)
-            if template_components:
-                components = cls._allocate_template_component_prices(template_components, parent_unit_price)
-            else:
-                components = [
-                    {
-                        "title": product_title,
-                        "country": product_country or cls.DEFAULT_COUNTRY,
-                        "unit": "шт.",
-                        "quantity_per_parent": 1,
-                        "unit_price": parent_unit_price,
-                        "kind": None,
-                    }
-                ]
-
-        rows: List[Dict[str, Any]] = []
-        for component in components:
-            quantity_per_parent = max(1, int(component.get("quantity_per_parent") or 1))
-            qty = parent_qty * quantity_per_parent
-            unit_price = float(component.get("unit_price") or 0)
-            country = cls._clean_text(component.get("country")) or product_country or cls.DEFAULT_COUNTRY
-            title = cls._format_title_with_country(component.get("title") or product_title, country)
-            rows.append(
-                {
-                    "title": title,
-                    "unit": cls._clean_text(component.get("unit")) or "шт.",
-                    "quantity": qty,
-                    "unit_price": unit_price,
-                    "line_total": unit_price * qty,
-                    "product": product,
-                }
-            )
-        return rows
-
-    @classmethod
-    def _normalize_order_components(cls, raw_components: Any) -> List[Dict[str, Any]]:
-        if not isinstance(raw_components, list):
-            return []
-        out: List[Dict[str, Any]] = []
-        for item in raw_components:
-            if not isinstance(item, dict):
-                continue
-            title = cls._clean_text(item.get("title"))
-            if not title:
-                continue
-            out.append(
-                {
-                    "title": title,
-                    "country": cls._clean_text(item.get("country")),
-                    "unit": cls._clean_text(item.get("unit")) or "шт.",
-                    "quantity_per_parent": cls._positive_int(item.get("quantity_per_parent"), 1),
-                    "unit_price": cls._positive_float(item.get("unit_price"), 0.0),
-                    "kind": cls._component_kind(item.get("kind")),
-                }
-            )
-        return out
-
-    @classmethod
-    def _normalize_product_template_components(cls, product: Any) -> List[Dict[str, Any]]:
-        specs = getattr(product, "specs", None)
-        raw_components = specs.get("logistics_components") if isinstance(specs, dict) else None
-        if not isinstance(raw_components, list):
-            return []
-        out: List[Dict[str, Any]] = []
-        for item in raw_components:
-            if not isinstance(item, dict):
-                continue
-            title = cls._clean_text(item.get("title"))
-            if not title:
-                continue
-            out.append(
-                {
-                    "title": title,
-                    "country": cls._clean_text(item.get("country")),
-                    "unit": cls._clean_text(item.get("unit")) or "шт.",
-                    "quantity_per_parent": cls._positive_int(item.get("quantity_per_parent"), 1),
-                    "price_weight": cls._positive_float(item.get("price_weight"), 1.0),
-                    "kind": cls._component_kind(item.get("kind")),
-                }
-            )
-        return out
-
-    @classmethod
-    def _allocate_template_component_prices(
-        cls,
-        components: List[Dict[str, Any]],
-        parent_unit_price: float,
-    ) -> List[Dict[str, Any]]:
-        weighted = [max(0.0, float(item.get("price_weight") or 0)) for item in components]
-        if not any(weighted):
-            weighted = [1.0 for _ in components]
-        return cls._allocate_component_prices(components, weighted, parent_unit_price)
-
-    @classmethod
-    def _ensure_component_prices(
-        cls,
-        components: List[Dict[str, Any]],
-        parent_unit_price: float,
-    ) -> List[Dict[str, Any]]:
-        per_parent_sum = sum(
-            float(item.get("unit_price") or 0) * cls._positive_int(item.get("quantity_per_parent"), 1)
-            for item in components
-        )
-        if per_parent_sum <= 0:
-            weights = [1.0 for _ in components]
-            return cls._allocate_component_prices(components, weights, parent_unit_price)
-
-        resolved = [dict(item) for item in components]
-        diff = parent_unit_price - per_parent_sum
-        if abs(diff) >= 0.005 and resolved:
-            last = resolved[-1]
-            last_qpp = cls._positive_int(last.get("quantity_per_parent"), 1)
-            last["unit_price"] = float(last.get("unit_price") or 0) + (diff / last_qpp)
-        return resolved
-
-    @classmethod
-    def _allocate_component_prices(
-        cls,
-        components: List[Dict[str, Any]],
-        weights: List[float],
-        parent_unit_price: float,
-    ) -> List[Dict[str, Any]]:
-        if not components:
-            return []
-        total_weight = sum(weights) or float(len(components))
-        remaining = parent_unit_price
-        resolved: List[Dict[str, Any]] = []
-        for idx, item in enumerate(components):
-            next_item = dict(item)
-            qpp = cls._positive_int(next_item.get("quantity_per_parent"), 1)
-            if idx == len(components) - 1:
-                component_total = remaining
-            else:
-                raw_component_total = parent_unit_price * (weights[idx] / total_weight)
-                component_total = cls._round_to_nearest_10(raw_component_total)
-                remaining -= component_total
-            next_item["unit_price"] = component_total / qpp
-            resolved.append(next_item)
-        return resolved
-
     @staticmethod
-    def _round_to_nearest_10(value: float) -> float:
-        return float(math.floor((float(value) + 5) / 10) * 10)
-
-    @classmethod
-    def _product_country(cls, product: Any) -> Optional[str]:
-        specs = getattr(product, "specs", None)
-        if not isinstance(specs, dict):
-            return None
-        for key in ("country", "country_of_origin", "Страна производства", "Страна-производитель"):
-            country = cls._clean_text(specs.get(key))
-            if country:
-                return country
-        return None
-
-    @staticmethod
-    def _clean_text(value: Any) -> str:
-        return " ".join(str(value or "").split())
-
-    @staticmethod
-    def _positive_int(value: Any, default: int) -> int:
-        try:
-            parsed = int(float(value))
-        except (TypeError, ValueError):
-            return default
-        return parsed if parsed > 0 else default
-
-    @staticmethod
-    def _positive_float(value: Any, default: float) -> float:
-        try:
-            parsed = float(value)
-        except (TypeError, ValueError):
-            return default
-        return parsed if parsed >= 0 else default
-
-    @classmethod
-    def _component_kind(cls, value: Any) -> Optional[str]:
-        kind = cls._clean_text(value)
-        return kind if kind in cls.LOGISTICS_COMPONENT_KINDS else None
-
-    @classmethod
-    def _format_title_with_country(cls, title: Any, country: str) -> str:
-        cleaned_title = cls._clean_text(title) or "Товар"
+    def _format_title_with_country(title: str, country: str) -> str:
+        cleaned_title = title.strip() or "Товар"
         normalized_title = cleaned_title.lower().replace("ё", "е")
         if "страна происх" in normalized_title:
             return cleaned_title
-        cleaned_country = cls._clean_text(country)
+        cleaned_country = country.strip()
         if not cleaned_country:
             return cleaned_title
         return f"{cleaned_title},\nстрана происх. {cleaned_country}"

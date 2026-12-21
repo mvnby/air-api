@@ -17,7 +17,7 @@ import { useDocumentFileActions } from '../../features/documents/composables/use
 import { hasExternalOrigin } from '../../features/documents/integrations/external-order-documents-api';
 import { useExternalContractRegistration } from '../../features/documents/composables/use-external-contract-registration';
 import { useActDocumentScope } from '../../features/documents/composables/use-act-document-scope';
-import { useWaybillDocumentScope } from '../../features/documents/composables/use-waybill-document-scope';
+import type { WaybillComposition_Input } from '../../client';
 import {
   BASE_DOCUMENT_TYPES,
   DATED_DOCUMENT_TYPES,
@@ -135,19 +135,9 @@ const {
   activeServiceLines: activeActServiceLines,
   notify,
 });
-const {
-  ensureComponents: ensureAllWaybillComponents,
-  lines: waybillProductLines,
-  proposalId: activeWaybillProposalId,
-  save: saveWaybillProductLines,
-  sync: syncWaybillProductLines,
-} = useWaybillDocumentScope({
-  order: () => props.order,
-  productLines: () => props.productLines || [],
-  selectedProposal: selectedOrderProposal,
-  activeProposalId: () => props.activeProposalId ?? null,
-  notify,
-});
+const activeWaybillProposalId = computed(() => props.activeProposalId ?? selectedOrderProposal.value?.id ?? null);
+const waybillOrderId = computed(() => props.order.id);
+const waybillChoice = ref<WaybillComposition_Input | null>(null);
 
 const isCompanyOrder = computed(() => props.order.customer?.type === 'company' || !!props.order.customer?.inn);
 const oneTimeContractDocument = computed(() => (
@@ -378,7 +368,7 @@ const resetFromOrder = () => {
 
 watch(() => props.order.id, () => {
   resetFromOrder();
-  waybillProductLines.value = [];
+  waybillChoice.value = null;
   selectedDocumentType.value = suggestedDocumentType.value;
   selectedBaseDocumentValue.value = '';
   isCreatePanelOpen.value = false;
@@ -471,10 +461,6 @@ const openCreatePanel = () => {
   isCreatePanelOpen.value = true;
   if (selectedDocumentType.value === 'act') syncActScopeDefaults();
   syncBaseDocumentSelection();
-  if (isWaybillDocument.value) {
-    syncWaybillProductLines();
-    ensureAllWaybillComponents();
-  }
 };
 
 defineExpose({
@@ -485,10 +471,6 @@ defineExpose({
 const selectDocumentType = (type: string) => {
   selectedDocumentType.value = type;
   syncBaseDocumentSelection();
-  if (isWaybillType(type)) {
-    syncWaybillProductLines();
-    ensureAllWaybillComponents();
-  }
   if (type === 'act') syncActScopeDefaults();
 };
 
@@ -526,24 +508,22 @@ const generateDocument = async (type: string) => {
       notify('Выберите документ-основание', 'error');
       return;
     }
-    if (isWaybillType(type)) {
-      if (!waybillProductLines.value.length) syncWaybillProductLines();
-      ensureAllWaybillComponents();
+    if (isWaybillType(type) && !waybillChoice.value) {
+      notify('Проверьте состав и цены строк накладной', 'error');
+      return;
     }
     const beforeState = normalizeBeforeGenerateResult(await props.beforeGenerate?.(type));
     if (!beforeState.proceed) return;
     if (beforeState.mutated) mutatedOrderBeforeGeneration = true;
-    if (isWaybillType(type)) {
-      if (!(await saveWaybillProductLines())) return;
-      mutatedOrderBeforeGeneration = true;
-    }
+
     if (type === 'act' && activeActServiceLines.value.length > 0 && selectedActServiceLineIds.value.length === 0) {
       notify('Выберите хотя бы одну услугу для акта', 'error');
       return;
     }
-    const documentDraftPayload = hasAdditionalConditionsChanges.value
+    const conditions = hasAdditionalConditionsChanges.value
       ? { additional_conditions: additionalConditions.value }
       : undefined;
+    const documentDraftPayload = isWaybillType(type) ? { ...conditions, waybill_composition: waybillChoice.value } : conditions;
     if (type === 'contract' && isCompanyOrder.value) {
       if (selectedCustomerContractId.value) mutatedOrderBeforeGeneration = true;
       await useOneTimeContractForClosingDocs();
@@ -584,8 +564,8 @@ const generateDocument = async (type: string) => {
       documentDraftPayload,
     );
     generatedDocument = true;
-    if (documentDraftPayload) {
-      const normalizedConditions = (documentDraftPayload.additional_conditions || '').trim();
+    if (conditions) {
+      const normalizedConditions = (conditions.additional_conditions || '').trim();
       additionalConditions.value = normalizedConditions;
       additionalConditionsSaved.value = normalizedConditions;
     }
@@ -669,7 +649,8 @@ provide(DocumentGenerationContextKey, {
   showAdvancedSettings,
   showsAdditionalConditions,
   showsDocumentRoleControl,
-  waybillProductLines,
+  waybillOrderId, activeWaybillProposalId,
+  setWaybillChoice: (choice: WaybillComposition_Input | null) => { waybillChoice.value = choice; },
   actions: {
     createActBranch,
     generateDocument,

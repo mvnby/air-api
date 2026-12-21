@@ -7,7 +7,7 @@ import AddressSuggestInput from '../../../components/ui/AddressSuggestInput.vue'
 import { DOCUMENT_FILE_ACCEPT, DOCUMENT_ROLE_OPTIONS, DOCUMENT_TYPES } from '../model/document-constants';
 import { formatMoneyAmount, getRoleLabel } from '../model/document-formatters';
 import MoneyAmount from '../../../components/money/MoneyAmount.vue';
-import WaybillComposition from './WaybillComposition.vue';
+import NativeWaybillComposition from './NativeWaybillComposition.vue';
 import { DocumentGenerationContextKey, type DocumentGenerationContext } from '../model/document-generation-context';
 import { getCustomerDocumentWarnings } from '../model/customer-document-readiness';
 
@@ -26,7 +26,7 @@ const {
   isRegisteringExternalContract, isWaybillDocument, needsContractBinding, newActBranchAddress, newActBranchName,
   selectedActBranchId, selectedBaseDocumentBinding, selectedContractTemplateId, selectedDocumentRoleBinding,
   selectedDocumentType, selectedDocumentTypeItem, showAdvancedSettings, showsAdditionalConditions,
-  showsDocumentRoleControl, waybillProductLines,
+  showsDocumentRoleControl, waybillOrderId, activeWaybillProposalId, setWaybillChoice,
   actions: { createActBranch, generateDocument, handleExternalContractFile, lockedDocumentTitle,
     maxActServiceQuantity, onActBranchChange, onActServiceCheckboxChange, openCustomerProfileForContract,
     registerExternalContract, selectDocumentType, setActServiceLineQuantity, syncActServiceSelection },
@@ -344,7 +344,8 @@ const openCustomerProfile = () => {
             </div>
           </div>
 
-          <WaybillComposition v-if="isWaybillDocument" :lines="waybillProductLines" />
+          <NativeWaybillComposition v-if="isWaybillDocument" :key="selectedDocumentType"
+            :order-id="waybillOrderId" :proposal-id="activeWaybillProposalId" @change="setWaybillChoice" />
 
           <div v-if="showsAdditionalConditions">
             <button

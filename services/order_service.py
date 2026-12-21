@@ -60,7 +60,6 @@ class OrderService:
     REPAIR_FALSE_VALUES = {"0", "false", "no", "n", "нет", "н", "ложь"}
     SERVICE_TYPE_TITLE_MAP = SERVICE_TYPE_LABELS
     LOGISTICS_COMPONENT_KINDS = {"indoor", "outdoor", "accessory", "other"}
-    DEFAULT_LOGISTICS_COUNTRY = "Китай"
     NEGOTIATION_STATUSES = {
         "awaiting_offer",
         "awaiting_visit",

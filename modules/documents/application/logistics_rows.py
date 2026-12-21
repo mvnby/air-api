@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, DecimalException, ROUND_HALF_UP
 from typing import Mapping, Sequence
 
 from models import OrderProductLink
@@ -25,9 +25,18 @@ def waybill_composition_source(
             raise ValueError("Укажите положительное количество товара в предложении")
         parent_price = _decimal(link.price)
         saved = _order_components(link.logistics_components)
-        components = saved or _catalog_components(
-            getattr(product, "specs", None), parent_price
-        )
+        try:
+            components = saved or _catalog_components(getattr(product, "specs", None), parent_price)
+            parts = [
+                WaybillComponent(**{**item, "unit_price": _money(item["unit_price"])})
+                for item in components
+            ]
+        except (ValueError, DecimalException, OverflowError):
+            # Invalid catalog hints (including a negative rounding remainder)
+            # must not prevent printing the whole item. Saved choices are binding.
+            if saved:
+                raise
+            parts = []
         groups.append(
             WaybillSourceLine(
                 order_product_line_id=link.id,
@@ -36,17 +45,18 @@ def waybill_composition_source(
                 country=_product_country(getattr(product, "specs", None)),
                 quantity=link.quantity,
                 unit_price=_money(parent_price),
-                components=[
-                    WaybillComponent(
-                        **{**item, "unit_price": _money(item["unit_price"])}
-                    )
-                    for item in components
-                ]
-                or None,
+                components_from_order=bool(saved),
+                components=parts or None,
             )
         )
     encoded = json.dumps(
-        [group.model_dump() for group in groups],
+        # Older saved order compositions and whole-only sources keep their revision.
+        # A catalog-only split now needs explicit confirmation before it can print.
+        [
+            {**group.model_dump(exclude={"components_from_order"}),
+             **({"catalog_suggestion": True} if group.components and not group.components_from_order else {})}
+            for group in groups
+        ],
         sort_keys=True,
         ensure_ascii=False,
         separators=(",", ":"),
@@ -80,13 +90,12 @@ def build_logistics_rows(
     rows: list[dict[str, str]] = []
     for group in source.lines:
         choice = choices.get(group.order_product_line_id)
-        components = choice.components if choice else group.components
+        components = choice.components if choice else (group.components if group.components_from_order else None)
         if components is None:
-            country = (
-                choice.whole_country.strip()
-                if choice and choice.whole_country is not None
-                else group.country
-            )
+            country = ""
+            if choice is not None:
+                # In a recorded whole choice, an omitted override meant the source country.
+                country = group.country if choice.whole_country is None else choice.whole_country.strip()
             components = [
                 WaybillComponent(
                     title=group.title,
@@ -170,7 +179,7 @@ def _catalog_components(
         components.append(
             {
                 "title": title,
-                "country": _clean(item.get("country")) or _product_country(raw_specs),
+                "country": _clean(item.get("country")),
                 "unit": _clean(item.get("unit")) or "шт.",
                 "quantity_per_parent": _positive_int(
                     item.get("quantity_per_parent"), 1

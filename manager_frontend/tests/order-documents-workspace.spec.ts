@@ -1,5 +1,5 @@
-import { flushPromises, shallowMount, type VueWrapper } from '@vue/test-utils';
-import { afterEach, describe, expect, it } from 'vitest';
+import { flushPromises, mount, shallowMount, type VueWrapper } from '@vue/test-utils';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ManagerOrderDetailResponse } from '../src/client';
 import OrderDocumentsWorkspace from '../src/components/orders/OrderDocumentsWorkspace.vue';
 import OrderDocumentsPanel from '../src/components/orders/OrderDocumentsPanel.vue';
@@ -45,6 +45,7 @@ const mountedWrappers: VueWrapper[] = [];
 
 afterEach(() => {
   for (const wrapper of mountedWrappers.splice(0)) wrapper.unmount();
+  vi.restoreAllMocks();
 });
 
 describe('OrderDocumentsWorkspace', () => {
@@ -105,4 +106,44 @@ describe('OrderDocumentsWorkspace', () => {
     expect((wrapper.get('[data-testid="google-doc-draft"]').element as HTMLInputElement).value).toBe('Незаписанный черновик');
     expect(wrapper.text()).toContain('DOCX · В CRM');
   });
+});
+
+it.each([['tn2', 'ТН-2'], ['ttn1', 'ТТН-1']])('sends %s print choices without editing commercial lines', async (type, label) => {
+  const { ManagerContractsService, ManagerDocsService, ManagerDocumentSystemService, ManagerOrdersService, ManagerService } = await import('../src/client');
+  vi.spyOn(ManagerDocsService, 'getManagerOrderDocuments').mockResolvedValue({
+    items: [{ id: 7, order_id: 42, doc_type: 'contract', number: 'TEST-1' }],
+  } as any);
+  vi.spyOn(ManagerDocsService, 'getDocTemplates').mockResolvedValue({ items: [] } as any);
+  vi.spyOn(ManagerContractsService, 'getManagerCustomerContracts').mockResolvedValue({ items: [] } as any);
+  vi.spyOn(ManagerService, 'getManagerCustomerBranches').mockResolvedValue({ items: [] } as any);
+  vi.spyOn(ManagerDocumentSystemService, 'getManagerWaybillComposition').mockResolvedValue({
+    source_revision: 'a'.repeat(64),
+    lines: [{ order_product_line_id: 10, product_id: 5, title: 'Комплект', country: '', quantity: 1, unit_price: '1803.00', components: null }],
+  });
+  const generate = vi.spyOn(ManagerOrdersService, 'generateManagerOrderDocument').mockResolvedValue({ edit_url: 'https://example.test/sheet' } as any);
+  const patch = vi.spyOn(ManagerOrdersService, 'patchManagerOrder');
+  vi.spyOn(window, 'open').mockReturnValue(null);
+  const wrapper = mount(OrderDocumentsPanel, {
+    props: { order: baseOrder, activeProposalId: 8 },
+    global: { stubs: { OrderEmailHistory: true, DocumentSendModal: true, DocumentList: true } },
+  });
+  mountedWrappers.push(wrapper);
+  await flushPromises();
+  await wrapper.findAll('button').find(button => button.text() === 'Создать')!.trigger('click');
+  await wrapper.vm.$nextTick();
+  await wrapper.findAll('button').find(button => button.text() === label)!.trigger('click');
+  await flushPromises();
+  const editor = wrapper.get('[data-testid="native-waybill-composition"]');
+  await editor.get('textarea').setValue('Название для отгрузки');
+  await wrapper.get('[data-order-usage="document_create"]').trigger('click');
+  await flushPromises();
+  expect(generate).toHaveBeenCalledOnce();
+  const args = generate.mock.calls[0]!;
+  expect([args[0], args[1], args[5], args[6]]).toEqual([42, type, 8, 7]);
+  expect(args.at(-1)).toMatchObject({ waybill_composition: {
+    source_revision: 'a'.repeat(64), lines: [{ order_product_line_id: 10, components: [
+      { title: 'Название для отгрузки', country: '', unit_price: '1803.00' },
+    ] }],
+  } });
+  expect(patch).not.toHaveBeenCalled();
 });

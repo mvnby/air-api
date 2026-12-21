@@ -179,3 +179,73 @@ async def test_partial_act_reservations_are_serialized_with_concurrent_issuers(d
         rejected = await session.get(OrderDocument, drafts[outcomes.index(conflict)])
         assert old.status == "replaced" and updated.status == "issued"
         assert rejected.status == "draft" and rejected.official_number is None
+
+
+@pytest.mark.parametrize("stage", ["negotiation", "execution"])
+@pytest.mark.parametrize("entry", ["manager", "mcp"])
+@pytest.mark.asyncio
+async def test_act_with_explicit_material_and_work(async_client, db, tmp_path, monkeypatch, stage, entry):
+    from models import OrderProductLink, OrderStatus
+    from models.supplier import ProductLocalStock
+    from tests.integration.test_connector_mcp_maintenance import call, client_for, grant, success
+
+    monkeypatch.setattr(settings, "SERVICE_ATTACHMENT_LOCAL_DIR", str(tmp_path))
+    order, issuer, proposal, basis, sites, _, headers = await seed_completion(db, LocalPrivateAttachmentStorage(tmp_path))
+    order.status = OrderStatus(stage)
+    order.workflow_type = "service_work"
+    db.add(order)
+    await db.commit()
+    material = await db.scalar(select(OrderProductLink).where(OrderProductLink.proposal_id == proposal.id))
+    work = await db.scalar(select(OrderServiceLink).where(OrderServiceLink.proposal_id == proposal.id))
+    stock = ProductLocalStock(product_id=material.product_id, warehouse_code="synthetic", qty=7)
+    db.add(stock)
+    await db.commit()
+    financials = (order.total_amount, order.total_payments, order.balance_due, order.is_paid)
+    path = f"/api/manager/orders/{order.id}/completion-acts"
+    ids = {"order_id": order.id, "proposal_id": proposal.id}
+    token, *_ = await grant(db, scopes="kitlane:read kitlane:contracts:drafts:write")
+    async with client_for(db, token) as mcp:
+        manager_source = await async_client.get(path + "/source", headers=headers, params={"proposal_id": proposal.id})
+        assert manager_source.status_code == 200, manager_source.text
+        source = success(await call(mcp, "get_order_completion_act_source", ids))
+        assert source == manager_source.json()
+        command = {
+            "proposal_id": proposal.id, "site_ids": [sites[0].id], "legal_entity_id": issuer.id,
+            "expected_proposal_version": source["proposal_version"], "base_document_id": basis.id,
+            "issue_date": "2026-11-20", "act_terms": {"claims_status": "none"},
+            "scope_service_line_ids": [work.id], "scope_service_line_quantities": {str(work.id): 2},
+            "scope_product_line_ids": [material.id], "scope_product_line_quantities": {str(material.id): 1},
+            "idempotency_key": str(uuid4()),
+        }
+        stale = {**command, "expected_proposal_version": "0" * 64}
+        if entry == "manager":
+            assert (await async_client.post(path, headers=headers, json=stale)).status_code == 409
+            first = await async_client.post(path, headers=headers, json=command)
+            assert first.status_code == 200, first.text
+            created = first.json()
+            replay = (await async_client.post(path, headers=headers, json=command)).json()
+        else:
+            async def prepare(data):
+                return await call(mcp, "prepare_order_completion_act", {"order_id": order.id, **data})
+
+            rejected = await prepare(stale)
+            assert rejected["isError"] and rejected["structuredContent"]["error"]["code"] == "version_conflict"
+            created = success(await prepare(command))
+            replay = success(await prepare(command))
+
+    assert not created["replayed"] and replay["replayed"]
+    draft_id = created["result"]["document_id"]
+    assert replay["result"]["document_id"] == draft_id
+    docs = (await db.scalars(select(OrderDocument).where(OrderDocument.order_id == order.id))).all()
+    assert {row.id for row in docs} == {basis.id, draft_id}
+    draft = next(row for row in docs if row.id == draft_id)
+    assert (draft.doc_type, draft.status, draft.official_number) == ("act", "draft", None)
+    assert (draft.base_document_id, draft.proposal_id, draft.legal_entity_id) == (basis.id, proposal.id, issuer.id)
+    rows = draft.render_snapshot["table_rows"]["lines"]
+    assert sorted((row["line.quantity"], row["line.amount"]) for row in rows) == [("1", "1000.00"), ("2", "400.00")]
+    assert draft.render_snapshot["values"]["totals.amount"] == "1400.00"
+    await db.refresh(order)
+    assert order.status == OrderStatus(stage)
+    assert (order.total_amount, order.total_payments, order.balance_due, order.is_paid) == financials
+    await db.refresh(stock)
+    assert stock.qty == 7

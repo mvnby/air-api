@@ -25,6 +25,8 @@ from services.connector_auth_policy import ConnectorAuthError, issuer
 from services.connector_auth_service import ConnectorAuthService
 from services.connector_mcp_tools import INCOMING_SCOPE, MAIL_SEND_SCOPE, READ_SCOPE, TASK_SCOPE, ORDER_OFFER_TOOLS, SALES_TOOLS, TOOLS, execute_tool
 from services.connector_sales_ui import SALES_UI_URI, sales_ui_resource, sales_ui_contents
+from services.connector_service_order_document import ExistingEquipmentContractError
+from services.connector_tn2_draft import ExistingTN2DraftError
 from services.connector_service_order_offer import OrderOfferVersionConflict
 from services.lead_service import LeadVersionConflict
 from services.order_site_service import OrderSiteVersionConflict
@@ -188,6 +190,8 @@ class ConnectorMCPApplication:
                     "prepare_order_offer": "get_order_proposals",
                     "prepare_sales_order_offer": "get_sales_order",
                 }.get(name, "get_service_order_proposal")
+                if name == "prepare_service_order_contract" and arguments.get("equipment_contract_terms") is not None:
+                    next_step = "get_order_proposals"
                 resume = {"order_id": order_id, "proposal_id": proposal_id,
                           "next_step": next_step,
                           "manager_url": f"{settings.MANAGER_BASE_URL.rstrip('/')}/orders/{order_id}?proposalId={proposal_id}"}
@@ -275,6 +279,14 @@ class ConnectorMCPApplication:
             return _tool_error("replacement_draft_exists", str(exc), status=409, details={
                 "replacement_draft_id": exc.draft_id, "next_step": "get_order_offer",
             })
+        except ExistingTN2DraftError as exc:
+            return _tool_error("tn2_draft_exists", str(exc), status=409, details=exc.details)
+        except ExistingEquipmentContractError as exc:
+            return _tool_error("equipment_contract_exists", str(exc), status=409, details={
+                **(resume or {}), "document_id": exc.document_id, "document_revision": exc.document_revision,
+                "document_status": exc.document_status, "legal_entity_id": exc.legal_entity_id,
+                "next_step": exc.next_step, "manager_url": exc.manager_url,
+            })
         except OrderOfferVersionConflict as exc:
             return _tool_error("version_conflict", str(exc), status=409, details={**(resume or {}), **exc.current})
         except (PersonalTaskVersionConflictError, PersonalTaskStatusConflictError, IncomingVersionConflict, LeadVersionConflict,
@@ -299,6 +311,18 @@ class ConnectorMCPApplication:
         except ValidationError as exc:
             errors = exc.errors(include_url=False, include_input=False, include_context=False)
             fields = [".".join(map(str, item["loc"])) or "request" for item in errors[:10]]
+            if name == "prepare_order_tn2_draft":
+                # This model's root validator returns fixed instructions for the
+                # missing basis, missing product or inconsistent line IDs.
+                for item in errors:
+                    if not item["loc"] and item["type"] == "value_error":
+                        return _tool_error("invalid_input", item["msg"].removeprefix("Value error, "),
+                                           details={"fields": fields})
+            if name == "prepare_service_order_contract" and arguments.get("equipment_contract_terms") is not None:
+                message = ("Для нового договора укажите legal_entity_id, предмет, сценарий и график оплаты на 100%. "
+                           "Для исправления существующего документа прочитайте его ревизию. "
+                           "Для подписанного договора выберите основание через list_contract_amendment_bases.")
+                return _tool_error("invalid_input", message, details={"fields": fields})
             return _tool_error("invalid_input", "Check: " + ", ".join(fields), details={"fields": fields})
         except ValueError:
             return _tool_error("invalid_input", "Check required fields and timezone-aware dates")

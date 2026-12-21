@@ -95,7 +95,7 @@ class ManagedDocumentDraftPreviewService:
             document_id=document_id,
         )
         if expected_revision is not None and draft_revision(document, artifacts) != expected_revision:
-            raise ManagedDocumentConflictError("Черновик изменён. Проверьте текущую редакцию КП")
+            raise ManagedDocumentConflictError("Черновик изменён. Проверьте текущую редакцию документа")
         source_artifact = next(
             (item for item in artifacts if item.kind == "source_docx"),
             None,

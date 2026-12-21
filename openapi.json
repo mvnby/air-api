@@ -88697,6 +88697,16 @@
       },
       "ManagerOrderDocumentGeneratePayload": {
         "properties": {
+          "waybill_composition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WaybillComposition-Input"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "additional_conditions": {
             "anyOf": [
               {
@@ -121169,6 +121179,12 @@
               }
             ],
             "title": "Components"
+          },
+          "components_from_order": {
+            "type": "boolean",
+            "title": "Components From Order",
+            "description": "True when these positions were saved for the order line. Catalog positions are suggestions for explicit selection.",
+            "default": false
           },
           "product_id": {
             "anyOf": [

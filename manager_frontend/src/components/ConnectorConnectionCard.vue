@@ -10,6 +10,7 @@ const scopeLabels: Record<string, string> = {
   'kitlane:maintenance:write': 'Замечания, фото и черновики документов ТО',
   'kitlane:catalog:write': 'Подбор оборудования и черновики КП и счетов',
   'kitlane:orders:write': 'Заказы на работы, услуги и цены предложения',
+  'kitlane:waybills:drafts:write': 'Подготовка черновиков ТН-2',
   'kitlane:contracts:drafts:write': 'Подготовка и проверка черновиков договоров',
   'kitlane:templates:read': 'Чтение исходных шаблонов и отчётов',
   'kitlane:templates:proposals:write': 'Замечания и неактивные правки шаблонов',

@@ -5,6 +5,7 @@ from enum import Enum
 from typing import Any, Dict, List, Literal, Optional
 from uuid import UUID
 
+from modules.documents.domain.waybill_composition import WaybillComposition
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, computed_field, field_validator
 
 from api_contracts.order_responsibility import ManagerOrderResponsiblePerson
@@ -767,4 +768,5 @@ class ManagerOrderDocumentResponse(BaseModel):
 
 
 class ManagerOrderDocumentGeneratePayload(BaseModel):
+    waybill_composition: WaybillComposition | None = None
     additional_conditions: Optional[str] = None

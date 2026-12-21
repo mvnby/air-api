@@ -255,3 +255,31 @@ async def test_completion_mcp_reads_version_then_prepares_same_order_draft(mcp_c
     assert not result["isError"], result
     assert result["structuredContent"]["result"]["document_id"] == 991
     assert result["structuredContent"]["result"]["order_id"] == 23
+
+
+@pytest.mark.asyncio
+async def test_waybill_source_requires_exact_proposal_and_passes_actor_scope(mcp_client, monkeypatch):
+    from modules.documents.application.context_builder import DocumentContextBuilder
+    from modules.documents.domain.waybill_composition import WaybillCompositionSource
+    from services.connector_auth_policy import TN2_DRAFT_SCOPE
+
+    tool = TOOLS["get_order_waybill_composition"].definition()
+    assert set(tool.inputSchema["required"]) == {"order_id", "proposal_id"}
+    assert tool.annotations.readOnlyHint
+
+    client, access, _, _ = mcp_client
+    calls = []
+
+    async def waybill_source(session, *, order_id, proposal_id, tenant_scope):
+        calls.append((order_id, proposal_id, tenant_scope.tenant_id))
+        return WaybillCompositionSource(source_revision="a" * 64, lines=[])
+
+    monkeypatch.setattr(DocumentContextBuilder, "waybill_source", waybill_source)
+    request = {"name": tool.name, "arguments": {"order_id": 23, "proposal_id": 31}}
+    denied = (await _rpc(client, "tools/call", request, token="token-two")).json()["result"]
+    assert denied["structuredContent"]["error"]["code"] == "insufficient_scope"
+    assert calls == []
+    access["token-two"].add(TN2_DRAFT_SCOPE)
+    result = (await _rpc(client, "tools/call", request, token="token-two")).json()["result"]
+    assert result["structuredContent"] == {"source_revision": "a" * 64, "lines": []}
+    assert calls == [(23, 31, 2)]

@@ -11,7 +11,7 @@ const revision = 'c'.repeat(64);
 const fixture = createFixtureServer(port, async (req, res, { url, json }) => {
   if (url.pathname.endsWith('/waybill-composition')) {
     assert.equal(url.searchParams.get('proposal_id'), '586');
-    json(res, { source_revision: revision, lines: [{ order_product_line_id:10, product_id:15, quantity:1, unit_price:'7400.00',
+    json(res, { source_revision: revision, lines: [{ order_product_line_id:10, product_id:15, quantity:1, unit_price:'3100.00',
       country:'', title:'Сплит-система Atlas с удлинённым названием оборудования', components:null }] });
   } else if (url.pathname.endsWith('/customers/541/contracts')) {
     json(res, { items:[{id:71,customer_id:541,number:'ОД-2026-001',status:'active',valid_from:'2020-04-25',valid_until:'2099-04-25'}] });
@@ -42,13 +42,13 @@ async function widthCheck(browser,width) {
         const names=compose.getByLabel('Название позиции'), prices=compose.getByLabel('Цена за единицу, BYN');
         await names.nth(0).fill('Внутренний блок Atlas');
         await names.nth(1).fill('Наружный блок Atlas');
-        await prices.nth(0).fill('2465,00');
-        await prices.nth(1).fill('4935,01');
+        await prices.nth(0).fill('1029,90');
+        await prices.nth(1).fill('2070,11');
         assert.equal(await create.isEnabled(),false);
-        await prices.nth(1).fill('4935,00');
+        await prices.nth(1).fill('2070,10');
         await compose.getByRole('button',{name:'Целиком'}).click();
         await compose.getByRole('button',{name:'По частям'}).click();
-        assert.equal(await prices.nth(1).inputValue(),'4935,00');
+        assert.equal(await prices.nth(1).inputValue(),'2070,10');
         const info = compose.getByText('Страна · шт.', {exact:true}).first();
         await info.click();
         await compose.getByLabel('Страна', {exact:true}).first().fill('Малайзия');
@@ -69,7 +69,10 @@ async function widthCheck(browser,width) {
         assert.equal(await compose.getByRole('button',{name:'Целиком'}).getAttribute('aria-pressed'),'true');
         const country=compose.getByLabel('Страна происхождения');
         assert.equal(await country.inputValue(),'');
-        await country.fill('Беларусь');
+        await compose.getByLabel('Наименование для накладной').fill('Сплит-система в комплекте TEST-IN / TEST-OUT');
+        const unit = compose.getByRole('combobox', {name:'Единица', exact:true});
+        await unit.fill('компл.');
+        await unit.blur();
         await compose.screenshot({path:path.join(output,`${width}-whole.png`),animations:'disabled'});
       }
       await Promise.all([page.waitForResponse(r=>r.url().endsWith('/documents/drafts') && r.request().method()==='POST'), create.click()]);
@@ -77,12 +80,15 @@ async function widthCheck(browser,width) {
       assert.equal(payload.waybill_composition.source_revision,revision);
       const row=payload.waybill_composition.lines[0];
       assert.equal(row.order_product_line_id,10);
-      assert.deepEqual(row.components?.map(item=>item.unit_price) || null,kind==='tn2'?['2465.00','4935.00']:null);
+      assert.deepEqual(row.components?.map(item=>item.unit_price) || null,kind==='tn2'?['1029.90','2070.10']:['3100.00']);
       if (kind === 'tn2') {
         assert.deepEqual(row.components.map(item=>item.country),['Малайзия','']);
         assert.deepEqual(row.components.map(item=>item.unit),['компл.','коробка крепежа']);
       }
-      else assert.equal(row.whole_country,'Беларусь');
+      else assert.deepEqual(row.components, [{
+        title:'Сплит-система в комплекте TEST-IN / TEST-OUT', unit:'компл.', country:'',
+        quantity_per_parent:1, unit_price:'3100.00',
+      }]);
       assert.equal(payload.document_type,kind);
     }
     assert.deepEqual(errors,[]); assert.deepEqual(productWrites,[]);
