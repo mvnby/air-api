@@ -209,7 +209,7 @@ class BelzakupkiEnrichmentService:
     @staticmethod
     async def _fetch(
         source: str, external_id: str, document_id: str | None = None, *, max_bytes: int | None = None,
-        market: bool = False,
+        market: bool = False, invitation: bool = False, kind: str | None = None,
     ) -> httpx.Response:
         base = str(settings.BELZAKUPKI_API_BASE_URL or "").strip().rstrip("/")
         key = settings.BELZAKUPKI_INTEGRATION_KEY
@@ -217,10 +217,12 @@ class BelzakupkiEnrichmentService:
             raise RuntimeError("Belzakupki integration is not configured")
         if {source, external_id, document_id} & {".", ".."}:
             raise ValueError("Invalid Belzakupki source identity")
-        scope_path = "/tender-market" if market else ""
+        scope_path = "/invitations" if invitation else "/tender-market" if market else ""
         path = f"/api/v1{scope_path}/tenders/{quote(source, safe='')}/{quote(external_id, safe='')}"
         if document_id is not None:
             path += f"/documents/{quote(document_id, safe='')}"
+        if invitation and kind:
+            path += f"?kind={quote(kind, safe='')}"
         if max_bytes is None:
             max_bytes = MAX_SOURCE_DETAIL_BYTES if document_id is None else int(settings.SERVICE_ATTACHMENT_MAX_SIZE_BYTES)
         timeout = settings.BELZAKUPKI_IMPORT_TIMEOUT_SECONDS
@@ -535,7 +537,7 @@ class BelzakupkiEnrichmentService:
     @classmethod
     async def _download_document(
         cls, detail: dict[str, Any], identity: tuple[str, str], document_id: str, *, max_bytes: int | None = None,
-        market: bool = False,
+        market: bool = False, invitation_kind: str | None = None,
     ) -> tuple[bytes, str, str]:
         candidates = [item for item in cls._documents(detail) if str(item["id"]) == document_id]
         if not candidates:
@@ -545,6 +547,8 @@ class BelzakupkiEnrichmentService:
         attachment_limit = int(settings.SERVICE_ATTACHMENT_MAX_SIZE_BYTES)
         limit = attachment_limit if max_bytes is None else min(max_bytes, attachment_limit)
         scope_options = {"market": True} if market else {}
+        if invitation_kind:
+            scope_options = {"invitation": True, "kind": invitation_kind}
         response = await cls._fetch(*identity, document_id, max_bytes=limit, **scope_options)
         content_type = response.headers.get("content-type", "application/octet-stream").split(";", 1)[0]
         if len(response.content) > limit:

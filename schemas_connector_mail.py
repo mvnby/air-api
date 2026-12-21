@@ -6,6 +6,7 @@ from pydantic import Field, field_validator
 
 from schemas_connector_maintenance import OpenAIFile
 from schemas_connector_mcp import ConnectorInput, WriteInput
+from schemas_manager_tender_evidence import ManagerTenderEvidenceInput
 from schemas_mail import MailDraftCreatePayload, MailDraftUpdatePayload
 
 
@@ -29,6 +30,19 @@ class MailMessageInput(ConnectorInput):
         if value == 0:
             raise ValueError("Message ID must be nonzero")
         return value
+
+
+class MailTenderInput(ConnectorInput):
+    message_id: int = Field(lt=0, strict=True)
+    procedure: str = Field(pattern=r"^[a-z0-9-]+$", min_length=1, max_length=64)
+
+
+class MailTenderStartInput(MailTenderInput, ManagerTenderEvidenceInput):
+    pass
+
+
+class MailTenderJobInput(MailTenderInput):
+    job_id: str = Field(pattern=r"^[0-9a-f]{32}$")
 
 
 class MailDraftInput(ConnectorInput):

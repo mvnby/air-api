@@ -3,9 +3,10 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { ArrowLeft, ChevronRight, LoaderCircle, Paperclip, RefreshCw } from 'lucide-vue-next';
 import MailDraftEditor from '../components/mail/MailDraftEditor.vue';
 import MailMessageContent from '../components/mail/MailMessageContent.vue';
+import MailTenderInvitation from '../components/mail/MailTenderInvitation.vue';
 import MailToolbar from '../components/mail/MailToolbar.vue';
 import { emptyMailFilters, mailHref, openMailDetail, readMailLocation, returnToMailList, type MailListLocation, type MailComposeSource, type MailFilters } from '../services/mail-navigation';
-import { mailApi, mailCommandKey, mailStatusLabel, type MailAccount, type MailDraftFields, type MailFolder, type MailMessage } from '../services/mail-workspace-api';
+import { invitationNumber, mailApi, mailCommandKey, mailStatusLabel, type MailAccount, type MailDraftFields, type MailFolder, type MailMessage } from '../services/mail-workspace-api';
 import { navigateManager, replaceManagerLocation } from '../services/manager-navigation-history';
 import { getApiErrorMessage } from '../utils/api-errors';
 
@@ -104,14 +105,29 @@ function showMessage(message: MailMessage) {
   }
 }
 
-function replyFields(original: MailMessage): MailDraftFields {
+const replyAccountAvailable = computed(() => accounts.value.some(account => account.id === selected.value?.account_id));
+const unavailableAccount = 'Аккаунт исходного письма недоступен. Проверьте подключение почты.';
+
+const boundedReply = (text: string, limit: number) => text.slice(0, limit).replace(/[\uD800-\uDBFF]$/, '');
+
+function replyFields(original: MailMessage, procedure?: string): MailDraftFields {
+  let intro = '';
+  if (procedure !== undefined) {
+    const invitation = original.tender_invitations?.find(item => item.procedure === procedure);
+    if (!invitation || original.folder !== 'inbox') throw new Error('Приглашение изменилось. Откройте письмо заново.');
+    intro = `Здравствуйте!\n\nБлагодарим за приглашение по закупке ${invitationNumber(invitation)}.`;
+    if (invitation.url && original.tender_invitations?.some(item =>
+      item.external_id === invitation.external_id && item.procedure !== invitation.procedure)) {
+      intro += `\n${invitation.url}`;
+    }
+  }
   const quoted = original.body_text.split('\n').map(line => `> ${line}`).join('\n');
   return {
     to: original.folder === 'inbox' ? (original.reply_to?.length ? original.reply_to : original.sender_email ? [original.sender_email] : []) : original.to,
     in_reply_to: original.message_id || undefined,
     references: [...(original.references || []), ...(original.message_id ? [original.message_id] : [])].slice(-50),
-    subject: /^re:/i.test(original.subject) ? original.subject : `Re: ${original.subject}`,
-    body_text: `\n\n${original.sender_email || ''} писал(а):\n${quoted}`,
+    subject: boundedReply(/^re:/i.test(original.subject) ? original.subject : `Re: ${original.subject}`, 998),
+    body_text: boundedReply(`${intro}\n\n${original.sender_email || ''} писал(а):\n${quoted}`, 100_000),
     order_id: original.order_id, customer_id: original.customer_id,
   };
 }
@@ -129,13 +145,18 @@ async function createDraft(previous: MailMessage | null, current: () => boolean)
   if (original) assertOrder(original);
   if (source?.kind === 'copy') return mailApi.copy(source.id, source.version, key);
   let fields: MailDraftFields = {};
-  if (source?.kind === 'reply' && original) fields = replyFields(original);
+  if (source?.kind === 'reply' && original) fields = replyFields(original, source.procedure);
   else {
     if (orderId) fields.order_id = Number(orderId);
     if (customerId) fields.customer_id = Number(customerId);
   }
   await initialAccounts;
   if (!current()) return null;
+  if (source?.kind === 'reply') {
+    const account = accounts.value.find(item => item.id === original?.account_id);
+    if (!account) throw new Error(unavailableAccount);
+    return mailApi.create({ ...fields, account_id: account.id }, key);
+  }
   return mailApi.create({ account_id: accounts.value[0]?.id || 'system', ...fields }, key);
 }
 
@@ -191,9 +212,9 @@ watch(location, async () => {
 onBeforeUnmount(() => { ++listRequest; ++detailRequest; });
 
 const open = (id: number) => openMailDetail(hrefFor(route.value, id), detailOpen.value, undefined, id);
-const compose = (kind?: MailComposeSource['kind']) => {
+const compose = (kind?: MailComposeSource['kind'], procedure?: string) => {
   const original = kind ? selected.value : null;
-  const source = original && kind ? { kind, id: original.id, version: original.version } : undefined;
+  const source = original && kind ? { kind, id: original.id, version: original.version, procedure } : undefined;
   const list = { ...emptyMailFilters(), folder: 'drafts' as const, page: 1, orderId: original?.order_id ? String(original.order_id) : '' };
   return openMailDetail(hrefFor(list, 'compose'), detailOpen.value, source);
 };
@@ -261,8 +282,17 @@ const saved = (message: MailMessage) => {
           <div v-else-if="selected" class="min-w-0 space-y-4 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900 sm:p-5">
             <header class="flex items-start justify-between gap-3"><h2 class="min-w-0 break-words text-lg font-bold">{{ selected.subject || 'Без темы' }}</h2><button type="button" class="hidden shrink-0 text-sm font-semibold text-slate-500 lg:inline-block" @click="back">Закрыть</button></header>
             <MailMessageContent :message="selected" />
+            <template v-if="selected.folder === 'inbox'">
+              <MailTenderInvitation
+                v-for="invitation in selected.tender_invitations" :key="`${selected.id}:${invitation.procedure}`"
+                :message-id="selected.id" :invitation="invitation" :can-reply="replyAccountAvailable"
+                @reply="compose('reply', invitation.procedure)"
+              />
+            </template>
+            <p v-if="(selected.folder === 'inbox' || selected.status === 'sent') && !accountsLoading && !replyAccountAvailable"
+              role="alert" class="kitlane-hint" data-state="error">{{ unavailableAccount }}</p>
             <div class="flex flex-wrap gap-3">
-              <button v-if="selected.folder === 'inbox' || selected.status === 'sent'" type="button" class="rounded-xl bg-brand-600 px-4 py-2 text-sm font-semibold text-white" @click="compose('reply')">Ответить</button>
+              <button v-if="selected.folder === 'inbox' || selected.status === 'sent'" type="button" class="rounded-xl bg-brand-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" :disabled="!replyAccountAvailable" @click="compose('reply')">Ответить</button>
               <button v-if="['sent', 'failed'].includes(selected.status)" type="button" class="rounded-xl border border-slate-300 px-4 py-2 text-sm dark:border-slate-700" @click="compose('copy')">Создать новый черновик с теми же файлами</button>
               <button v-if="['pending', 'sending', 'unknown'].includes(selected.status)" type="button" class="text-sm font-semibold text-brand-700 dark:text-brand-300" @click="loadDetail">Проверить статус</button>
             </div>

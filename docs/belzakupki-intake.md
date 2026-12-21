@@ -486,3 +486,26 @@ Kitlane checks the returned `documents_source_url` against the exact saved
 procedure. Downloads stay on the scoped GIAS route. The order retains its
 reviewed source when a second publication supplies a newer snapshot.
 Manager approval for adding originals to an order remains unchanged.
+
+### Invitations in incoming mail
+
+Opening a saved message recognizes native Goszakupki links, auction numbers
+such as `auc0003959649` and explicitly labelled six to eight digit Goszakupki
+numbers. Only the displayed body, subject and canonical links from the HTML
+body are used. Identical IMAP re-import can recover missing alternative links.
+No external request runs while listing or opening mail.
+
+The system owner selects a procedure returned in `tender_invitations`. Manager
+uses `/api/manager/mail/messages/{message_id}/invitations/{procedure}` for
+preview, `/documents/{document_id}` for private originals and `/evidence-jobs`
+for explicit verification. A job belongs to that mailbox message, procedure
+and storefront. It is process-local and may need restarting after deployment.
+Manager selects up to eight documents for DeepSeek. No email text is submitted.
+Check both coverage and cited findings. Extra files remain downloadable.
+
+Enable `INTEGRATION_INVITATIONS_ENABLED=true` only for the trusted collector
+integration. It can read public Goszakupki procedures outside matched profiles.
+Only a unique indexed number or an exact verified link can resolve. A missing
+or conflicting match requires clarification. A review creates no order and
+sends no mail. The reply action opens an editable draft with the original
+account and available thread headers. Normal approval and sending rules apply.

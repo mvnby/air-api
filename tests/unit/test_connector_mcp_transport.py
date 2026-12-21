@@ -123,7 +123,7 @@ async def test_real_sdk_handshake_discovery_and_actor_isolation(mcp_client):
     for tool in tools.values():
         assert "actor" not in tool["inputSchema"].get("properties", {})
         assert "tenant_id" not in tool["inputSchema"].get("properties", {})
-        assert tool["annotations"]["openWorldHint"] is (tool["name"] in {"send_mail_draft", "analyze_tender_documents"})
+        assert tool["annotations"]["openWorldHint"] is (tool["name"] in {"send_mail_draft", "analyze_tender_documents", "start_mail_tender_analysis"})
     first = (await _rpc(client, "tools/call", {"name": "get_current_context", "arguments": {}})).json()["result"]
     second = (await _rpc(client, "tools/call", {"name": "get_current_context", "arguments": {}}, token="token-two")).json()["result"]
     assert not first["isError"] and not second["isError"]
@@ -394,3 +394,29 @@ async def test_contract_and_order_grants_cannot_write_waybill(mcp_client):
     response = await _rpc(client, "tools/call", {"name": "prepare_order_tn2_draft", "arguments": args})
     assert response.json()["result"]["structuredContent"]["error"]["code"] == "insufficient_scope"
     assert checks[-1] == ("token-one", TN2_DRAFT_SCOPE)
+
+@pytest.mark.asyncio
+async def test_invitation_analysis_requires_live_mail_and_analysis_grants_and_owner(mcp_client):
+    client, access, checks, _ = mcp_client
+    args = {"message_id": -12, "procedure": "auc12345"}
+    for name, extra in [
+        ("get_mail_tender_preview", {}),
+        ("start_mail_tender_analysis", {"document_ids": ["doc"]}),
+        ("get_mail_tender_analysis", {"job_id": "a" * 32}),
+    ]:
+        params = {"name": name, "arguments": {**args, **extra}}
+        grants = access["token-one"] = {"kitlane:read"}
+        definition = TOOLS[name].definition().model_dump(by_alias=True)
+        scopes = definition["_meta"]["securitySchemes"][0]["scopes"]
+        assert "kitlane:mail:read" in scopes
+        if extra:
+            assert "kitlane:tenders:analyze" in scopes
+            denied = await _rpc(client, "tools/call", params)
+            assert denied.json()["result"]["structuredContent"]["error"]["code"] == "insufficient_scope"
+            grants.add("kitlane:tenders:analyze")
+        denied = await _rpc(client, "tools/call", params)
+        assert denied.json()["result"]["structuredContent"]["error"]["code"] == "insufficient_scope"
+        assert checks[-1] == ("token-one", "kitlane:mail:read")
+        grants.add("kitlane:mail:read")
+        denied = await _rpc(client, "tools/call", params)
+        assert denied.json()["result"]["structuredContent"]["error"]["code"] == "access_denied"

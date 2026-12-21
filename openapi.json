@@ -31599,6 +31599,260 @@
         }
       }
     },
+    "/api/manager/mail/messages/{message_id}/invitations/{procedure}": {
+      "get": {
+        "tags": [
+          "manager/mail"
+        ],
+        "summary": "Mail Tender Preview",
+        "description": "Read the selected invitation from an accessible negative inbox message ID.\n\nRequires the system company owner. Use a procedure returned by message detail.\nNo order, draft or analysis is created. An unindexed number needs a URL (404). Conflicting evidence returns 409.",
+        "operationId": "get_manager_mail_tender_preview",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "message_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Message Id"
+            }
+          },
+          {
+            "name": "procedure",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Procedure"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailTenderPreview"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/manager/mail/messages/{message_id}/invitations/{procedure}/evidence-jobs": {
+      "post": {
+        "tags": [
+          "manager/mail"
+        ],
+        "summary": "Start Mail Tender Evidence Job",
+        "description": "Explicitly verify up to eight invitation files and analyze their text using DeepSeek.\n\nRequires the system company owner and mailbox access. Identical active requests\nshare a job. No message is sent. Neither the message nor an order is changed.",
+        "operationId": "start_manager_mail_tender_evidence_job",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "message_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Message Id"
+            }
+          },
+          {
+            "name": "procedure",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Procedure"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManagerTenderEvidenceInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagerTenderEvidenceJob"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/manager/mail/messages/{message_id}/invitations/{procedure}/evidence-jobs/{job_id}": {
+      "get": {
+        "tags": [
+          "manager/mail"
+        ],
+        "summary": "Get Mail Tender Evidence Job",
+        "description": "Poll a verification in the same mailbox, storefront, message and invitation.\n\nRequires the system company owner. Missing or expired jobs return 404.\nCheck document coverage and analysis status before relying on cited findings.",
+        "operationId": "get_manager_mail_tender_evidence_job",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "message_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Message Id"
+            }
+          },
+          {
+            "name": "procedure",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Procedure"
+            }
+          },
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagerTenderEvidenceJob"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/manager/mail/messages/{message_id}/invitations/{procedure}/documents/{document_id}": {
+      "get": {
+        "tags": [
+          "manager/mail"
+        ],
+        "summary": "Download Mail Tender Document",
+        "description": "Download a private original verified against this invitation's current file list.\n\nRequires system company owner and inbox access. Accepts only an ID returned\nby the selected source. Does not store the file in mail or CRM.",
+        "operationId": "download_manager_mail_tender_document",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "message_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Message Id"
+            }
+          },
+          {
+            "name": "procedure",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Procedure"
+            }
+          },
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Document Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/manager/mail/orders/{order_id}/draft": {
       "post": {
         "tags": [
@@ -73002,6 +73256,13 @@
       },
       "MailMessageResponse": {
         "properties": {
+          "tender_invitations": {
+            "items": {
+              "$ref": "#/components/schemas/MailTenderInvitation"
+            },
+            "type": "array",
+            "title": "Tender Invitations"
+          },
           "id": {
             "type": "integer",
             "title": "Id"
@@ -73390,6 +73651,127 @@
         "additionalProperties": false,
         "type": "object",
         "title": "MailOrderDraftPayload"
+      },
+      "MailTenderDocument": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_-]{1,300}$",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "MailTenderDocument"
+      },
+      "MailTenderInvitation": {
+        "properties": {
+          "procedure": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Procedure",
+            "description": "Opaque invitation selector from this message."
+          },
+          "external_id": {
+            "type": "string",
+            "title": "External Id"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "display_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Number"
+          }
+        },
+        "type": "object",
+        "required": [
+          "procedure",
+          "external_id"
+        ],
+        "title": "MailTenderInvitation"
+      },
+      "MailTenderPreview": {
+        "properties": {
+          "procedure": {
+            "type": "string",
+            "title": "Procedure"
+          },
+          "external_id": {
+            "type": "string",
+            "title": "External Id"
+          },
+          "source_url": {
+            "type": "string",
+            "title": "Source Url"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "deadline_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deadline At"
+          },
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/MailTenderDocument"
+            },
+            "type": "array",
+            "title": "Documents"
+          },
+          "document_inventory_complete": {
+            "type": "boolean",
+            "title": "Document Inventory Complete"
+          }
+        },
+        "type": "object",
+        "required": [
+          "procedure",
+          "external_id",
+          "source_url",
+          "documents",
+          "document_inventory_complete"
+        ],
+        "title": "MailTenderPreview"
       },
       "MailTextSuggestionResponse": {
         "properties": {

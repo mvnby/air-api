@@ -1,5 +1,6 @@
 """Persist and read the existing IMAP mailbox without creating CRM entities."""
 
+import asyncio
 import hashlib
 from datetime import datetime
 from email.message import Message
@@ -89,15 +90,18 @@ class IncomingMailService:
             # Explicit refresh of the identical raw message can safely hydrate
             # newly introduced headers in legacy rows. Keep saved body, links and
             # attachment history intact, and count this as existing, not captured.
+            if not existing.body_html and message.is_multipart():
+                # Identical raw bytes, legacy plain-text capture. Restore only
+                # validated alternative links, never replace the displayed text.
+                text, html = await asyncio.to_thread(MailImapService._incoming_bodies, message)
+                if text == existing.body_text and html and html.startswith('<a href="https://goszakupki.by/'):
+                    existing.body_html = html
             for field, value in headers.items():
                 setattr(existing, field, value)
             await IncomingMailService._link_thread(session, tenant_scope, existing)
             return existing, False
         sender_name, sender_email = parseaddr(MailImapService._decode_header_value(message.get("From")))
-        text = MailImapService._extract_body(message)
-        has_plain = any(part.get_content_type() == "text/plain" and not part.get_filename()
-                        for part in message.walk())
-        body_html = None if has_plain else text
+        body_text, body_html = await asyncio.to_thread(MailImapService._incoming_bodies, message)
         row = IncomingMail(
             tenant_id=tenant_scope.tenant_id, account_id="system", source_key=source_key,
             **headers,
@@ -105,7 +109,7 @@ class IncomingMailService:
             recipient_email=", ".join(address.replace("\x00", "") for _, address in getaddresses(message.get_all("To", []))),
             cc_emails=[address.replace("\x00", "") for _, address in getaddresses(message.get_all("Cc", []))],
             subject=MailImapService._decode_header_value(message.get("Subject")),
-            body_text=MailImapService._strip_html(text) if body_html else text,
+            body_text=body_text,
             body_html=body_html,
             received_at=MailImapService._parse_email_date(message.get("Date")) or datetime.now(),
         )
@@ -237,7 +241,11 @@ class IncomingMailService:
         ))).scalar_one_or_none()
         if row is None:
             raise LookupError("Письмо не найдено")
-        return await cls._projection(session, actor, row, resolved_order_id=await cls._resolved_order(session, row))
+        from services.mail_tender_invitations import invitations
+
+        detail = await cls._projection(session, actor, row, resolved_order_id=await cls._resolved_order(session, row))
+        detail.tender_invitations = await asyncio.to_thread(invitations, row.subject, row.body_text, row.body_html)
+        return detail
 
     @classmethod
     async def read_attachment(cls, session: AsyncSession, *, actor: CommandActor, email_id: int, attachment_id: int):

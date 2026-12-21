@@ -21,6 +21,9 @@ import type { IncomingMailSyncPayload } from '../models/IncomingMailSyncPayload'
 import type { IncomingMailSyncResponse } from '../models/IncomingMailSyncResponse';
 import type { MailMessageResponse } from '../models/MailMessageResponse';
 import type { MailOrderDraftPayload } from '../models/MailOrderDraftPayload';
+import type { MailTenderPreview } from '../models/MailTenderPreview';
+import type { ManagerTenderEvidenceInput } from '../models/ManagerTenderEvidenceInput';
+import type { ManagerTenderEvidenceJob } from '../models/ManagerTenderEvidenceJob';
 import type { OrderEmailComposePayload } from '../models/OrderEmailComposePayload';
 import type { OrderEmailComposeResponse } from '../models/OrderEmailComposeResponse';
 import type { OrderEmailSendPayload } from '../models/OrderEmailSendPayload';
@@ -167,6 +170,124 @@ export class ManagerMailService {
             url: '/api/manager/mail/bank-operations/import-archive',
             query: {
                 'dry_run': dryRun,
+            },
+            errors: {
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Mail Tender Preview
+     * Read the selected invitation from an accessible negative inbox message ID.
+     *
+     * Requires the system company owner. Use a procedure returned by message detail.
+     * No order, draft or analysis is created. An unindexed number needs a URL (404). Conflicting evidence returns 409.
+     * @param messageId
+     * @param procedure
+     * @returns MailTenderPreview Successful Response
+     * @throws ApiError
+     */
+    public static getManagerMailTenderPreview(
+        messageId: number,
+        procedure: string,
+    ): CancelablePromise<MailTenderPreview> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/api/manager/mail/messages/{message_id}/invitations/{procedure}',
+            path: {
+                'message_id': messageId,
+                'procedure': procedure,
+            },
+            errors: {
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Start Mail Tender Evidence Job
+     * Explicitly verify up to eight invitation files and analyze their text using DeepSeek.
+     *
+     * Requires the system company owner and mailbox access. Identical active requests
+     * share a job. No message is sent. Neither the message nor an order is changed.
+     * @param messageId
+     * @param procedure
+     * @param requestBody
+     * @returns ManagerTenderEvidenceJob Successful Response
+     * @throws ApiError
+     */
+    public static startManagerMailTenderEvidenceJob(
+        messageId: number,
+        procedure: string,
+        requestBody: ManagerTenderEvidenceInput,
+    ): CancelablePromise<ManagerTenderEvidenceJob> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/api/manager/mail/messages/{message_id}/invitations/{procedure}/evidence-jobs',
+            path: {
+                'message_id': messageId,
+                'procedure': procedure,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Get Mail Tender Evidence Job
+     * Poll a verification in the same mailbox, storefront, message and invitation.
+     *
+     * Requires the system company owner. Missing or expired jobs return 404.
+     * Check document coverage and analysis status before relying on cited findings.
+     * @param messageId
+     * @param procedure
+     * @param jobId
+     * @returns ManagerTenderEvidenceJob Successful Response
+     * @throws ApiError
+     */
+    public static getManagerMailTenderEvidenceJob(
+        messageId: number,
+        procedure: string,
+        jobId: string,
+    ): CancelablePromise<ManagerTenderEvidenceJob> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/api/manager/mail/messages/{message_id}/invitations/{procedure}/evidence-jobs/{job_id}',
+            path: {
+                'message_id': messageId,
+                'procedure': procedure,
+                'job_id': jobId,
+            },
+            errors: {
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Download Mail Tender Document
+     * Download a private original verified against this invitation's current file list.
+     *
+     * Requires system company owner and inbox access. Accepts only an ID returned
+     * by the selected source. Does not store the file in mail or CRM.
+     * @param messageId
+     * @param procedure
+     * @param documentId
+     * @returns any Successful Response
+     * @throws ApiError
+     */
+    public static downloadManagerMailTenderDocument(
+        messageId: number,
+        procedure: string,
+        documentId: string,
+    ): CancelablePromise<any> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/api/manager/mail/messages/{message_id}/invitations/{procedure}/documents/{document_id}',
+            path: {
+                'message_id': messageId,
+                'procedure': procedure,
+                'document_id': documentId,
             },
             errors: {
                 422: `Validation Error`,

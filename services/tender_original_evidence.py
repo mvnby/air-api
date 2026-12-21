@@ -1,7 +1,7 @@
 """Prepare bounded, attributable text from selected tender originals."""
 
 from schemas_connector_tender_review import AnalyzedTenderFile
-from schemas_tender_document_reader import TenderDocumentFragment as ReadFragment, TenderDocumentReadResult
+from schemas_tender_document_reader import TenderDocumentFragment as ReadFragment, TenderFileReadResult
 from schemas_tender_qualification import TenderDocumentFragment
 from services.belzakupki_source_analysis import MAX_TENDER_TEXT_CHARS
 from services.tender_document_reader import fragment_location
@@ -43,7 +43,7 @@ class TenderOriginalEvidence:
             diagnostics=["Истекло время чтения выбранных оригиналов. Проверьте этот файл отдельно."],
         ))
 
-    def add(self, original: TenderDocumentReadResult, filename: str | None) -> None:
+    def add(self, original: TenderFileReadResult, filename: str | None) -> None:
         remaining = max(1, self._selected_count - len(self.documents))
         file = AnalyzedTenderFile(
             document_id=original.document_id, filename=original.filename or filename, status=original.status,

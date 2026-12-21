@@ -4,7 +4,9 @@
 /* eslint-disable */
 import type { MailAttachmentResponse } from './MailAttachmentResponse';
 import type { MailOfferBodyReview } from './MailOfferBodyReview';
+import type { MailTenderInvitation } from './MailTenderInvitation';
 export type MailMessageResponse = {
+    tender_invitations?: Array<MailTenderInvitation>;
     id: number;
     version: number;
     status: string;

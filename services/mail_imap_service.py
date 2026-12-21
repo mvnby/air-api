@@ -95,6 +95,39 @@ class MailImapService:
         return MailImapService._decode_bytes(payload, msg.get_content_charset())
 
     @staticmethod
+    def _incoming_bodies(message: Message) -> tuple[str, str | None]:
+        """Keep plain text and any exact procurement links hidden in its HTML alternative."""
+        from html import escape
+        from services.mail_tender_invitations import goszakupki_links
+
+        plain = html = None
+        pending = [message]
+        while pending:
+            part = pending.pop()
+            if part.get_content_disposition() == "attachment" or part.get_filename():
+                continue
+            if part.get_content_maintype() == "multipart" and part.is_multipart():
+                pending.extend(reversed(part.get_payload()))
+                continue
+            # Do not descend into attached/forwarded messages.
+            content_type = part.get_content_type()
+            if content_type not in {"text/plain", "text/html"}:
+                continue
+            raw = part.get_payload(decode=True)
+            if not raw:
+                continue
+            if content_type == "text/plain" and plain is None:
+                plain = MailImapService._decode_bytes(raw, part.get_content_charset())
+            elif content_type == "text/html" and html is None:
+                html = MailImapService._decode_bytes(raw, part.get_content_charset())
+            if plain is not None and html is not None:
+                break
+        if plain is None:
+            return MailImapService._strip_html(html or ""), html
+        links = goszakupki_links(html) if html else ()
+        return plain, "".join(f'<a href="{escape(url)}"></a>' for url in links) or None
+
+    @staticmethod
     def _decode_filename(raw: Optional[str]) -> str:
         return MailImapService._decode_header_value(raw).strip()
 

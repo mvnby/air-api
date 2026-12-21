@@ -82,7 +82,30 @@ class MailOfferBodyReview(BaseModel):
     requires_review: bool
 
 
+class MailTenderInvitation(BaseModel):
+    procedure: str = Field(max_length=64, description="Opaque invitation selector from this message.")
+    external_id: str
+    url: str | None = None
+    display_number: str | None = None
+
+
+class MailTenderDocument(BaseModel):
+    id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,300}$")
+    name: str = Field(max_length=500)
+
+
+class MailTenderPreview(BaseModel):
+    procedure: str
+    external_id: str
+    source_url: str
+    title: str | None = None
+    deadline_at: datetime | None = None
+    documents: list[MailTenderDocument]
+    document_inventory_complete: bool
+
+
 class MailMessageResponse(BaseModel):
+    tender_invitations: list[MailTenderInvitation] = Field(default_factory=list)
     id: int
     version: int
     status: str

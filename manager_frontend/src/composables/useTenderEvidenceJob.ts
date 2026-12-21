@@ -1,6 +1,8 @@
 import { computed, onBeforeUnmount, ref } from 'vue';
-import { ManagerOrdersService, type CancelablePromise, type ManagerTenderEvidenceJob } from '../client';
+import { ManagerMailService, ManagerOrdersService, type CancelablePromise, type ManagerTenderEvidenceJob } from '../client';
 import { getApiErrorMessage } from '../utils/api-errors';
+
+type Target = number | { messageId: number; procedure: string };
 
 export function useTenderEvidenceJob() {
   const job = ref<ManagerTenderEvidenceJob | null>(null);
@@ -25,7 +27,7 @@ export function useTenderEvidenceJob() {
     job.value = null;
   }
 
-  async function check(orderId: number, documentIds: string[]) {
+  async function check(target: Target, documentIds: string[]) {
     if (waiting.value || !documentIds.length || documentIds.length > 8) return;
     reset();
     waiting.value = true;
@@ -42,7 +44,9 @@ export function useTenderEvidenceJob() {
           if (Date.now() >= deadline) throw new Error('Ответ о проверке задерживается. Повторите запрос.');
           timer = setTimeout(() => {
             if (activeVersion === version) {
-              void update(ManagerOrdersService.getManagerOrderSourceEvidenceJob(orderId, snapshot.job_id));
+              void update(typeof target === 'number'
+                ? ManagerOrdersService.getManagerOrderSourceEvidenceJob(target, snapshot.job_id)
+                : ManagerMailService.getManagerMailTenderEvidenceJob(target.messageId, target.procedure, snapshot.job_id));
             }
           }, 2_500);
           return;
@@ -58,7 +62,10 @@ export function useTenderEvidenceJob() {
       }
     }
 
-    await update(ManagerOrdersService.startManagerOrderSourceEvidenceJob(orderId, { document_ids: documentIds }));
+    const payload = { document_ids: documentIds };
+    await update(typeof target === 'number'
+      ? ManagerOrdersService.startManagerOrderSourceEvidenceJob(target, payload)
+      : ManagerMailService.startManagerMailTenderEvidenceJob(target.messageId, target.procedure, payload));
   }
 
   onBeforeUnmount(reset);
