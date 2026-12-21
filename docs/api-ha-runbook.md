@@ -752,6 +752,16 @@ R2 lifecycle changes and production restore remain separately gated.
 
 ### Physical drill memory capacity
 
+The physical workflow requests 20:17 UTC (23:17 Minsk). GitHub may delay
+scheduled starts by hours. The 04:20 UTC basebackup timer and the 04:42 UTC
+logical drill retain their own schedules. Before entering the host runner,
+scheduled physical drills check the primary's memory and swap with the same
+capacity guard used by the installed runner. Only a proven shortage permits
+two more observations ten minutes apart. Waiting uses the GitHub concurrency
+group without taking host locks. Recheck maintenance and both roles on every
+attempt. A topology change, invalid probe or exhausted budget stops the run.
+Manual dispatch and any operation that reached the host runner never retry.
+
 The physical drill defaults to `768` MiB in the shell helper, manual/controller
 entrypoints, workflow input and scheduled run. The previous `4096` MiB default
 could not fit the recorded 3.82 GiB primary host. Use the manual workflow's
