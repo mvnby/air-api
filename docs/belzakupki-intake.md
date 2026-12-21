@@ -122,7 +122,7 @@ belzakupki.internal {
     @intake {
         remote_ip 10.77.0.2 172.18.0.1
         method GET
-        path /healthz /api/v1/opportunities /api/v1/tenders/* /api/v1/tender-market/publications /api/v1/tender-market/tenders/*
+        path /healthz /api/v1/opportunities /api/v1/tenders/* /api/v1/tender-market/publications /api/v1/tender-market/tenders/* /api/v1/invitations/tenders/goszakupki_by/*
     }
     handle @intake {
         reverse_proxy api:8000
@@ -155,6 +155,13 @@ docker exec belzakupki-caddy-1 cat /data/caddy/pki/authorities/local/root.crt \
   opportunities return 401 and both authenticated feeds return 200. Verify
   unrelated paths, POST and an external request with spoofed forwarding
   headers return 403. Keep credentials and opaque cursors out of logs.
+- When invitation lookup is enabled, verify the exact Goszakupki route
+  from each node. A GET without a key returns 401. POST and a different
+  invitation source return 403. From the primary, verify a known public
+  number and one of its listed originals with the collector client. A 403
+  before the request reaches the collector can mean that the private Caddy
+  allowlist lacks the invitation path. Keep the existing method and peer
+  restrictions and do not forward all of `/api/v1/*`.
 - On the active primary check for `BELZAKUPKI_IMPORT_DONE` through the end of
   a fresh sweep and a new `tender_market_checkpoint.completed_at`. Compare
   active publications and eligible matches against the scoped feeds. The first
