@@ -21,15 +21,22 @@ const downloading = ref('');
 const message = ref('');
 const { check, reset, waiting, progress, report, error } = useTenderEvidenceJob();
 const files = computed(() => preview.value?.documents ?? []);
-const countLabel = computed(() => {
-  const count = preview.value ? files.value.length : props.tender?.document_count;
-  const complete = (preview.value ?? props.tender)?.document_inventory_complete === true;
-  if (count == null || (!count && !complete)) return 'Количество файлов неизвестно';
-  return `Файлов на площадке · ${complete ? '' : 'не менее '}${count}`;
-});
 const invalidInventory = computed(() => {
   const ids = files.value.map(file => file.id);
   return new Set(ids).size !== ids.length || ids.some(id => !id.trim() || id.length > 300 || id === '.' || id === '..');
+});
+const countLabel = computed(() => {
+  const count = preview.value ? files.value.length : props.tender?.document_count;
+  const complete = (preview.value ?? props.tender)?.document_inventory_complete === true;
+  if (invalidInventory.value || count == null || (!count && !complete)) return 'Количество файлов неизвестно';
+  return `Файлов на площадке · ${complete ? '' : 'не менее '}${count}`;
+});
+const canRetry = computed(() => {
+  if (loading.value || waiting.value) return false;
+  if (message.value || error.value) return true;
+  if (!preview.value) return false;
+  return !files.value.length || !preview.value.document_inventory_complete
+    || (canAnalyze.value && (!report.value?.document_coverage_complete || report.value.analysis_status !== 'completed'));
 });
 const otherFiles = computed(() => {
   const shown = new Set(report.value?.documents.map(file => file.document_id));
@@ -47,7 +54,16 @@ function clear() {
   preview.value = undefined;
   loading.value = open.value = false;
 }
-watch([() => props.orderId, canAnalyze, () => managerSession.auth.value?.tenant_id, () => managerSession.auth.value?.storefront_id], clear, { flush: 'sync' });
+watch([
+  () => props.orderId,
+  () => props.tender?.source,
+  () => props.tender?.url,
+  () => props.tender?.document_count,
+  () => props.tender?.document_inventory_complete,
+  canAnalyze,
+  () => managerSession.auth.value?.tenant_id,
+  () => managerSession.auth.value?.storefront_id,
+], clear, { flush: 'sync' });
 onBeforeUnmount(clear);
 
 function toggleStudy() {
@@ -126,7 +142,7 @@ async function download(id: string) {
           </ul>
         </template>
       </template>
-      <KitlaneActionButton v-if="!loading && !waiting && (!files.length || error || message || (report && !report.document_coverage_complete))"
+      <KitlaneActionButton v-if="canRetry"
         class="mt-2" density="compact" :disabled="!!downloading" @click="study">Повторить проверку</KitlaneActionButton>
     </div>
   </section>

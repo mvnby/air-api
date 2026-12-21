@@ -138,6 +138,66 @@ describe('Изучение оригиналов во входящих', () => {
     card.unmount();
   });
 
+  it('does not count ambiguous document IDs and can retry the inventory', async () => {
+    const duplicate = preview(2);
+    duplicate.documents!.forEach(file => { file.id = 'a'; });
+    vi.mocked(ManagerOrdersService.getManagerOrderSourcePreview).mockReturnValueOnce(result(duplicate));
+    const card = mountCard({ tender: { document_count: 2, document_inventory_complete: true } });
+    await card.get(trigger).trigger('click');
+    await flushPromises();
+    expect(card.get(study).text()).toContain('Количество файлов неизвестно');
+    expect(card.get('[role="alert"]').text()).toContain('Не удалось однозначно определить файлы');
+    expect(ManagerOrdersService.startManagerOrderSourceEvidenceJob).not.toHaveBeenCalled();
+    await card.findAll('button').find(button => button.text() === 'Повторить проверку')!.trigger('click');
+    await flushPromises();
+    expect(card.get(study).text()).toContain('Файлов на площадке · 1');
+    card.unmount();
+  });
+
+  it.each([{ source: 'gias_by' }, { url: 'https://example.test/other' }, { document_count: 2 },
+    { document_inventory_complete: false }])('drops the old report when the same order changes %j', async change => {
+    const tender = { source: 'goszakupki_by', url: 'https://example.test/1', document_count: 1, document_inventory_complete: true };
+    const card = mountCard({ tender });
+    await card.get(trigger).trigger('click');
+    await flushPromises();
+    await card.setProps({ item: { ...item, tender: { ...tender }, is_read: true } });
+    expect(card.get('dd').text()).toBe('Сервис двух кондиционеров');
+    await card.setProps({ item: { ...item, tender: { ...tender, ...change } } });
+    expect(card.find('dd').exists()).toBe(false);
+    expect(card.get(trigger).attributes('aria-expanded')).toBe('false');
+    expect(ManagerOrdersService.getManagerOrderSourcePreview).toHaveBeenCalledTimes(1);
+    card.unmount();
+  });
+
+  it.each(['local_evidence_only', 'not_requested'] as const)('offers retry after full reading with %s analysis', async status => {
+    vi.mocked(ManagerOrdersService.startManagerOrderSourceEvidenceJob).mockReturnValueOnce(
+      result<ManagerTenderEvidenceJob>({ ...ready, report: { ...ready.report!, analysis_status: status } }),
+    );
+    const card = mountCard();
+    await card.get(trigger).trigger('click');
+    await flushPromises();
+    await card.findAll('button').find(button => button.text() === 'Повторить проверку')!.trigger('click');
+    await flushPromises();
+    expect(ManagerOrdersService.startManagerOrderSourceEvidenceJob).toHaveBeenCalledTimes(2);
+    expect(card.get(study).text()).not.toContain('Повторить проверку');
+    card.unmount();
+  });
+
+  it('checks a partial inventory again without requesting unauthorized analysis', async () => {
+    managerSession.auth.value = { ...owner, is_platform_owner: false };
+    vi.mocked(ManagerOrdersService.getManagerOrderSourcePreview).mockReturnValueOnce(result(preview(1, false)));
+    const card = mountCard();
+    await card.get(trigger).trigger('click');
+    await flushPromises();
+    expect(card.get(study).text()).toContain('не менее 1');
+    await card.findAll('button').find(button => button.text() === 'Повторить проверку')!.trigger('click');
+    await flushPromises();
+    expect(ManagerOrdersService.getManagerOrderSourcePreview).toHaveBeenCalledTimes(2);
+    expect(ManagerOrdersService.startManagerOrderSourceEvidenceJob).not.toHaveBeenCalled();
+    expect(card.get(study).text()).not.toContain('Повторить проверку');
+    card.unmount();
+  });
+
   it('does not start analysis after navigation or show the action on non-tenders', async () => {
     const pending = new CancelablePromise<ManagerOrderSourcePreview>(() => {});
     vi.mocked(ManagerOrdersService.getManagerOrderSourcePreview).mockReturnValue(pending);
