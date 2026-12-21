@@ -72497,6 +72497,25 @@
       },
       "LeadsInboxTenderResponse": {
         "properties": {
+          "document_count": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Count",
+            "description": "Source originals at import. Null means unknown. Excludes local attachment counts."
+          },
+          "document_inventory_complete": {
+            "type": "boolean",
+            "title": "Document Inventory Complete",
+            "description": "True for an exact source count. Otherwise a known count is a lower bound.",
+            "default": false
+          },
           "source": {
             "anyOf": [
               {
@@ -90663,6 +90682,24 @@
       },
       "ManagerOrderSourceCard": {
         "properties": {
+          "document_count": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Count",
+            "description": "Imported source count, separate from saved originals."
+          },
+          "document_inventory_complete": {
+            "type": "boolean",
+            "title": "Document Inventory Complete",
+            "default": false
+          },
           "order_id": {
             "type": "integer",
             "title": "Order Id"
@@ -91100,6 +91137,11 @@
             },
             "type": "array",
             "title": "Documents"
+          },
+          "document_inventory_complete": {
+            "type": "boolean",
+            "title": "Document Inventory Complete",
+            "default": false
           },
           "documents_source_url": {
             "anyOf": [

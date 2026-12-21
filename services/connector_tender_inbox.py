@@ -14,6 +14,7 @@ from models import Customer, LeadSource, Order, OrderStatus
 from models.leads_inbox import InboxReadState, InboxTriageState
 from schemas_connector_tender_inbox import TenderInboxInput, TenderInboxItem, TenderInboxResult, TenderSourceReference
 from services.belzakupki_canonical_identity import canonical_procurement_url, canonical_tender_url, original_native_identities
+from services.tender_document_inventory import source_document_counts
 from services.belzakupki_import_service import BelzakupkiImportService
 from services.leads_inbox_projection import LeadsInboxProjection
 from services.leads_inbox_service import LeadsInboxService
@@ -166,6 +167,7 @@ def _item(row):
         canonical_url=canonical, canonical_external_id=canonical_external_id, source_references=references,
         source_references_truncated=references_truncated, canonical_conflict=bool(provider.get("canonical_conflicts")),
         procedure_kind=procedure_kind,
+        **source_document_counts(tender),
         participation_method=_text(tender.get("participation_method"), 150),
         published_at=_date(tender.get("published_at")), source_updated_at=_date(provider.get("tender_updated_at")),
         deadline_at=effective_deadline, deadline_basis=basis, source_deadline_at=source_deadline,

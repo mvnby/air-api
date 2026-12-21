@@ -59,6 +59,12 @@ class LeadsCounterResponse(BaseModel):
 
 
 class LeadsInboxTenderResponse(BaseModel):
+    document_count: int | None = Field(
+        default=None, ge=0, description="Source originals at import. Null means unknown. Excludes local attachment counts."
+    )
+    document_inventory_complete: bool = Field(
+        default=False, description="True for an exact source count. Otherwise a known count is a lower bound."
+    )
     source: str | None = None
     url: str | None = None
     deadline_at: datetime | None = None

@@ -41,6 +41,7 @@ def tender(monkeypatch):
         if document_id is None:
             return httpx.Response(200, json={
                 "source": source, "external_id": external_id, "source_url": URL, "documents": inventory,
+                "document_inventory_complete": True,
             })
         assert max_bytes == reader.MAX_ORIGINAL_BYTES
         return httpx.Response(200, content=b"%PDF-" + versions[document_id])

@@ -267,6 +267,26 @@ backfill is required. Rollback the collector first if the consumer must return
 to a version without `canonical_url` support. A normal full feed scan then
 reconciles available source evidence through the existing checkpoint lock.
 
+## Source documents in the inbox
+
+The opportunities feed can report `tender.document_count` and
+`tender.document_inventory_complete`. They describe the selected source at import
+time. A null count means unknown. A positive count is a lower bound unless the
+flag is true. Only a confirmed zero means the source reported no files. The
+Manager inbox exposes these fields under `item.tender`. The source card exposes
+them alongside `originals`. Neither the local `attachment_count` nor the saved
+originals determine the number of files on a publication. Listing the inbox
+does not fetch source details, download files or call an analysis provider.
+
+**Изучить документы** requests a fresh `GET /api/manager/orders/{order_id}/source-preview`,
+including for legacy orders without counts. An incomplete list or a failed
+lookup cannot establish that the publication has no files. For an authorized
+system owner the action can start `POST /api/manager/orders/{order_id}/source-evidence-jobs`
+for up to eight verified original IDs. Poll the returned job ID at the same
+path with `/{job_id}` appended. Inspect file statuses, omitted count,
+`document_coverage_complete` and `analysis_status` before using cited findings.
+This action neither applies a draft nor moves the lead to negotiations.
+
 ## Manager review and source documents
 
 The tender inbox action **В переговоры** and the order action **Дозаполнить из источника**

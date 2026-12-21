@@ -189,3 +189,40 @@ def test_deadline_filter_requires_timezone_and_ordered_bounds():
         TenderInboxInput(deadline_from=SECOND, deadline_to=FIRST)
     with pytest.raises(ValidationError, match="supported canonical"):
         TenderInboxInput(procedure="https://goszakupki.by.unrelated.test/single-source/view/101")
+
+
+@pytest.mark.asyncio
+async def test_source_file_counts_are_snapshot_only_in_manager_and_mcp(db, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from services.belzakupki_enrichment_service import BelzakupkiEnrichmentService
+    from services.belzakupki_source_equipment_service import BelzakupkiSourceEquipmentService
+    from services.order_service import OrderService
+
+    fetch = AsyncMock(side_effect=AssertionError("Listing the inbox must not call the collector"))
+    monkeypatch.setattr(BelzakupkiEnrichmentService, "_fetch", fetch)
+    items = []
+    expected = {"101": (0, True), "102": (2, False), "103": (3, True), "104": (None, False)}
+    for number, (external_id, (count, complete)) in enumerate(expected.items(), 1):
+        url = f"https://goszakupki.by/single-source/view/{external_id}"
+        item = _opportunity(number, source="goszakupki_by", external_id=external_id, url=url,
+                            canonical=url, observed_at=FIRST.isoformat(), deadline=SECOND)
+        if count is not None:
+            item["tender"].update(document_count=count, document_inventory_complete=complete)
+        items.append(item)
+    await BelzakupkiImportService.import_page(
+        db, tenant_scope=SCOPE, page={"items": items, "next_cursor": None, "has_more": False},
+        cursor_before=None, now=CREATED.replace(tzinfo=timezone.utc),
+    )
+    inbox = await OrderService.get_leads_inbox(db, tenant_scope=SCOPE)
+    via_mcp = await list_tender_inbox(db, ACTOR, TenderInboxInput())
+    assert len(inbox.items) == len(via_mcp.items) == len(expected)
+    by_order = {item.order_id: item for item in via_mcp.items}
+    for item in inbox.items:
+        remote = by_order[item.id]
+        card = await BelzakupkiSourceEquipmentService.card(db, order_id=item.id, scope=SCOPE)
+        for shown in (item.tender, remote, card):
+            assert (shown.document_count, shown.document_inventory_complete) == expected[remote.external_id]
+        assert item.attachment_count == 0 and not card.originals
+        assert item.status == OrderStatus.NEW_LEAD
+    fetch.assert_not_awaited()

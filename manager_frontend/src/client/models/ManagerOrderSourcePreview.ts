@@ -30,6 +30,7 @@ export type ManagerOrderSourcePreview = {
     equipment_details?: (string | null);
     objects?: Array<SourceObjectDraft>;
     documents?: Array<SourceDocumentPreview>;
+    document_inventory_complete?: boolean;
     documents_source_url?: (string | null);
     field_sources?: Record<string, string>;
     warnings?: Array<string>;

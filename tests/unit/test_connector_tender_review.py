@@ -26,7 +26,7 @@ def setup_source(monkeypatch):
     order = Order(id=657, title=tender["title"], lead_source=LeadSource.BELZAKUPKI,
                   technical_meta={"belzakupki": {"tender": tender}})
     card = ManagerOrderSourceCard(order_id=657, source=tender["source"], external_id=tender["external_id"])
-    data = {"source": tender["source"], "external_id": tender["external_id"],
+    data = {"source": tender["source"], "external_id": tender["external_id"], "document_inventory_complete": True,
             "deadline_at": "2026-11-18T20:59:00Z", "estimated_value": "2 065,96 BYN",
             "objects": [{"number": "1", "name": "Обслуживание"}, {"number": "2", "name": "Монтаж"}],
             "documents": [{"id": "a", "name": "ТЗ.pdf", "extracted_text": "Обслуживание", "extracted_text_truncated": True,
@@ -44,7 +44,7 @@ async def test_tender_preview_pages_lots_originals_and_source_dates(monkeypatch)
     args = {"order_id": 657, "limit": 1}
     first = await execute_tool(None, ACTOR, TOOLS["get_tender_source_preview"], args)
     second = await execute_tool(None, ACTOR, TOOLS["get_tender_source_preview"], {**args, "page": 2})
-    assert first["procedure_type"] == "single-source"
+    assert first["procedure_type"] == "single-source" and first["inventory_complete"]
     assert first["deadline_at"].endswith("Z") and first["deadline_kind"] == "submission"
     assert [first["lots"][0]["number"], second["lots"][0]["number"]] == ["1", "2"]
     assert first["documents"][0]["source_text_truncated"] and not second["documents"][0]["has_source_text"]
@@ -107,3 +107,26 @@ async def test_unbound_staff_in_system_tenant_cannot_trigger_analysis(monkeypatc
     monkeypatch.setattr(analysis.LegacyOwnerManagedIdentityService, "exact_bound_staff_identity_allowed", AsyncMock(return_value=False))
     with pytest.raises(PermissionError):
         await analysis.require_analysis_access(session, ACTOR)
+
+
+@pytest.mark.asyncio
+async def test_explicit_mcp_analysis_reuses_verified_inventory_and_reports_unavailable_files(monkeypatch):
+    order, _, data = setup_source(monkeypatch)
+    assert "document_count" not in order.technical_meta["belzakupki"]["tender"]
+    monkeypatch.setattr(analysis, "require_analysis_access", AsyncMock())
+    fetch = AsyncMock(side_effect=httpx.ConnectError("unavailable"))
+    monkeypatch.setattr(preview.BelzakupkiEnrichmentService, "_fetch", fetch)
+    monkeypatch.setattr("services.tender_document_reader._read_saved_original", AsyncMock(return_value=None))
+    provider = AsyncMock()
+    monkeypatch.setattr("services.tender_qualification._request_candidates", provider)
+    result = await execute_tool(None, ACTOR, TOOLS["analyze_tender_documents"], {
+        "order_id": 657, "document_ids": ["a", "b"], "profile_name": "mvn_vitebsk",
+    })
+    preview.BelzakupkiEnrichmentService._detail.assert_awaited_once_with(order)
+    assert [call.args for call in fetch.await_args_list] == [
+        (data["source"], data["external_id"], key) for key in ("a", "b")
+    ]
+    assert [file["status"] for file in result["documents"]] == ["unavailable", "unavailable"]
+    assert result["qualification"]["extraction_status"] == "not_requested"
+    assert not result["qualification"]["complete"]
+    provider.assert_not_awaited()

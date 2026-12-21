@@ -118,6 +118,8 @@ class SourceInstallationFact(BaseModel):
 
 
 class ManagerOrderSourceCard(BaseModel):
+    document_count: int | None = Field(default=None, ge=0, description="Imported source count, separate from saved originals.")
+    document_inventory_complete: bool = False
     order_id: int
     source: str
     external_id: str
@@ -167,6 +169,7 @@ class ManagerOrderSourcePreview(BaseModel):
     equipment_details: str | None = None
     objects: list[SourceObjectDraft] = Field(default_factory=list)
     documents: list[SourceDocumentPreview] = Field(default_factory=list)
+    document_inventory_complete: bool = False
     documents_source_url: str | None = None
     field_sources: dict[str, str] = Field(default_factory=dict)
     warnings: list[str] = Field(default_factory=list)

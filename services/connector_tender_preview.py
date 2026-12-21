@@ -15,6 +15,7 @@ from services.belzakupki_customer_evidence import extract_customer_evidence
 from services.belzakupki_enrichment_service import BelzakupkiEnrichmentService
 from services.belzakupki_import_service import BelzakupkiImportService
 from services.belzakupki_source_equipment_service import BelzakupkiSourceEquipmentService
+from services.tender_document_inventory import complete_document_inventory
 
 
 def display(value, limit=500):
@@ -73,7 +74,7 @@ async def source_inventory(session, scope, order_id, source_reference=None):
         data = {}
         warnings.append("Свежая карточка источника недоступна. Показаны данные, сохранённые в Kitlane.")
     docs, complete = _doc_inventory(data.get("documents"), card.originals)
-    complete = complete and data.get("document_inventory_complete") is not False
+    complete = complete and complete_document_inventory(data)
     if not complete:
         warnings.append("Полнота перечня оригиналов не подтверждена.")
     tender = tender_snapshot_for_reference(order, identity)

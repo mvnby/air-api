@@ -16,6 +16,7 @@ from schemas_tender_qualification import TenderQualificationResult
 from services.belzakupki_enrichment_service import BelzakupkiEnrichmentService
 from services.belzakupki_source_analysis import TenderAnalysisBusy
 from services.tender_document_reader import load_tender_document
+from services.tender_document_inventory import complete_document_inventory
 from services.tender_original_evidence import TenderOriginalEvidence
 from services.tender_qualification import qualify_tender_documents
 from services.tender_source_reference import source_for_manager_review
@@ -148,8 +149,7 @@ class ManagerTenderEvidenceService:
         unselected = len(inventory) - len(job.document_ids)
         coverage = (
             unselected == 0 and evidence.all_documents_complete
-            and len(rows) == len(inventory) == len(review.detail["documents"])
-            and review.detail.get("document_inventory_complete") is not False
+            and complete_document_inventory(review.detail)
         )
         job.snapshot.status = "analyzing"
         key = None

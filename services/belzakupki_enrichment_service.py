@@ -41,6 +41,7 @@ from services.order_service import OrderService
 from services.order_workflow_revision import bump_order_workflow_revision
 from services.service_attachment_service import ServiceAttachmentService
 from services.tenant_entity_access_service import TenantEntityAccessService
+from services.tender_document_inventory import complete_document_inventory
 
 
 _OBJECT_START = re.compile(
@@ -381,6 +382,7 @@ class BelzakupkiEnrichmentService:
             current_scenario=current_scenario, suggested_scenario=suggested_scenario,
             work_summary=summary, equipment_details=equipment_details, objects=objects,
             documents=documents, documents_source_url=review.documents_source_url,
+            document_inventory_complete=not review.warning and complete_document_inventory(data),
             field_sources=field_sources, warnings=warnings,
             analysis_source="reviewed" if reviewed else "source",
             analyzed_document_ids=[str(value) for value in previous.get("analyzed_document_ids") or []] if reviewed else [],
