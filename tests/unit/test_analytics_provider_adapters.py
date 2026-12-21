@@ -229,6 +229,50 @@ async def test_google_analytics_fetches_summary_without_summing_unique_users():
     assert snapshot.sources == {"google / organic": 7, "direct / none": 3}
 
 
+async def _fetch_ga_sources(rows):
+    provider = GoogleAnalyticsProvider(
+        client_factory=_client(lambda _request: httpx.Response(200, json={"rows": rows}))
+    )
+    return await provider.fetch_sessions_by_source(
+        access_token="google-access", property_id="123456",
+        period_start=date(2026, 8, 1), period_end=date(2026, 8, 2),
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("entries", "expected"), [
+    ([({"value": ""}, 10)], 10),
+    ([({"value": "(not set)"}, 10)], 10),
+    ([({}, 10)], 10),
+    ([({"value": ""}, 7), ({"value": "(not set)"}, 3)], 10),
+    ([({"value": "(not set)"}, 3), ({"value": ""}, 7)], 10),
+    ([({"value": ""}, 7), ({"value": "(not set)"}, 0)], 7),
+])
+async def test_google_analytics_preserves_sessions_by_normalized_source(entries, expected):
+    entries = [({"value": "google / organic"}, 4), *entries]
+    rows = [
+        {"dimensionValues": [dimension], "metricValues": [{"value": str(count)}]}
+        for dimension, count in entries
+    ]
+
+    sources = await _fetch_ga_sources(rows)
+
+    assert sources == {"(not set)": expected, "google / organic": 4}
+    assert sum(sources.values()) == sum(count for _, count in entries)
+
+
+@pytest.mark.asyncio
+async def test_google_analytics_empty_source_rows():
+    assert await _fetch_ga_sources([]) == {}
+
+
+@pytest.mark.asyncio
+async def test_google_analytics_rejects_invalid_source_sessions():
+    with pytest.raises(AnalyticsProviderError) as error:
+        await _fetch_ga_sources([{"dimensionValues": [{}], "metricValues": [{"value": "invalid"}]}])
+    assert error.value.code == "google_analytics_invalid_response"
+
+
 @pytest.mark.asyncio
 async def test_google_analytics_verifies_an_empty_property():
     provider = GoogleAnalyticsProvider(

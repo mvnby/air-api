@@ -109,6 +109,34 @@ async def test_one_source_fetch_does_not_call_other_providers_and_is_json_ready(
 
 
 @pytest.mark.asyncio
+async def test_google_analytics_snapshot_combines_missing_sources(monkeypatch, runtime):
+    runtime.return_value.public_config = {"property_id": "123456"}
+
+    def handler(request):
+        if "dimensions" in json.loads(request.content):
+            return httpx.Response(200, json={"rows": [
+                {"dimensionValues": [{"value": ""}], "metricValues": [{"value": "7"}]},
+                {"dimensionValues": [{"value": "(not set)"}], "metricValues": [{"value": "3"}]},
+            ]})
+        return httpx.Response(200, json={"rows": [{"metricValues": [
+            {"value": "10"}, {"value": "8"}, {"value": "0.625"}, {"value": "93.4"},
+        ]}]})
+
+    provider = sources.GoogleAnalyticsProvider(
+        client_factory=lambda: httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+    )
+    monkeypatch.setattr(sources, "GoogleAnalyticsProvider", lambda: provider)
+
+    result = await sources.fetch_source(object(), SCOPE, "google_analytics", START, END)
+
+    assert result["marketing"]["status"] == "fresh"
+    assert result["marketing"]["visits"] == 10
+    assert result["marketing"]["sources"] == [
+        {"name": "(not set)", "visits": 10, "share_pct": 100.0},
+    ]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("stage", ["oauth", "report"])
 async def test_deadline_includes_oauth_and_report(monkeypatch, runtime, stage):
     monkeypatch.setattr(sources.settings, "ANALYTICS_PROVIDER_TIMEOUT_SECONDS", .01)

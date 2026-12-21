@@ -258,7 +258,12 @@ class GoogleAnalyticsProvider:
         if response.status_code != 200:
             raise _error(response, "google_analytics")
         try:
-            return {str(row["dimensionValues"][0].get("value") or "(not set)"): int(row["metricValues"][0].get("value") or 0) for row in response.json().get("rows", [])}
+            sources: dict[str, int] = {}
+            for row in response.json().get("rows", []):
+                key = str(row["dimensionValues"][0].get("value") or "(not set)")
+                sessions = int(row["metricValues"][0].get("value") or 0)
+                sources[key] = sources.get(key, 0) + sessions
+            return sources
         except (IndexError, KeyError, TypeError, ValueError) as exc:
             raise AnalyticsProviderError(
                 "google_analytics_invalid_response",
