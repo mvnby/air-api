@@ -11,12 +11,16 @@ MIB = 1024**2
 GIB = 1024**3
 
 MAX_SQL_BYTES = 8 * GIB
-MAX_DATA_TMPFS_BYTES = 10 * GIB
+MAX_DATA_BYTES = 10 * GIB
+# Peak is either gzip + two expanded copies or normalized SQL + PGDATA.
+DISK_RESERVE_BYTES = 8 * GIB
+DISK_PREFLIGHT_BYTES = DISK_RESERVE_BYTES + MAX_SQL_BYTES + MAX_DATA_BYTES
+DISK_CONTAINER_MEMORY_BYTES = GIB
 MAX_CONTAINER_MEMORY_BYTES = 12 * GIB
 MAX_PRIMARY_CONTAINER_MEMORY_BYTES = 4 * GIB
 PRIMARY_MEMORY_SHARE_DENOMINATOR = 4
 
-DATA_TMPFS_FLOOR_BYTES = 512 * MIB
+DATA_FLOOR_BYTES = 512 * MIB
 DATA_GROWTH_MULTIPLIER = 2
 WAL_AND_INDEX_ALLOWANCE_BYTES = 256 * MIB
 PROCESS_MEMORY_ALLOWANCE_BYTES = 256 * MIB
@@ -30,7 +34,7 @@ class ResourceSizingError(ValueError):
 
 @dataclass(frozen=True)
 class RestoreResources:
-    data_tmpfs_bytes: int
+    data_bytes: int
     container_memory_bytes: int
     host_reserve_bytes: int
     required_available_bytes: int
@@ -42,7 +46,7 @@ def _round_up(value: int, quantum: int = ROUNDING_BYTES) -> int:
 
 
 def calculate_resources(
-    *, sql_bytes: int, live_database_bytes: int, host_total_bytes: int
+    *, sql_bytes: int, live_database_bytes: int, host_total_bytes: int, disk_backed: bool = False
 ) -> RestoreResources:
     for name, value in (
         ("sql_bytes", sql_bytes),
@@ -55,14 +59,19 @@ def calculate_resources(
     if sql_bytes > MAX_SQL_BYTES:
         raise ResourceSizingError("expanded SQL exceeds the absolute anti-bomb limit")
 
-    base_bytes = max(sql_bytes, live_database_bytes)
-    data_tmpfs_bytes = _round_up(
+    # Plain SQL can contain hex-encoded bytea twice the on-disk size.
+    # Preserve the old conservative tmpfs formula on the smaller node.
+    estimated = DATA_GROWTH_MULTIPLIER * live_database_bytes
+    sql_allowance = sql_bytes if disk_backed else DATA_GROWTH_MULTIPLIER * sql_bytes
+    data_bytes = _round_up(
         max(
-            DATA_TMPFS_FLOOR_BYTES,
-            DATA_GROWTH_MULTIPLIER * base_bytes + WAL_AND_INDEX_ALLOWANCE_BYTES,
+            DATA_FLOOR_BYTES,
+            max(estimated, sql_allowance) + WAL_AND_INDEX_ALLOWANCE_BYTES,
         )
     )
-    container_memory_bytes = data_tmpfs_bytes + PROCESS_MEMORY_ALLOWANCE_BYTES
+    container_memory_bytes = (
+        DISK_CONTAINER_MEMORY_BYTES if disk_backed else data_bytes + PROCESS_MEMORY_ALLOWANCE_BYTES
+    )
     host_reserve_bytes = max(
         HOST_RESERVE_FLOOR_BYTES,
         host_total_bytes // PRIMARY_MEMORY_SHARE_DENOMINATOR,
@@ -72,8 +81,8 @@ def calculate_resources(
         host_total_bytes // PRIMARY_MEMORY_SHARE_DENOMINATOR,
     )
 
-    if data_tmpfs_bytes > MAX_DATA_TMPFS_BYTES:
-        raise ResourceSizingError("derived data tmpfs exceeds the absolute reviewed limit")
+    if data_bytes > MAX_DATA_BYTES:
+        raise ResourceSizingError("derived data quota exceeds the absolute reviewed limit")
     if container_memory_bytes > MAX_CONTAINER_MEMORY_BYTES:
         raise ResourceSizingError("derived container memory exceeds the absolute reviewed limit")
     if container_memory_bytes > primary_container_limit_bytes:
@@ -89,7 +98,7 @@ def calculate_resources(
         )
 
     return RestoreResources(
-        data_tmpfs_bytes=data_tmpfs_bytes,
+        data_bytes=data_bytes,
         container_memory_bytes=container_memory_bytes,
         host_reserve_bytes=host_reserve_bytes,
         required_available_bytes=required_available_bytes,
@@ -102,6 +111,7 @@ def main() -> int:
     parser.add_argument("--sql-bytes", type=int, required=True)
     parser.add_argument("--live-database-bytes", type=int, required=True)
     parser.add_argument("--host-total-bytes", type=int, required=True)
+    parser.add_argument("--disk-backed", action="store_true")
     args = parser.parse_args()
 
     try:
@@ -109,12 +119,13 @@ def main() -> int:
             sql_bytes=args.sql_bytes,
             live_database_bytes=args.live_database_bytes,
             host_total_bytes=args.host_total_bytes,
+            disk_backed=args.disk_backed,
         )
     except ResourceSizingError as exc:
         parser.error(str(exc))
 
     print(
-        resources.data_tmpfs_bytes,
+        resources.data_bytes,
         resources.container_memory_bytes,
         resources.host_reserve_bytes,
         resources.required_available_bytes,

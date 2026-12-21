@@ -63,35 +63,7 @@ if inspect_object "${CONTAINER}"; then
 elif [[ "$?" -eq 2 ]]; then
   cleanup_failed=true
 fi
+[[ "${cleanup_failed}" == "false" ]] || exit 1
 if [[ -e "${DRILL_DIR}" || -L "${DRILL_DIR}" ]]; then
-  metadata="$(stat -Lc '%u:%g:%a:%h' "${DRILL_DIR}" 2>/dev/null || true)"
-  if [[ -L "${DRILL_DIR}" || ! -d "${DRILL_DIR}" || ! "${metadata}" =~ ^0:0:700:[2-9][0-9]*$ ]]; then
-    log "cleanup_error=drill_directory_unsafe directory=${DRILL_DIR}"
-    cleanup_failed=true
-  else
-    unexpected="$(
-      find "${DRILL_DIR}" -mindepth 1 -maxdepth 1 \
-        ! -name latest.sql ! -name latest.sql.gz ! -name restore.sql ! -name restore.log \
-        ! -name restore.normalized.sql ! -name container.env \
-        -print -quit
-    )"
-    if [[ -n "${unexpected}" ]]; then
-      log "cleanup_error=unexpected_drill_artifact path=${unexpected}"
-      cleanup_failed=true
-    elif ! rm -f -- \
-      "${DRILL_DIR}/latest.sql" \
-      "${DRILL_DIR}/latest.sql.gz" \
-      "${DRILL_DIR}/restore.sql" \
-      "${DRILL_DIR}/restore.normalized.sql" \
-      "${DRILL_DIR}/restore.log" \
-      "${DRILL_DIR}/container.env"; then
-      log "cleanup_error=drill_files_remove_failed"
-      cleanup_failed=true
-    elif ! rmdir -- "${DRILL_DIR}"; then
-      log "cleanup_error=drill_directory_remove_failed directory=${DRILL_DIR}"
-      cleanup_failed=true
-    fi
-  fi
+  exec /usr/bin/python3 -I /usr/local/sbin/mvn_postgres_pitr_operation_cleanup.py remove-files "${RUN_ID}"
 fi
-
-[[ "${cleanup_failed}" == "false" ]]

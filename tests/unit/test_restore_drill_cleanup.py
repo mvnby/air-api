@@ -39,17 +39,8 @@ def test_cleanup_removes_only_exact_labeled_runtime_objects():
 def test_cleanup_refuses_unsafe_directory_and_unknown_artifacts():
     text = CLEANUP_SCRIPT.read_text(encoding="utf-8")
 
-    assert '[[ -L "${DRILL_DIR}" || ! -d "${DRILL_DIR}"' in text
-    assert "^0:0:700:" in text
-    assert "unexpected_drill_artifact" in text
-    for expected in (
-        '"${DRILL_DIR}/latest.sql"',
-        '"${DRILL_DIR}/latest.sql.gz"',
-        '"${DRILL_DIR}/restore.sql"',
-        '"${DRILL_DIR}/restore.log"',
-        '"${DRILL_DIR}/container.env"',
-    ):
-        assert expected in text
+    assert 'mvn_postgres_pitr_operation_cleanup.py remove-files "${RUN_ID}"' in text
+    assert '[[ "${cleanup_failed}" == "false" ]] || exit 1' in text
     assert "latest-db-backup*" not in text
     assert 'rm -rf' not in text
 
@@ -84,7 +75,7 @@ def test_logical_drill_uses_root_state_and_isolated_generated_credentials():
     assert 'docker info --format \'{{.MemTotal}}\'' in text
     assert 'host_available_bytes >= POSTGRES_REQUIRED_HOST_MEMORY_BYTES' in text
     assert text.count("check_available_memory") >= 3
-    assert '--tmpfs "/var/lib/postgresql/data:rw,nosuid,nodev,size=${POSTGRES_DATA_TMPFS_BYTES}' in text
+    assert '--tmpfs "/var/lib/postgresql/data:rw,nosuid,nodev,size=${POSTGRES_DATA_BYTES}' in text
     assert 'type=volume' not in text
     assert 'data tmpfs quota is invalid' in text
     assert '--mount "type=bind,source=${sql_path},target=/restore-input.sql,readonly"' in text
@@ -131,3 +122,12 @@ def test_logical_drill_bounds_download_expansion_and_attests_runtime():
     assert 'download_backup_file' not in text
     assert 'MAX_DOWNLOAD_BYTES = 2 * 1024**3' in text
     assert 'md5Checksum' in text
+
+    assert 'MAX_DOWNLOAD_BYTES = 8 * 1024**3' in text
+    assert 'if name.endswith(".sql") and sys.argv[1] == "/opt/air-api":' in text
+    assert 'source.rename(destination)' in text
+    assert 'run -T --rm --no-deps' in text
+    assert 'tail -n' not in text
+    assert 'ulimit -v 524288' in text
+    assert 'prepare-disk "${run_id}" "${POSTGRES_DATA_BYTES}"' in text
+    assert 'type=bind,source=${data_path},target=/var/lib/postgresql/data,bind-propagation=rprivate' in text

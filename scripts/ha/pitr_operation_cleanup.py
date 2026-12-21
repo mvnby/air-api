@@ -9,6 +9,7 @@ import os
 import re
 import stat
 import subprocess
+import sys
 from pathlib import Path
 from typing import Iterable, Sequence
 
@@ -36,6 +37,7 @@ LOGICAL_FILES = frozenset(
         "restore.normalized.sql",
         "restore.log",
         "container.env",
+        "pgdata.img",
     }
 )
 CLEAN_ENV = {
@@ -356,13 +358,90 @@ def _validate_physical(path: Path) -> tuple[list[Path], list[Path], list[Path]]:
     return files, directories, logs
 
 
+def _mounted_disk(directory: Path) -> bool:
+    """Never traverse PGDATA. Accept only this operation's root ext4 loop mount."""
+    mount = directory / "pgdata"
+    metadata = mount.lstat()
+    if not stat.S_ISDIR(metadata.st_mode) or (metadata.st_uid, metadata.st_gid) != (ROOT_UID, ROOT_GID):
+        raise RuntimeError("unsafe logical restore mount directory")
+    records = [line.split() for line in Path("/proc/self/mountinfo").read_text().splitlines()]
+    matching = [row for row in records if row[4] == str(mount)]
+    if not matching:
+        if stat.S_IMODE(metadata.st_mode) != 0o700 or any(mount.iterdir()):
+            raise RuntimeError("unexpected contents or permissions under logical restore mount")
+        return False
+
+    device = f"{os.major(metadata.st_dev)}:{os.minor(metadata.st_dev)}"
+    image = directory / "pgdata.img"
+    _validate_regular(image, owners={(ROOT_UID, ROOT_GID)}, exact_mode=0o600)
+    row = matching[0]
+    if (
+        len(matching) != 1
+        or any(entry[4].startswith(f"{mount}/") for entry in records)
+        or row[2:4] != [device, "/"]
+        or row[row.index("-") + 1] != "ext4"
+        or not {"nodev", "nosuid", "noexec"} <= set(row[5].split(","))
+        or Path(f"/sys/dev/block/{device}/loop/backing_file").read_text().rstrip("\n") != str(image)
+    ):
+        raise RuntimeError("logical restore mount does not belong to this operation")
+    return True
+
+
+def _prepare_disk(directory: Path, size: int) -> None:
+    if not 512 * 1024**2 <= size <= 10 * 1024**3:
+        raise RuntimeError("invalid logical restore disk quota")
+    space = os.statvfs(directory)
+    if space.f_bavail * space.f_frsize < size + 8 * 1024**3:
+        raise RuntimeError("insufficient free disk for logical restore")
+    image = directory / "pgdata.img"
+    mount = directory / "pgdata"
+    mount.mkdir(mode=0o700)
+    descriptor = os.open(image, os.O_CREAT | os.O_EXCL | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    try:
+        os.posix_fallocate(descriptor, 0, size)
+    finally:
+        os.close(descriptor)
+    # nodiscard keeps the allocation reserved. mount -o loop uses autoclear.
+    _run(["mkfs.ext4", "-q", "-F", "-m", "0", "-E", "nodiscard", str(image)], timeout=90).check_returncode()
+    _run(["mount", "-t", "ext4", "-o", "loop,nosuid,nodev,noexec", str(image), str(mount)]).check_returncode()
+    if not _mounted_disk(directory):
+        raise RuntimeError("logical restore disk was not mounted")
+    data = mount / "db"
+    data.mkdir(mode=0o700)
+    os.chown(data, POSTGRES_UID, POSTGRES_GID)
+
+
+def _logical_files(directory: Path) -> list[Path]:
+    files = []
+    for item in directory.iterdir():
+        if item.name == "pgdata":
+            _mounted_disk(directory)
+        elif item.name in LOGICAL_FILES:
+            _validate_regular(item, owners={(ROOT_UID, ROOT_GID)}, exact_mode=0o600)
+            files.append(item)
+        else:
+            raise RuntimeError(f"PITR operation state contains an unknown entry: {item}")
+    return files
+
+
+def _remove_logical(directory: Path, files: list[Path]) -> None:
+    mount = directory / "pgdata"
+    if mount.exists() or mount.is_symlink():
+        if _mounted_disk(directory):
+            _run(["umount", "--", str(mount)], timeout=60).check_returncode()
+        mount.rmdir()
+    for item in files:
+        item.unlink()
+    directory.rmdir()
+
+
 def _validate_state(operation_id: str) -> tuple[object, ...]:
     physical = _validate_operation_dir(PHYSICAL_ROOT, operation_id)
     logical = _validate_operation_dir(LOGICAL_ROOT, operation_id)
     basebackup = _validate_operation_dir(BASEBACKUP_ROOT, operation_id)
     physical_plan = _validate_physical(physical) if physical is not None else None
     logical_files = (
-        _validate_flat(logical, allowed=LOGICAL_FILES, pattern=None)
+        _logical_files(logical)
         if logical is not None
         else []
     )
@@ -387,9 +466,7 @@ def _remove_state(plan: tuple[object, ...]) -> None:
             log.unlink()
         physical.rmdir()
     if logical is not None:
-        for item in logical_files:
-            item.unlink()
-        logical.rmdir()
+        _remove_logical(logical, logical_files)
     if basebackup is not None:
         for item in basebackup_files:
             item.unlink()
@@ -450,3 +527,17 @@ def reconcile_orphan_artifacts(active_operation_ids: set[str]) -> list[str]:
         return stale
     finally:
         os.close(descriptor)
+
+
+if __name__ == "__main__":
+    if os.geteuid() != 0 or len(sys.argv) not in (3, 4) or not OPERATION_RE.fullmatch(sys.argv[2]):
+        raise SystemExit("invalid logical restore invocation")
+    directory = _validate_operation_dir(LOGICAL_ROOT, sys.argv[2])
+    if directory is None:
+        raise SystemExit("logical restore directory is missing")
+    if sys.argv[1] == "prepare-disk" and len(sys.argv) == 4:
+        _prepare_disk(directory, int(sys.argv[3]))
+    elif sys.argv[1] == "remove-files" and len(sys.argv) == 3:
+        _remove_logical(directory, _logical_files(directory))
+    else:
+        raise SystemExit("unknown logical restore command")

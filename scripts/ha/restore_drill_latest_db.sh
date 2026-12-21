@@ -83,6 +83,16 @@ esac
   fail "reviewed Patroni compose file is unavailable or unsafe"
 require_root_directory "${DRILL_ROOT}"
 
+sizing_options=()
+data_path=""
+if [[ "${PROJECT_DIR}" == /opt/air-api ]]; then
+  sizing_options=(--disk-backed)
+  [[ -c /dev/loop-control ]] || fail "logical restore loop devices are unavailable"
+  for tool in mount umount mkfs.ext4; do
+    command -v "${tool}" >/dev/null || fail "missing logical disk tool ${tool}"
+  done
+fi
+
 cd "${PROJECT_DIR}"
 ensure_postgres_image
 BACKEND_IMAGE="$(
@@ -147,13 +157,14 @@ POSTGRES_DB="${db_env[1]:-}"
   fail "could not read PostgreSQL user/database identity"
 
 log "downloading the newest logical database backup through the attested app image"
-"${COMPOSE[@]}" run -T --rm \
+"${COMPOSE[@]}" run -T --rm --no-deps \
   --name "${download_container}" \
   --label com.mvn.purpose=api-restore-drill \
   --label "com.mvn.pitr.operation=${run_id}" \
   --volume "${drill_dir}:/restore-drill:rw" \
-  "${APP_SERVICE}" python - <<'PY'
+  "${APP_SERVICE}" python - "${PROJECT_DIR}" <<'PY'
 import hashlib
+import sys
 import os
 import re
 from datetime import datetime, timedelta, timezone
@@ -167,7 +178,7 @@ from services.google_service import get_google_service
 
 
 MAX_DOWNLOAD_BYTES = 2 * 1024**3
-DOWNLOAD_CHUNK_BYTES = 4 * 1024**2
+DOWNLOAD_CHUNK_BYTES = 16 * 1024**2
 
 
 class BoundedFile:
@@ -207,8 +218,13 @@ if Path(name).name != name or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,255
     raise SystemExit("Newest logical database backup has an unsafe filename")
 if not file_id or any(character not in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-" for character in file_id):
     raise SystemExit("Newest logical database backup has an invalid file id")
+if name.endswith(".sql") and sys.argv[1] == "/opt/air-api":
+    MAX_DOWNLOAD_BYTES = 8 * 1024**3
 if not isinstance(size_bytes, int) or size_bytes < 1024 or size_bytes > MAX_DOWNLOAD_BYTES:
     raise SystemExit("Newest logical database backup has an invalid size")
+space = os.statvfs("/restore-drill")
+if space.f_bavail * space.f_frsize < size_bytes + 8 * 1024**3:
+    raise SystemExit("insufficient free disk for logical download")
 if not isinstance(created_at, datetime):
     raise SystemExit("Newest logical database backup has no canonical creation time")
 if created_at.tzinfo is None:
@@ -312,13 +328,18 @@ if (
 if destination.exists() or destination.is_symlink():
     raise SystemExit("logical restore SQL destination already exists")
 available = os.statvfs(destination.parent).f_bavail * os.statvfs(destination.parent).f_frsize
-reserve = 1024**3
+reserve = 8 * 1024**3
+if source.name == "latest.sql":
+    if source_metadata.st_size > maximum or source_metadata.st_size + reserve > available:
+        raise SystemExit("logical SQL exceeds size or free-space bounds")
+    source.rename(destination)
+    raise SystemExit(0)
 flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC | os.O_NOFOLLOW
 output_fd = os.open(destination, flags, 0o600)
 total = 0
 try:
     raw = source.open("rb")
-    stream = gzip.GzipFile(fileobj=raw) if source.name.endswith(".gz") else raw
+    stream = gzip.GzipFile(fileobj=raw)
     try:
         while True:
             chunk = stream.read(1024 * 1024)
@@ -336,8 +357,7 @@ try:
                 offset += written
     finally:
         stream.close()
-        if stream is not raw:
-            raw.close()
+        raw.close()
     if total < 1024:
         raise RuntimeError("expanded logical backup is unexpectedly small")
     os.fchmod(output_fd, 0o600)
@@ -348,13 +368,18 @@ except BaseException:
     raise
 else:
     os.close(output_fd)
+    source.unlink()
 PY
 
 metadata="$(stat -Lc '%u:%g:%a:%h:%s' "${sql_path}" 2>/dev/null || true)"
 [[ ! -L "${sql_path}" && -f "${sql_path}" && "${metadata}" =~ ^0:0:600:1:[1-9][0-9]*$ ]] ||
   fail "expanded logical restore SQL metadata is unsafe"
 
-sed '/^SET transaction_timeout = .*;$/d' "${sql_path}" >"${normalized_sql}"
+# A corrupt single line must not exhaust the host before Docker starts.
+(
+  ulimit -v 524288
+  LC_ALL=C sed '/^SET transaction_timeout = .*;$/d' "${sql_path}"
+) >"${normalized_sql}"
 [[ -s "${normalized_sql}" && ! -L "${normalized_sql}" ]] ||
   fail "normalized logical database backup is empty or unsafe"
 mv -f -- "${normalized_sql}" "${sql_path}"
@@ -366,17 +391,18 @@ docker_memory_bytes="$(docker info --format '{{.MemTotal}}')" ||
   fail "logical restore host memory capacity is invalid"
 resource_envelope="$(
   /usr/bin/python3 -I "${RESOURCE_SIZING_HELPER}" \
+    "${sizing_options[@]}" \
     --sql-bytes "${sql_bytes}" \
     --live-database-bytes "${live_database_bytes}" \
     --host-total-bytes "${docker_memory_bytes}"
 )" || fail "logical restore does not fit the reviewed primary-host resource envelope"
 [[ "${resource_envelope}" != *$'\n'* ]] ||
   fail "logical restore resource-sizing output is ambiguous"
-IFS=$'\t' read -r POSTGRES_DATA_TMPFS_BYTES POSTGRES_MEMORY_BYTES \
+IFS=$'\t' read -r POSTGRES_DATA_BYTES POSTGRES_MEMORY_BYTES \
   POSTGRES_HOST_RESERVE_BYTES POSTGRES_REQUIRED_HOST_MEMORY_BYTES \
   POSTGRES_PRIMARY_MEMORY_LIMIT_BYTES unexpected_resource_field <<<"${resource_envelope}"
 for resource_value in \
-  "${POSTGRES_DATA_TMPFS_BYTES}" \
+  "${POSTGRES_DATA_BYTES}" \
   "${POSTGRES_MEMORY_BYTES}" \
   "${POSTGRES_HOST_RESERVE_BYTES}" \
   "${POSTGRES_REQUIRED_HOST_MEMORY_BYTES}" \
@@ -399,7 +425,7 @@ check_available_memory() {
 }
 
 check_available_memory
-log "resource_envelope sql_bytes=${sql_bytes} live_database_bytes=${live_database_bytes} data_tmpfs_bytes=${POSTGRES_DATA_TMPFS_BYTES} container_memory_bytes=${POSTGRES_MEMORY_BYTES} host_reserve_bytes=${POSTGRES_HOST_RESERVE_BYTES}"
+log "resource_envelope sql_bytes=${sql_bytes} live_database_bytes=${live_database_bytes} data_bytes=${POSTGRES_DATA_BYTES} container_memory_bytes=${POSTGRES_MEMORY_BYTES} host_reserve_bytes=${POSTGRES_HOST_RESERVE_BYTES}"
 
 /usr/bin/python3 -I - "${credentials_file}" "${POSTGRES_USER}" "${POSTGRES_DB}" <<'PY'
 import os
@@ -439,6 +465,15 @@ existing_container="$(docker ps -aq --filter "name=^/${container}$")" ||
   fail "could not inventory the logical restore container name"
 [[ -z "${existing_container}" ]] ||
   fail "logical restore runtime name is already in use"
+if [[ "${PROJECT_DIR}" == /opt/air-api ]]; then
+  /usr/bin/python3 -I /usr/local/sbin/mvn_postgres_pitr_operation_cleanup.py \
+    prepare-disk "${run_id}" "${POSTGRES_DATA_BYTES}"
+  data_path="${drill_dir}/pgdata/db"
+  data_options=(--mount "type=bind,source=${data_path},target=/var/lib/postgresql/data,bind-propagation=rprivate")
+else
+  data_options=(--tmpfs "/var/lib/postgresql/data:rw,nosuid,nodev,size=${POSTGRES_DATA_BYTES},uid=${POSTGRES_CONTAINER_UID},gid=${POSTGRES_CONTAINER_GID},mode=0700")
+fi
+
 # Downloading and normalization can change page-cache pressure.  Re-check the
 # exact available-memory gate immediately before Docker creates the cgroup.
 check_available_memory
@@ -458,25 +493,26 @@ docker run --pull never -d \
   --pids-limit 256 \
   --memory "${POSTGRES_MEMORY_BYTES}" \
   --memory-swap "${POSTGRES_MEMORY_BYTES}" \
-  --cpus 2.0 \
+  --cpus 1.0 \
+  --log-driver none \
   --shm-size 256m \
   --tmpfs /tmp:rw,noexec,nosuid,nodev,size=256m \
   --tmpfs /var/run/postgresql:rw,nosuid,nodev,size=16m \
-  --tmpfs "/var/lib/postgresql/data:rw,nosuid,nodev,size=${POSTGRES_DATA_TMPFS_BYTES},uid=${POSTGRES_CONTAINER_UID},gid=${POSTGRES_CONTAINER_GID},mode=0700" \
+  "${data_options[@]}" \
   --mount "type=bind,source=${sql_path},target=/restore-input.sql,readonly" \
   --env-file "${credentials_file}" \
   "${POSTGRES_IMAGE}" >/dev/null
 container_inspect_json="$(docker inspect "${container}")" ||
   fail "could not inspect the logical restore container"
 CONTAINER_INSPECT_JSON="${container_inspect_json}" /usr/bin/python3 -I - \
-  "${run_id}" "${POSTGRES_DATA_TMPFS_BYTES}" "${POSTGRES_MEMORY_BYTES}" \
-  "${POSTGRES_CONTAINER_UID}" "${POSTGRES_CONTAINER_GID}" "${sql_path}" <<'PY'
+  "${run_id}" "${POSTGRES_DATA_BYTES}" "${POSTGRES_MEMORY_BYTES}" \
+  "${POSTGRES_CONTAINER_UID}" "${POSTGRES_CONTAINER_GID}" "${sql_path}" "${data_path}" <<'PY'
 import json
 import os
 import sys
 
 
-operation_id, size, memory, uid, gid, sql_path = sys.argv[1:]
+operation_id, size, memory, uid, gid, sql_path, data_path = sys.argv[1:]
 payload = json.loads(os.environ.pop("CONTAINER_INSPECT_JSON", ""))
 if not isinstance(payload, list) or len(payload) != 1 or not isinstance(payload[0], dict):
     raise SystemExit("logical restore container inspection is invalid")
@@ -496,26 +532,30 @@ tmpfs = host.get("Tmpfs")
 if not isinstance(tmpfs, dict):
     raise SystemExit("logical restore tmpfs contract is missing")
 data_options = tmpfs.get("/var/lib/postgresql/data")
-if not isinstance(data_options, str):
-    raise SystemExit("logical restore data tmpfs is missing")
-if set(data_options.split(",")) != {
-    "rw",
-    "nosuid",
-    "nodev",
-    f"size={size}",
-    f"uid={uid}",
-    f"gid={gid}",
-    "mode=0700",
+if host.get("NanoCpus") != 1_000_000_000:
+    raise SystemExit("logical restore CPU limit is invalid")
+if data_path:
+    if data_options is not None:
+        raise SystemExit("unexpected logical restore data tmpfs")
+elif not isinstance(data_options, str) or set(data_options.split(",")) != {
+    "rw", "nosuid", "nodev", f"size={size}", f"uid={uid}", f"gid={gid}", "mode=0700",
 }:
     raise SystemExit("logical restore data tmpfs quota is invalid")
 mounts = container.get("Mounts")
 if not isinstance(mounts, list):
     raise SystemExit("logical restore input mount contract is missing")
 binds = [mount for mount in mounts if isinstance(mount, dict) and mount.get("Type") == "bind"]
-if len(binds) != 1 or binds[0].get("Source") != sql_path or binds[0].get("Destination") != "/restore-input.sql" or binds[0].get("RW") is not False:
-    raise SystemExit("logical restore input must be the exact read-only SQL bind")
+expected = {("/restore-input.sql", sql_path, False)}
+if data_path:
+    expected.add(("/var/lib/postgresql/data", data_path, True))
+if len(binds) != len(expected) or {
+    (item.get("Destination"), item.get("Source"), item.get("RW")) for item in binds
+} != expected:
+    raise SystemExit("logical restore input must be the exact read-only SQL bind with reviewed PGDATA")
+if any(item.get("Type") not in {"bind", "tmpfs"} for item in mounts):
+    raise SystemExit("unexpected logical restore mount")
 PY
-log "drill_container=${container} data_tmpfs_bytes=${POSTGRES_DATA_TMPFS_BYTES} operation_id=${run_id}"
+log "drill_container=${container} data_bytes=${POSTGRES_DATA_BYTES} operation_id=${run_id}"
 
 ready_streak=0
 for _ in $(seq 1 90); do
@@ -532,7 +572,6 @@ for _ in $(seq 1 90); do
 done
 
 if (( ready_streak < 3 )); then
-  docker logs --tail=160 "${container}" || true
   fail "disposable PostgreSQL did not become SQL-ready"
 fi
 
@@ -549,7 +588,6 @@ if (( restore_status != 0 )); then
   if ! /usr/bin/timeout --signal=KILL 30s docker stop --time 10 "${container}" >/dev/null 2>&1; then
     /usr/bin/timeout --signal=KILL 15s docker kill "${container}" >/dev/null 2>&1 || true
   fi
-  tail -n 120 "${drill_dir}/restore.log" || true
   fail "logical restore failed or exceeded its wall-clock replay limit (status=${restore_status})"
 fi
 

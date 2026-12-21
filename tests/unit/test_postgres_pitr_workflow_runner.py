@@ -162,7 +162,7 @@ def test_execute_fails_if_topology_changes_and_still_cleans_context(
             return subprocess.CompletedProcess(
                 args,
                 0,
-                "70368615\t4106088448\t2637000\n",
+                "70368615\t8326922240\t4237000\n11541874 4096\n",
                 "",
             )
         return subprocess.CompletedProcess(args, 0, "", "")
@@ -340,3 +340,16 @@ def test_cli_rejects_unknown_or_cross_phase_arguments():
             ["--phase", "logical-restore-drill", "--backup-id", "old"]
         )
     assert cross_phase.value.code == 64
+
+
+@pytest.mark.parametrize("disk", ["", "100 4096", "11541874 4096 extra", "nan 4096"])
+def test_nl_capacity_requires_proven_free_disk(monkeypatch, disk):
+    monkeypatch.setattr(workflow_runner, "ssh_args", lambda *_: [])
+    node = next(node for node in workflow_runner.PATRONI_NODES if node.alias == "mvn-api")
+    result = f"2082848103\t8326922240\t4237000\n{disk}\n"
+    with pytest.raises(workflow_runner.WorkflowError, match="capacity|disk"):
+        workflow_runner._logical_restore_capacity(
+            node=node,
+            context=None,
+            runner=lambda args, _: subprocess.CompletedProcess(args, 0, result, ""),
+        )

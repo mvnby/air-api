@@ -26,6 +26,7 @@ _repo_import_index = next(
 sys.path.insert(_repo_import_index, str(REPO_ROOT))
 
 try:
+    from scripts.ha import postgres_pitr_capacity_wait as capacity_wait
     from scripts.ha.pitr_cluster_topology import (
         ClusterTopology,
         discover_cluster_topology,
@@ -42,10 +43,12 @@ try:
     from scripts.ha.pitr_remote_execution import build_host_release_bundle
     from scripts.ha.patroni_maintenance_window import REMOTE_PROBE, detect_window
     from scripts.ha.calculate_logical_restore_resources import (
+        DISK_PREFLIGHT_BYTES,
         ResourceSizingError,
         calculate_resources,
     )
 except ModuleNotFoundError:  # Direct execution from scripts/ha.
+    import postgres_pitr_capacity_wait as capacity_wait  # type: ignore[no-redef]
     from pitr_cluster_topology import (  # type: ignore[no-redef]
         ClusterTopology,
         discover_cluster_topology,
@@ -65,6 +68,7 @@ except ModuleNotFoundError:  # Direct execution from scripts/ha.
         detect_window,
     )
     from calculate_logical_restore_resources import (  # type: ignore[no-redef]
+        DISK_PREFLIGHT_BYTES,
         ResourceSizingError,
         calculate_resources,
     )
@@ -264,11 +268,28 @@ def _logical_restore_capacity(
         "printf '%s\\t%s\\t%s\\n' \"${live_database_bytes}\" "
         "\"${host_total_bytes}\" \"${host_available_kib}\""
     )
+    disk_backed = node.alias == LOGICAL_RESTORE_PREFERRED_ALIAS
+    if disk_backed:
+        command += (
+            " && test -c /dev/loop-control && command -v mkfs.ext4 >/dev/null && command -v mount >/dev/null"
+            " && command -v umount >/dev/null"
+            " && stat -f -c '%a %S' /var/lib/mvn-postgres-pitr/logical-restore-drills"
+        )
     result = runner([*ssh_args(node, context), command], None)
     if result.returncode != 0:
         detail = (result.stderr or result.stdout or "capacity probe failed").strip()
         raise WorkflowError(f"{node.alias}: {detail}")
-    fields = result.stdout.strip().split("\t")
+    lines = result.stdout.strip().splitlines()
+    if len(lines) != (2 if disk_backed else 1):
+        raise WorkflowError(f"{node.alias}: logical restore capacity probe is invalid")
+    if disk_backed:
+        disk = lines[1].split()
+        if len(disk) != 2 or not all(part.isdecimal() for part in disk):
+            raise WorkflowError(f"{node.alias}: invalid disk capacity")
+        free_bytes = int(disk[0]) * int(disk[1])
+        if free_bytes < DISK_PREFLIGHT_BYTES:
+            raise WorkflowError(f"{node.alias}: insufficient disk space ({free_bytes} bytes)")
+    fields = lines[0].split("\t")
     if len(fields) != 3 or any(not value.isdigit() for value in fields):
         raise WorkflowError(f"{node.alias}: logical restore capacity probe is invalid")
     live_database_bytes, host_total_bytes, host_available_kib = map(int, fields)
@@ -281,6 +302,7 @@ def _logical_restore_capacity(
             sql_bytes=live_database_bytes,
             live_database_bytes=live_database_bytes,
             host_total_bytes=host_total_bytes,
+            disk_backed=disk_backed,
         )
     except ResourceSizingError as exc:
         raise WorkflowError(f"{node.alias}: {exc}") from exc
@@ -331,7 +353,7 @@ def _select_operation_target(
             f"required_bytes={required_bytes}"
         )
     raise WorkflowError(
-        "no reviewed Patroni node has enough available memory for the logical "
+        "no reviewed Patroni node has enough available capacity for the logical "
         f"restore preflight ({'; '.join(failures)})"
     )
 
@@ -371,10 +393,13 @@ def execute(
     target_time: str,
     recovery_memory_mib: int | None = None,
     allow_maintenance_skip: bool = False,
+    wait_for_capacity: bool = False,
     identity_stream: BinaryIO,
     runner: Runner | None = None,
 ) -> None:
     validate_recovery_memory_mib(phase, recovery_memory_mib)
+    if wait_for_capacity and (phase != "restore-drill" or not allow_maintenance_skip):
+        raise WorkflowError("capacity wait is valid only for scheduled physical drills")
     actual_runner = runner or _run_subprocess
     payload = bytearray(_read_identity(identity_stream))
     temporary = Path(
@@ -389,22 +414,40 @@ def execute(
         context: PinnedSshContext = create_context(temporary, identity)
         for node in PATRONI_NODES:
             validate_effective_config(node, context)
-        maintenance = _detect_pinned_maintenance(
-            context=context,
-            runner=actual_runner,
-        )
-        if maintenance.active:
-            if phase == "verify" or allow_maintenance_skip:
-                print(
-                    "[pitr-workflow][maintenance] status=skipped "
-                    f"transaction={maintenance.transaction_id} "
-                    f"age_seconds={maintenance.age_seconds} nodes=2"
-                )
-                return
-            raise WorkflowError(
-                "official Patroni maintenance is active; this manual drill was not skipped"
+        # Retry only read-only observations, before allocating an operation ID
+        # or entering the remote runner. An uncertain operation is never replayed.
+        initial = None
+        attempt = 0
+        while True:
+            maintenance = _detect_pinned_maintenance(
+                context=context,
+                runner=actual_runner,
             )
-        before = discover_cluster_topology(context=context, runner=actual_runner)
+            if maintenance.active:
+                if phase == "verify" or allow_maintenance_skip:
+                    print(
+                        "[pitr-workflow][maintenance] status=skipped "
+                        f"transaction={maintenance.transaction_id} "
+                        f"age_seconds={maintenance.age_seconds} nodes=2"
+                    )
+                    return
+                raise WorkflowError(
+                    "official Patroni maintenance is active; this manual drill was not skipped"
+                )
+            before = discover_cluster_topology(context=context, runner=actual_runner)
+            if not wait_for_capacity:
+                break
+            if initial is None:
+                initial = before
+            elif not _same_topology(initial, before):
+                raise WorkflowError("Patroni topology changed during capacity wait")
+            attempt += 1
+            if not capacity_wait.wait_if_capacity_low(
+                actual_runner([*ssh_args(before.primary, context), capacity_wait.MEMINFO_COMMAND], None),
+                recovery_memory_mib=recovery_memory_mib or 768,
+                attempt=attempt,
+            ):
+                break
         target, expected_database_role = _select_operation_target(
             phase=phase,
             topology=before,
@@ -493,7 +536,14 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Skip a scheduled drill only while both nodes prove official maintenance",
     )
+    parser.add_argument(
+        "--wait-for-capacity",
+        action="store_true",
+        help="Recheck low primary memory before starting a scheduled physical drill",
+    )
     args = parser.parse_args(argv)
+    if args.wait_for_capacity and (args.phase != "restore-drill" or not args.allow_maintenance_skip):
+        parser.error("capacity wait is valid only for scheduled physical drills")
     if args.recovery_memory_mib is not None and args.phase != "restore-drill":
         parser.error("recovery memory is valid only for restore-drill")
     if args.phase != "restore-drill" and (args.backup_id or args.target_time):
@@ -519,6 +569,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             target_time=args.target_time,
             recovery_memory_mib=args.recovery_memory_mib,
             allow_maintenance_skip=args.allow_maintenance_skip,
+            wait_for_capacity=args.wait_for_capacity,
             identity_stream=sys.stdin.buffer,
         )
         return 0

@@ -2,7 +2,7 @@ name: PostgreSQL PITR Restore Drill
 
 on:
   schedule:
-    - cron: "17 5 * * *"
+    - cron: "17 20 * * *"
   workflow_dispatch:
     inputs:
       required:
@@ -47,7 +47,7 @@ env:
 jobs:
   pitr-restore-drill:
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 175  # Preserve the drill budget across two 10-minute capacity waits.
     permissions:
       contents: read
 
@@ -106,6 +106,7 @@ jobs:
           args=(--phase restore-drill --recovery-memory-mib "${PITR_RESTORE_RECOVERY_MEMORY_MIB}")
           if [ "${GITHUB_EVENT_NAME}" = "schedule" ]; then
             args+=(--allow-maintenance-skip)
+            args+=(--wait-for-capacity)
           fi
           if [ -n "${PITR_RESTORE_BACKUP_ID}" ]; then
             args+=(--backup-id "${PITR_RESTORE_BACKUP_ID}")
