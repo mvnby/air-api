@@ -35,7 +35,7 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - name: Run logical restore drill on the proven Patroni primary
+      - name: Run logical restore drill on the capacity-checked Patroni node
         env:
           SSH_KEY: ${{ secrets.SSH_KEY }}
         run: |

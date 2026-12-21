@@ -106,7 +106,7 @@ def test_restore_drill_checks_out_repo_before_local_alert_action():
     run_step = next(
         step
         for step in steps
-        if step.get("name") == "Run logical restore drill on the proven Patroni primary"
+        if step.get("name") == "Run logical restore drill on the capacity-checked Patroni node"
     )
 
     assert steps[0]["name"] == "Require Reviewed Main Ref"

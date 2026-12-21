@@ -69,6 +69,11 @@ jobs:
               ".github/workflows/ci.yml",
               ".github/workflows/postgres-pitr-restore-drill.yml",
               "scripts/ci/prove_pitr_recovery_capacity.py",
+              "scripts/ci/prove_logical_restore_disk.py",
+              "scripts/ha/restore_drill_latest_db.sh",
+              "scripts/ha/cleanup_restore_drill_runtime.sh",
+              "scripts/ha/pitr_operation_cleanup.py",
+              "scripts/ha/calculate_logical_restore_resources.py",
               "scripts/ha/restore_postgres_pitr_drill.sh",
               "scripts/ha/require_deploy_capacity.sh",
               "scripts/ha/run_postgres_pitr_manual.py",
@@ -379,6 +384,11 @@ jobs:
           path: pitr-recovery-capacity.json
           if-no-files-found: error
           retention-days: 14
+
+      - name: Prove disk-backed logical restore and cleanup
+        if: matrix.suite == 'unit' && needs.changes.outputs.pitr_capacity_proof != 'false'
+        timeout-minutes: 6
+        run: sudo python3 -B scripts/ci/prove_logical_restore_disk.py
 
       - name: Run ${{ matrix.suite }} Tests
         run: |

@@ -752,6 +752,16 @@ R2 lifecycle changes and production restore remain separately gated.
 
 ### Physical drill memory capacity
 
+The physical workflow requests 20:17 UTC (23:17 Minsk). GitHub may delay
+scheduled starts by hours. The 04:20 UTC basebackup timer and the 04:42 UTC
+logical drill retain their own schedules. Before entering the host runner,
+scheduled physical drills check the primary's memory and swap with the same
+capacity guard used by the installed runner. Only a proven shortage permits
+two more observations ten minutes apart. Waiting uses the GitHub concurrency
+group without taking host locks. Recheck maintenance and both roles on every
+attempt. A topology change, invalid probe or exhausted budget stops the run.
+Manual dispatch and any operation that reached the host runner never retry.
+
 The physical drill defaults to `768` MiB in the shell helper, manual/controller
 entrypoints, workflow input and scheduled run. The previous `4096` MiB default
 could not fit the recorded 3.82 GiB primary host. Use the manual workflow's
@@ -1409,7 +1419,7 @@ temporary SSH context from `SSH_KEY`, trusts only the tracked Ed25519 keys for
 the reviewed internal `mvn-api` and `zakup` aliases in that isolated configuration
 (independent of the operator aliases in `~/.ssh/config`), proves the two-node Patroni
 topology before and after the drill, and invokes the installed guarded runner
-on the proven primary:
+on the selected node after verifying its role:
 
 ```bash
 gh workflow run api-restore-drill.yml --repo mvnby/air-api --ref main
@@ -1417,7 +1427,7 @@ gh workflow run api-restore-drill.yml --repo mvnby/air-api --ref main
 
 The drill streams the latest DB backup through the app container into a counted
 owner-only file, starts a network-isolated, capability-dropped PostgreSQL
-container with a hard-bounded tmpfs data directory, restores the dump there
+container with a hard-bounded data directory, restores the dump there
 with a generated drill-only password, requires at least 64 public tables plus
 non-empty product/order data, and then removes the disposable container. The
 download must be newer than 36 hours, match its remote size and MD5 checksum,
@@ -1427,8 +1437,29 @@ State lives only under the
 root-owned `/var/lib/mvn-postgres-pitr/logical-restore-drills/<operation-id>`
 directory. Normal cleanup and the operation guard remove only objects and
 files bound to that ID; unknown artifacts fail closed. The workflow serializes
-runs with the `api-restore-drill` concurrency group and never copies checkout
+runs with the `postgres-pitr-host-operations` concurrency group and never copies checkout
 scripts to production. It does not touch the live primary or standby database.
+
+Prefer the Netherlands host (`mvn-api`) in either role. Require at least 26 GiB
+free under the drill root before dispatch. Allow up to 8 GiB for plain SQL
+there, 2 GiB for gzip downloads and 8 GiB for expanded SQL. Validate and
+rename plain input without copying it. Keep 8 GiB free when allocating space
+for download, expansion, normalization and data. A preallocated ext4 loop
+image under the operation directory limits PGDATA to the larger of twice the
+live database or the SQL size plus 256 MiB, rounded up to 64 MiB with a
+512 MiB floor and a hard 10 GiB ceiling. Only its empty database subdirectory
+is bound writable. Verify the mount and loop backing file before use and
+again before cleanup. On failure leave any unrecognized mount for inspection.
+Never recursively delete or force-unmount the drill root.
+
+Limit PostgreSQL to one CPU and 1 GiB RAM on this path. Preserve the existing
+quarter-host memory limit and reserve. The Belarus fallback retains its
+small-dump tmpfs sizing and 2 GiB download cap. It must pass its own capacity
+checks. The whole operation still has 20 minutes including up to 15 minutes
+of SQL replay. When the primary hosts the drill the shared lock delays WAL
+uploads, so recheck archive freshness after completion. Install the matching
+PITR host release on both nodes using the approval procedure above before
+dispatch. CI exercises the disk path with synthetic SQL on disposable Linux.
 
 ## Hard Rules
 

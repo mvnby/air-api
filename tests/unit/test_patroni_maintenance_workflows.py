@@ -48,7 +48,7 @@ def test_scheduled_restore_drills_allow_bounded_maintenance_skip_only_on_schedul
         (
             ".github/workflows/api-restore-drill.yml",
             "restore-drill",
-            "Run logical restore drill on the proven Patroni primary",
+            "Run logical restore drill on the capacity-checked Patroni node",
         ),
         (
             ".github/workflows/postgres-pitr-restore-drill.yml",

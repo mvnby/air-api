@@ -146,3 +146,62 @@ def test_reconcile_fails_closed_on_unbound_legacy_directory(isolated_cleanup):
 
     with pytest.raises(RuntimeError, match="unbound entry"):
         cleanup.reconcile_orphan_artifacts(set())
+
+
+def _disk_fixture(isolated_cleanup, monkeypatch, *, mounted):
+    directory = _operation(isolated_cleanup[1])
+    image = directory / "pgdata.img"
+    _file(image)
+    mount = directory / "pgdata"
+    mount.mkdir(mode=0o700)
+    dev = mount.stat().st_dev
+    number = f"{os.major(dev)}:{os.minor(dev)}"
+    records = {
+        "/proc/self/mountinfo": (
+            f"201 10 {number} / {mount} rw,nosuid,nodev,noexec - ext4 /dev/loop9 rw\n"
+            if mounted else ""
+        ),
+        f"/sys/dev/block/{number}/loop/backing_file": f"{image}\n",
+    }
+    original = Path.read_text
+    monkeypatch.setattr(
+        Path, "read_text",
+        lambda path: records[str(path)] if str(path) in records else original(path),
+    )
+    return directory, mount, records
+
+
+@pytest.mark.parametrize("mounted", [True, False])
+def test_logical_orphan_after_mount_or_reboot(isolated_cleanup, monkeypatch, mounted):
+    directory, mount, _ = _disk_fixture(isolated_cleanup, monkeypatch, mounted=mounted)
+    commands = []
+
+    def run(args, **kwargs):
+        import subprocess
+        assert (directory / "pgdata.img").exists()
+        commands.append(args)
+        return subprocess.CompletedProcess(args, 0)
+
+    monkeypatch.setattr(cleanup, "_run", run)
+    cleanup.cleanup_operation_artifacts(OPERATION_ID)
+    assert commands == ([["umount", "--", str(mount)]] if mounted else [])
+    assert not directory.exists()
+
+
+@pytest.mark.parametrize("failure", ["wrong_device", "nested", "foreign_files", "symlink"])
+def test_foreign_logical_disk_preserved(isolated_cleanup, monkeypatch, failure):
+    directory, mount, records = _disk_fixture(
+        isolated_cleanup, monkeypatch, mounted=failure in {"wrong_device", "nested"},
+    )
+    if failure == "wrong_device":
+        records[next(key for key in records if key.startswith("/sys/"))] = "/foreign.img"
+    elif failure == "nested":
+        records["/proc/self/mountinfo"] += f"202 201 8:7 / {mount}/db rw - ext4 /dev/sda7 rw\n"
+    elif failure == "foreign_files":
+        _file(mount / "unexpected")
+    else:
+        mount.rmdir()
+        mount.symlink_to(directory)
+    with pytest.raises(RuntimeError, match="logical restore"):
+        cleanup.cleanup_operation_artifacts(OPERATION_ID)
+    assert (directory / "pgdata.img").exists()
