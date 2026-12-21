@@ -6,6 +6,7 @@ import type { SourceCustomerDraft } from './SourceCustomerDraft';
 import type { SourceObjectDraft } from './SourceObjectDraft';
 import type { SourceSubmissionDraft } from './SourceSubmissionDraft';
 export type ManagerOrderSourceApply = {
+    expected_draft_version?: (number | null);
     customer_action: string;
     customer_id?: (number | null);
     customer?: (SourceCustomerDraft | null);

@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { managerSession } from '../src/services/manager-session';
 import OrderSourceEquipmentAction from '../src/components/orders/OrderSourceEquipmentAction.vue';
 import OrderRequestSourceCard from '../src/components/orders/OrderRequestSourceCard.vue';
 
@@ -100,6 +101,27 @@ describe('Order source actions', () => {
     expect(api.originalAccess).toHaveBeenCalledWith(126); expect(click).toHaveBeenCalledTimes(1);
     await wrapper.findAll('button').find((button) => button.text() === 'Проработать')!.trigger('click');
     expect(wrapper.emitted('review')).toHaveLength(1); click.mockRestore();
+  });
+
+  it('refreshes study progress on close and clears the summary on identity change', async () => {
+    const owner = { tenant_id: 1, storefront_id: 1, status: 'active', username: 'owner', is_system_tenant: true, is_platform_owner: true };
+    managerSession.auth.value = owner;
+    const card = { order_id: 461, external_id: 'T1', objects: [], originals: [] };
+    api.card.mockResolvedValueOnce({ ...card, study: { status: 'reading', processed: 0, total: 1 } });
+    const wrapper = mount(OrderRequestSourceCard, { props: { orderId: 461, reviewOpen: false } });
+    await flushPromises();
+    expect(wrapper.text()).toContain('Посмотреть ход');
+    await wrapper.setProps({ reviewOpen: true });
+    api.card.mockResolvedValueOnce({ ...card, study: { status: 'completed', processed: 1, total: 1 } });
+    await wrapper.setProps({ reviewOpen: false });
+    await flushPromises();
+    expect(wrapper.text()).toContain('Открыть разбор');
+    expect(wrapper.text()).toContain('Прочитано 1 из 1');
+    expect(api.card).toHaveBeenCalledTimes(2);
+    managerSession.auth.value = null;
+    await flushPromises();
+    expect(wrapper.text()).not.toContain('Разбор сохранён');
+    wrapper.unmount();
   });
 
   it('shows reviewed scope even when equipment has no structured model rows', async () => {

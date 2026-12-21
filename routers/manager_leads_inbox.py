@@ -14,11 +14,12 @@ from routers.manager_operation_ids import (
     RECORD_MANAGER_INBOX_NO_ANSWER,
     SET_MANAGER_INBOX_TENDER,
 )
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_session
-from core.security import get_current_manager_tenant_scope, get_current_username
+from services.durable_tender_evidence import DurableTenderEvidence
+from core.security import AuthenticatedUser, require_manager_access, get_current_manager_tenant_scope, get_current_username
 from models.tenancy import TenantScope
 from routers.manager_operation_ids import GET_MANAGER_LEADS_COUNTER, GET_MANAGER_LEADS_INBOX
 from schemas import LeadsCounterResponse, LeadsInboxListResponse
@@ -52,6 +53,8 @@ async def get_leads_counter(
 
 @router.get("/inbox", response_model=LeadsInboxListResponse, operation_id=GET_MANAGER_LEADS_INBOX)
 async def get_leads_inbox(
+    response: Response,
+    auth: AuthenticatedUser = Depends(require_manager_access),
     scope: str = Query("active", pattern="^(active|archive)$"),
     page: int = Query(1, ge=1),
     limit: int = Query(50, ge=1, le=100),
@@ -68,14 +71,15 @@ async def get_leads_inbox(
     Lead records after search/source/unread filters and sorting. entity_kind distinguishes
     IDs that can overlap. Active excludes linked/archived/processed records; archive
     includes retained decisions, linked emails and legacy losses. limit is at most 100; read
-    state is personal while decisions are shared. Does not mark records read. See the
+    state is personal while decisions are shared. Only the system platform owner sees
+    private study summaries. Does not mark records read. See the
     [incoming triage
     contract](https://github.com/mvnby/air-api/blob/main/docs/incoming-triage-workspace.md).
 
     Access requires an authenticated Manager session/JWT and live membership; see [Manager
     access](https://github.com/mvnby/air-api/blob/main/docs/api/authentication.md#manager).
     """
-    return await UnifiedInboxService.get_leads_inbox(
+    result = await UnifiedInboxService.get_leads_inbox(
         session,
         tenant_scope=tenant_scope,
         scope=scope,
@@ -87,6 +91,20 @@ async def get_leads_inbox(
         unread_only=unread_only,
         sort=sort,
     )
+    await _add_study_summaries(session, auth, tenant_scope, result.items)
+    response.headers["Cache-Control"] = "private, no-store"
+    return result
+
+
+async def _add_study_summaries(session, auth, tenant_scope, items):
+    if auth.is_platform_owner and tenant_scope.is_system and not tenant_scope.demo_read_only:
+        orders = [item for item in items if item.entity_kind == "order" and item.tender]
+        if orders:
+            summaries = await DurableTenderEvidence.summaries(
+                session, order_ids=[item.id for item in orders], scope=tenant_scope,
+            )
+            for item in orders:
+                item.tender.study = summaries.get(item.id)
 
 
 async def _command(session, callback, **kwargs):
@@ -98,19 +116,23 @@ async def _command(session, callback, **kwargs):
 
 
 @router.get("/inbox/{order_id}", response_model=LeadsInboxDetailResponse, operation_id=GET_MANAGER_INBOX_DETAIL)
-async def get_inbox_detail(order_id: int, username: str = Depends(get_current_username),
+async def get_inbox_detail(order_id: int, response: Response, username: str = Depends(get_current_username),
+        auth: AuthenticatedUser = Depends(require_manager_access),
         session: AsyncSession = Depends(get_session), tenant_scope: TenantScope = Depends(get_current_manager_tenant_scope)):
     """
     Read an Order-based incoming card accessible in the current tenant/storefront, including
     original email text, personal read state and up to 100 latest triage events. Arbitrary
     qualified orders are not exposed through this endpoint; missing/ineligible card returns
-    404. GET itself does not mark read; use the read command. See the [incoming triage
+    404. Private tender summaries require the system platform owner. GET does not mark read; use the read command. See the [incoming triage
     contract](https://github.com/mvnby/air-api/blob/main/docs/incoming-triage-workspace.md).
 
     Access requires an authenticated Manager session/JWT and live membership; see [Manager
     access](https://github.com/mvnby/air-api/blob/main/docs/api/authentication.md#manager).
     """
-    return await _command(session, LeadsInboxService.detail, order_id=order_id, username=username, tenant_scope=tenant_scope)
+    result = await _command(session, LeadsInboxService.detail, order_id=order_id, username=username, tenant_scope=tenant_scope)
+    await _add_study_summaries(session, auth, tenant_scope, [result])
+    response.headers["Cache-Control"] = "private, no-store"
+    return result
 
 
 @router.put("/inbox/{order_id}/read", response_model=LeadsInboxDetailResponse, operation_id=SET_MANAGER_INBOX_READ)

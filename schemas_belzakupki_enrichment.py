@@ -2,6 +2,7 @@
 
 from typing import Literal
 
+from schemas_manager_tender_evidence import TenderStudySummary
 from pydantic import BaseModel, Field, field_validator
 from schemas_commercial_terms import ManagerCommercialTermsResponse
 from core.input_validation import validate_optional_unp, validate_optional_email, validate_optional_iban, validate_optional_bic
@@ -118,6 +119,7 @@ class SourceInstallationFact(BaseModel):
 
 
 class ManagerOrderSourceCard(BaseModel):
+    study: TenderStudySummary | None = None
     document_count: int | None = Field(default=None, ge=0, description="Imported source count, separate from saved originals.")
     document_inventory_complete: bool = False
     order_id: int
@@ -184,6 +186,7 @@ class ManagerOrderSourceAnalyze(BaseModel):
 
 
 class ManagerOrderSourceApply(BaseModel):
+    expected_draft_version: int | None = Field(default=None, ge=0)
     customer_action: str
     customer_id: int | None = None
     customer: SourceCustomerDraft | None = None

@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { Inbox, Loader2 } from 'lucide-vue-next';
+import type { TenderStudyState } from '../client';
 import { api } from '../api';
 import { globalIncomingCapturedEvent, inboxSourceOptions, leadInboxApi, notifyInboxChanged, type InboxItem, type InboxContactRequest, type InboxScope, type InboxSource } from '../services/lead-inbox';
 import { hasManagerCapability, MANAGER_CAPABILITY } from '../manager-capabilities';
@@ -52,6 +53,31 @@ const marketParent = window.history.state?.managerReturn?.href;
 const marketPath = typeof marketParent === 'string' && marketParent.split('?')[0] === '/manager/tenders' ? marketParent : '/manager/tenders';
 const canMonitor = computed(() => hasManagerCapability(managerSession.auth.value, MANAGER_CAPABILITY.tenderMarket));
 let restoreScroll = 0;
+const selectedStudy = ref<number>();
+const modalStudy = shallowRef<TenderStudyState>();
+const selectStudy = (id: number, open: boolean) => {
+  if (!open && selectedStudy.value !== id) return;
+  selectedStudy.value = open ? id : undefined;
+  restoreScroll = 0;
+  saveContext();
+};
+const studyDenied = (id: number) => {
+  selectStudy(id, false);
+  modalStudy.value = undefined;
+  // Remove an already visible report behind the dialog as soon as access is revoked.
+  const item = items.value.find(row => row.entity_kind !== 'lead' && row.id === id);
+  if (item?.tender) item.tender.study = null;
+  void load();
+};
+const studyUpdated = async (state: TenderStudyState) => {
+  const item = items.value.find(row => row.entity_kind !== 'lead' && row.id === state.order_id);
+  if (item?.tender) item.tender.study = state.summary;
+  if (restoreScroll && selectedStudy.value === state.order_id && !focusItem) {
+    await nextTick();
+    if (!disposed) window.scrollTo(0, restoreScroll);
+    restoreScroll = 0;
+  }
+};
 const toMonitor = () => { rememberPosition(); void openManagerChild('/manager/tenders?from=inbox'); };
 const reloadGlobalCapture = () => { void load(); };
 const contextStorageKey = () => {
@@ -68,7 +94,7 @@ const saveContext = () => {
   if (focusItem) return;
   const key = contextStorageKey();
   if (!key) return;
-  try { window.sessionStorage.setItem(key, JSON.stringify({ scope: scope.value, source: source.value, search: appliedSearch.value, page: page.value, unreadOnly: unreadOnly.value, sort: sort.value })); }
+  try { window.sessionStorage.setItem(key, JSON.stringify({ scope: scope.value, source: source.value, search: appliedSearch.value, page: page.value, unreadOnly: unreadOnly.value, sort: sort.value, studyId: selectedStudy.value })); }
   catch { /* Browsing still works when storage is unavailable. */ }
 };
 const restoreContext = () => {
@@ -77,6 +103,7 @@ const restoreContext = () => {
   try {
     restoreScroll = Math.max(0, Number(window.sessionStorage.getItem(key + ':top')) || 0);
     const saved = JSON.parse(window.sessionStorage.getItem(key) || '{}');
+    if (!focusItem && Number.isSafeInteger(saved.studyId) && saved.studyId > 0) selectedStudy.value = saved.studyId;
     if (saved.scope === 'active' || saved.scope === 'archive') scope.value = saved.scope;
     if (inboxSourceOptions.some(option => option.value === saved.source)) source.value = saved.source;
     if (typeof saved.search === 'string') search.value = appliedSearch.value = saved.search.slice(0, 200);
@@ -105,6 +132,7 @@ const load = async () => {
   loading.value = true;
   loadError.value = '';
   saveContext();
+  modalStudy.value = undefined;
   try {
     if (focusItem) {
       const item = await leadInboxApi.detail(focusItem.id, focusItem.kind);
@@ -136,9 +164,10 @@ const load = async () => {
 
 onMounted(async () => {
   window.addEventListener(globalIncomingCapturedEvent, reloadGlobalCapture);
+  window.addEventListener('pagehide', rememberPosition);
   restoreContext();
   if (params.get('source') === 'belzakupki' && source.value !== 'belzakupki') {
-    source.value = 'belzakupki'; scope.value = 'active'; unreadOnly.value = false; search.value = appliedSearch.value = ''; page.value = 1; restoreScroll = 0;
+    source.value = 'belzakupki'; scope.value = 'active'; unreadOnly.value = false; search.value = appliedSearch.value = ''; page.value = 1; restoreScroll = 0; selectedStudy.value = undefined;
   }
   const deepLinkedId = Number(new URLSearchParams(window.location.search).get('incomingId'));
   if (Number.isSafeInteger(deepLinkedId) && deepLinkedId > 0) {
@@ -155,7 +184,12 @@ watch([scope, source, unreadOnly, sort], () => {
   appliedSearch.value = search.value.trim().slice(0, 200);
   page.value = 1;
 }, { flush: 'sync' });
-watch([scope, source, unreadOnly, sort, page, appliedSearch], () => { if (ready) void load(); });
+watch([scope, source, unreadOnly, sort, page, appliedSearch], () => {
+  if (!ready) return;
+  selectedStudy.value = undefined;
+  restoreScroll = 0;
+  void load();
+});
 watch(search, (value) => {
   if (!ready) return;
   loadRequestId += 1;
@@ -171,6 +205,7 @@ watch(search, (value) => {
 });
 onBeforeUnmount(() => {
   rememberPosition();
+  window.removeEventListener('pagehide', rememberPosition);
   window.removeEventListener(globalIncomingCapturedEvent, reloadGlobalCapture);
   disposed = true;
   ready = false;
@@ -345,6 +380,10 @@ const onEmailImported = async () => {
         v-for="item in items"
         :key="`${item.entity_kind || 'order'}:${item.id}`"
         :item="item"
+        :resume-study="selectedStudy === item.id"
+        :modal-study="modalStudy?.order_id === item.id ? modalStudy : undefined"
+        @study-toggle="selectStudy(item.id, $event)"
+        @study-updated="studyUpdated"
         :is-archive="focusItem ? Boolean(item.archive || item.linked_order_id) : scope === 'archive'"
         :contact-saving="contactSaving"
         :quick-incoming="(focusItem ? !item.archive : scope !== 'archive') && !item.linked_order_id && isQuickIncoming(item)"
@@ -389,6 +428,8 @@ const onEmailImported = async () => {
       :order-id="sourceReviewTarget.id"
       :lead-status="sourceReviewTarget.status"
       @close="sourceReviewTarget = null"
+      @denied="studyDenied(sourceReviewTarget.id)"
+      @updated="modalStudy = $event; studyUpdated($event)"
       @applied="handleSourceApplied"
     />
 

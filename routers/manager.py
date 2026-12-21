@@ -44,7 +44,7 @@ from routers import manager_order_responsibility
 from routers import installer_auth, installer_workspace, manager_installer_workspace
 from routers import worker_money, worker_pay
 from routers import manager_commercial_terms
-from routers import manager_belzakupki_enrichment
+from routers import manager_belzakupki_enrichment, manager_tender_study
 from routers import manager_tender_workflow
 from routers import manager_order_usage
 from routers import manager_catalog_usage
@@ -111,6 +111,7 @@ router.include_router(worker_money.manager_router)
 router.include_router(worker_pay.installer_router)
 router.include_router(worker_pay.manager_router)
 router.include_router(manager_belzakupki_enrichment.router)
+router.include_router(manager_tender_study.router)
 router.include_router(manager_tender_workflow.router)
 router.include_router(manager_commercial_terms.router)
 router.include_router(manager_order_usage.router)

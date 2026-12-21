@@ -963,6 +963,7 @@ const workspaceFieldsDisabled = computed(() => draftBlocked.value || waiting.bus
             :key="`order-source-${order.id}`"
             :order-id="order.id"
             :source-enrichment="order.source_enrichment"
+            :review-open="sourceReviewOpen"
             @review="openSourceReview"
             @toast="setToast($event.message, $event.type)"
           />

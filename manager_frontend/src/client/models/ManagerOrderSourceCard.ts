@@ -7,7 +7,9 @@ import type { SourceInstallationFact } from './SourceInstallationFact';
 import type { SourceObjectDraft } from './SourceObjectDraft';
 import type { SourceOriginalFile } from './SourceOriginalFile';
 import type { SourceSubmissionDraft } from './SourceSubmissionDraft';
+import type { TenderStudySummary } from './TenderStudySummary';
 export type ManagerOrderSourceCard = {
+    study?: (TenderStudySummary | null);
     /**
      * Imported source count, separate from saved originals.
      */

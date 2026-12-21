@@ -2,7 +2,9 @@
 /* istanbul ignore file */
 /* tslint:disable */
 /* eslint-disable */
+import type { TenderStudySummary } from './TenderStudySummary';
 export type LeadsInboxTenderResponse = {
+    study?: (TenderStudySummary | null);
     /**
      * Source originals at import. Null means unknown. Excludes local attachment counts.
      */
