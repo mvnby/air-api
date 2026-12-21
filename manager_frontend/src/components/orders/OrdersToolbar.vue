@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch, onMounted, onBeforeUnmount } from 'vue';
-import { Download, Search, Upload, X } from 'lucide-vue-next';
+import { Search, X } from 'lucide-vue-next';
 import type { DashboardView, Segment } from '../../api';
 import { STATUS_LABELS, STATUS_ORDER } from './order-utils';
 import { ORDER_WORK_FILTERS, type OrderWorkFilter } from './order-work-filters';
 import OrdersTabSwitcher from './OrdersTabSwitcher.vue';
+import OrdersBatchActions from './OrdersBatchActions.vue';
 import OrdersViewToggle from './OrdersViewToggle.vue';
 import ManagerContextHeader from '../manager/ManagerContextHeader.vue';
 import KitlaneActionButton from '../ui/KitlaneActionButton.vue';
@@ -107,12 +108,10 @@ onBeforeUnmount(() => document.removeEventListener('click', outside, true));
       </div>
       <div class="flex flex-wrap items-center gap-x-3 gap-y-2 border-t pt-2 text-xs dark:border-slate-700">
         <KitlaneActionButton v-if="hasActiveFilters" density="compact" @click="emit('reset')"><X class="h-4 w-4" aria-hidden="true" /> Сбросить фильтры</KitlaneActionButton>
-        <template v-if="view === 'list'">
-          <button type="button" class="min-h-9 text-brand-700 disabled:opacity-50 dark:text-brand-300" :disabled="!visibleCount || loading || loadFailed" @click="emit('selectAll')">Выбрать показанные</button>
-          <template v-if="selectedCount"><span>Выбрано: {{ selectedCount }}</span><button type="button" class="min-h-9" @click="emit('clearSelection')">Снять выбор</button></template>
-        </template>
-        <button v-if="selectedCount" type="button" class="inline-flex min-h-9 items-center gap-1 text-brand-700 disabled:opacity-50 dark:text-brand-300" :disabled="transferLoading" @click="emit('export')"><Download class="h-4 w-4" /> Экспорт {{ selectedCount }}</button>
-        <button type="button" class="inline-flex min-h-9 items-center gap-1.5 text-gray-600 disabled:opacity-50 dark:text-slate-300" :disabled="transferLoading" @click="emit('import')"><Upload class="h-4 w-4" /> Импорт заказов</button>
+        <OrdersBatchActions :list-mode="view === 'list'" :visible-count="visibleCount" :selected-count="selectedCount"
+          :loading="loading" :load-failed="loadFailed" :transfer-loading="transferLoading"
+          @select-all="emit('selectAll')" @clear-selection="emit('clearSelection')"
+          @export="emit('export')" @import="emit('import')" />
         <KitlaneActionButton density="compact" variant="primary" class="ml-auto" aria-label="Закрыть фильтры" @click="closeFilters">К заказам</KitlaneActionButton>
       </div>
       <p v-if="workFilter === 'unpaid'" class="text-xs text-gray-500">Остаток — сумма заказа за вычетом оплат. Он не означает просрочку платежа.</p>

@@ -20,6 +20,11 @@ class ConditionDescriptor:
     group: str
 
 
+def condition_applies_to_document(name: str, doc_type: str) -> bool:
+    # Only invoice snapshots provide the optional buyer field flags.
+    return doc_type == "invoice" or not name.startswith("invoice.")
+
+
 SCALAR_PLACEHOLDERS: tuple[PlaceholderDescriptor, ...] = (
     *(PlaceholderDescriptor(f"amendment.{key}", label, "Дополнительное соглашение") for key, label in (
         ("original_amount", "Первоначальная сумма договора"), ("other_amount", "Другие действующие изменения"),
@@ -327,6 +332,12 @@ CONDITIONAL_FLAGS += (
         "Счёт является офертой",
         "Документ",
     ),
+    ConditionDescriptor("invoice.itemize_buyer", "Печатать заполненные реквизиты покупателя", "Счёт на оплату B2B"),
+    ConditionDescriptor("invoice.use_standard_buyer", "Печатать обычный блок плательщика", "Счёт"),
+    ConditionDescriptor("invoice.has_buyer_legal_address", "Заполнен юридический адрес покупателя", "Счёт на оплату B2B"),
+    ConditionDescriptor("invoice.has_buyer_bank_name", "Заполнен банк покупателя", "Счёт на оплату B2B"),
+    ConditionDescriptor("invoice.has_buyer_iban", "Заполнен IBAN покупателя", "Счёт на оплату B2B"),
+    ConditionDescriptor("invoice.has_buyer_bic", "Заполнен BIC покупателя", "Счёт на оплату B2B"),
     ConditionDescriptor("seller.is_vat_payer", "Продавец платит НДС", "Продавец"),
     ConditionDescriptor(
         "seller.is_not_vat_payer", "Продавец не платит НДС", "Продавец"

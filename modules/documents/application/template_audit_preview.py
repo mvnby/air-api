@@ -92,6 +92,7 @@ async def fictional_preview_context(
         "customer.is_individual",
         "customer.signs_self",
         "customer.individual_self",
+        "invoice.use_standard_buyer",
         "seller.is_organization",
         "seller.signs_as_statutory_body",
         "seller.organization_statutory_body",

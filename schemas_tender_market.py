@@ -8,8 +8,22 @@ from schemas_manager_tender_evidence import ManagerTenderEvidenceReport
 from schemas_tender_search import TenderLotMatch
 
 
+MarketSource = Literal["goszakupki_by", "gias_by", "icetrade_by", "butb_by"]
+
+
+class TenderSourceHealth(BaseModel):
+    source: MarketSource
+    state: Literal["ok", "blocked", "failed", "unknown", "stale"]
+    last_success_at: AwareDatetime | None = None
+
+
+class TenderImportHealth(BaseModel):
+    last_success_at: AwareDatetime | None = None
+    failing: bool
+
+
 class MarketPublicationInput(BaseModel):
-    source: Literal["goszakupki_by", "gias_by", "icetrade_by", "butb_by"]
+    source: MarketSource
     external_id: str = Field(min_length=1, max_length=300)
     url: str = Field(min_length=1, max_length=2048)
     canonical_url: str | None = Field(default=None, max_length=2048)
@@ -23,6 +37,8 @@ class MarketPublicationInput(BaseModel):
 
 
 class MarketPageInput(BaseModel):
+    source_health: list[dict] = Field(default_factory=list, max_length=4)
+    history_days: Literal[1, 30] = 1
     items: list[dict] = Field(max_length=100)
     next_cursor: str | None = Field(default=None, min_length=1, max_length=2048)
     has_more: bool
@@ -62,6 +78,9 @@ class TenderMarketResults(BaseModel):
     profile_names: list[str]
     last_sync_at: AwareDatetime | None = None
     syncing: bool = False
+    source_health: list[TenderSourceHealth] = Field(default_factory=list)
+    import_health: TenderImportHealth | None = None
+    sync_failing: bool = False
 
 
 class TenderMarketEvidenceResult(BaseModel):

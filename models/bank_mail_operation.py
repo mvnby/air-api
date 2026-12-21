@@ -13,10 +13,13 @@ class BankExpenseCategory(str, Enum):
     MATERIALS = "materials"
     ADVERTISING = "advertising"
     LOGISTICS = "logistics"
+    FUEL = "fuel"
     RENT = "rent"
     SERVICES = "services"
     PAYROLL = "payroll"
     BANK_FEES = "bank_fees"
+    FSZN = "fszn"
+    OWNER_DRAW = "owner_draw"
     INTERNAL_TRANSFER = "internal_transfer"
     OTHER = "other"
 

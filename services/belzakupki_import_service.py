@@ -23,6 +23,7 @@ from core.config import settings
 from core.database import async_session_maker
 from models import BelzakupkiImportCheckpoint, LeadSource, Order, OrderStatus
 from models.tenancy import TenantScope
+from services.belzakupki_http import collector_client
 from services.tenant_scope_service import SystemTenantScopeResolver
 from services.tender_lot_snapshot import native_lot_snapshot
 
@@ -46,6 +47,7 @@ class BelzakupkiImportResult:
     skipped: int = 0
     stale: bool = False
     order_id: int | None = None
+    scope: tuple[int, int] | None = None
 
 
 class BelzakupkiImportService:
@@ -228,12 +230,20 @@ class BelzakupkiImportService:
                            for match in existing_matches.values() if isinstance(match, dict)]
             tender_time = max((time for time in prior_times if time is not None), default=None)
         replace_tender = tender_time is None or (incoming_time is not None and incoming_time >= tender_time)
+        # Recovered mirror data must not hide accepted objects or attached files.
+        prior = existing.get("tender") or {}
+        reviewed = existing.get("enrichment") or {}
+        if (isinstance(reviewed, dict) and prior.get("source") and prior.get("external_id")
+                and (reviewed.get("source"), reviewed.get("external_id")) == (prior["source"], prior["external_id"])
+                and (snapshot["tender"]["source"], snapshot["tender"]["external_id"])
+                != (prior["source"], prior["external_id"])):
+            replace_tender = False
         selected_tender = snapshot["tender"] if replace_tender else existing.get("tender", snapshot["tender"])
         next_metadata = {
             "source": selected_tender["source"],
             "external_tender_id": selected_tender["external_id"],
             "tender": selected_tender,
-            "tender_updated_at": snapshot.get("updated_at") if replace_tender else tender_time.isoformat(),
+            "tender_updated_at": snapshot.get("updated_at") if replace_tender else (tender_time.isoformat() if tender_time else None),
             "matches": matches,
             "last_synced_at": datetime.now(timezone.utc).isoformat(),
         }
@@ -620,6 +630,7 @@ class BelzakupkiImportService:
         if current_time.tzinfo is None or current_time.utcoffset() is None:
             raise ValueError("Belzakupki import clock must be timezone-aware")
 
+        decisions = []
         async with session.begin():
             checkpoint = await cls._locked_checkpoint(session, tenant_scope=tenant_scope)
             if checkpoint.cursor != cursor_before:
@@ -635,6 +646,7 @@ class BelzakupkiImportService:
                     result.skipped += 1
                     continue
                 accepted = cls._is_accepted(item, now=current_time)
+                decisions.append((item, accepted))
                 if accepted:
                     result.accepted += 1
                 await cls._upsert_opportunity(
@@ -651,6 +663,17 @@ class BelzakupkiImportService:
         # Observe the committed page, including rejected rows with durable IDs.
         from services.jev_shadow_service import JevShadowService
         await JevShadowService.enqueue_tenders(tenant_scope=tenant_scope, items=items)
+        try:
+            from services.tender_profile_shadow import observe_page
+
+            async with asyncio.timeout(3):
+                await observe_page(
+                    session, tenant_scope, decisions, now=current_time, total=result.processed,
+                    first=cursor_before is None, terminal=next_cursor is None,
+                )
+        except Exception:
+            # Never retry a committed page or expose provider data on an observation error.
+            logger.warning("TENDER_PROFILE_SHADOW failed rows=%d", result.processed)
         return result
 
     @classmethod
@@ -674,7 +697,7 @@ class BelzakupkiImportService:
             params["cursor"] = cursor
         url = f"{base_url}/api/v1/opportunities"
         headers = {"Authorization": f"Bearer {settings.BELZAKUPKI_INTEGRATION_KEY}"}
-        async with httpx.AsyncClient(timeout=settings.BELZAKUPKI_IMPORT_TIMEOUT_SECONDS) as client:
+        async with collector_client() as client:
             try:
                 response = await client.get(url, params=params, headers=headers)
             except httpx.ReadTimeout:
@@ -706,6 +729,7 @@ class BelzakupkiImportService:
                 page=page,
                 cursor_before=cursor,
             )
+        result.scope = (tenant_scope.tenant_id, tenant_scope.storefront_id)
         from services.communications.tender_document_updates import refresh_tender_cards
 
         try:

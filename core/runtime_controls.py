@@ -1,8 +1,18 @@
+import os
+import signal
 from dataclasses import dataclass
+from typing import NoReturn
 
 
 ACTIVE_APP_ROLES = frozenset({"primary", "active"})
 STANDBY_APP_ROLES = frozenset({"standby", "passive", "readonly", "read-only", "read_only"})
+
+
+def fail_stop_process() -> NoReturn:
+    """Exit without running cleanup that could release ownership before work stops."""
+    # Container PID 1 can survive a self-directed SIGKILL. Exit directly,
+    # preserving the conventional status and letting Docker restart the service.
+    os._exit(128 + signal.SIGKILL)
 
 
 @dataclass(frozen=True)

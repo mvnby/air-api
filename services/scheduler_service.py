@@ -690,6 +690,8 @@ class SchedulerService:
             await asyncio.sleep(interval_minutes * 60)
 
     async def _belzakupki_import_loop(self):
+        from services.tender_monitor import record_poll
+
         while True:
             interval_minutes = max(1, int(settings.BELZAKUPKI_IMPORT_INTERVAL_MINUTES or 5))
             try:
@@ -699,6 +701,8 @@ class SchedulerService:
                     logger.info("Belzakupki import skipped: integration is not configured or disabled.")
                 else:
                     result = await BelzakupkiImportService.run_scheduled_import()
+                    if not result.stale:
+                        await record_poll("import", True, result.scope)
                     logger.info(
                         "BELZAKUPKI_IMPORT_DONE processed=%s accepted=%s created=%s updated=%s unchanged=%s skipped=%s stale=%s cursor_after=%s",
                         result.processed,
@@ -712,18 +716,23 @@ class SchedulerService:
                     )
             except Exception:
                 logger.exception("BELZAKUPKI_IMPORT_FAILED")
+                await record_poll("import", False)
             await asyncio.sleep(interval_minutes * 60)
 
     async def _tender_market_sync_loop(self):
+        from services.tender_monitor import record_poll
+
         from services.tender_market_sync_service import TenderMarketSyncService
 
         interval = settings.BELZAKUPKI_IMPORT_INTERVAL_MINUTES * 60
         while True:
             try:
                 if TenderMarketSyncService.enabled():
-                    await TenderMarketSyncService.run_scheduled_sync()
+                    if await TenderMarketSyncService.run_scheduled_sync():
+                        await record_poll("market", True)
             except Exception as error:
                 logger.warning("Tender market synchronization failed: %s", type(error).__name__)
+                await record_poll("market", False)
             await asyncio.sleep(interval)
 
     async def _tender_market_evidence_loop(self):

@@ -233,6 +233,26 @@ async def test_manual_category_persists_across_duplicates_and_only_edits_the_deb
     assert await db.scalar(select(func.count(BankReceipt.id))) == 0
 
 
+@pytest.mark.parametrize(("code", "label"), [
+    ("fuel", "Топливо"), ("fszn", "Взносы ФСЗН"), ("owner_draw", "Вывод дохода ИП"),
+])
+async def test_additional_expense_categories_round_trip(db, async_client, headers, code, label):
+    entry = debit(1)
+    db.add_all([entry, debit(2)])
+    await db.commit()
+    path = f"{URL}/mail:{entry.id}/expense-category"
+    response = await async_client.put(path, headers=headers, json={"expected_category": None, "category": code})
+    assert response.status_code == 204
+    params = {"category": code}
+    report = (await async_client.get(URL, headers=headers, params=params)).json()
+    assert {"code": code, "label": label} in report["expense_categories"]
+    assert [row["key"] for row in report["items"]] == [f"mail:{entry.id}"]
+    assert report["category_totals"] == [dict(category=code, currency="BYN", amount="10.02", count=1)]
+    download = await async_client.get(URL + "/export", headers=headers, params=params)
+    rows = csv.DictReader(StringIO(download.content.decode("utf-8-sig")), delimiter=";")
+    assert [r["Категория расхода"] for r in rows] == [label]
+
+
 async def test_concurrent_categories_cannot_silently_overwrite_each_other(db_engine):
     async with AsyncSession(db_engine, expire_on_commit=False) as session:
         entry = debit("race")

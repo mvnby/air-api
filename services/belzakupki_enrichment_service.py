@@ -29,6 +29,7 @@ from schemas_belzakupki_enrichment import (
     SourceObjectDraft,
     SourceScenarioDraft,
 )
+from services.belzakupki_http import collector_client
 from services.belzakupki_customer_evidence import extract_customer_evidence
 from services.belzakupki_customer_service import enrich_registry, apply_reviewed_customer
 from services.commercial_terms_extraction import extract_commercial_terms
@@ -224,7 +225,7 @@ class BelzakupkiEnrichmentService:
         timeout = settings.BELZAKUPKI_IMPORT_TIMEOUT_SECONDS
         headers = {"Authorization": f"Bearer {key}", "Accept-Encoding": "identity"}
         try:
-            async with asyncio.timeout(timeout), httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
+            async with asyncio.timeout(timeout), collector_client() as client:
                 async with client.stream("GET", base + path, headers=headers) as response:
                     response.raise_for_status()
                     size = response.headers.get("content-length", "")
@@ -247,6 +248,9 @@ class BelzakupkiEnrichmentService:
         data = (await cls._fetch(source, external_id)).json()
         if not isinstance(data, dict) or str(data.get("source")) != source or str(data.get("external_id")) != external_id:
             raise ValueError("Belzakupki detail identity mismatch")
+        from services.tender_source_reference import validate_original
+
+        validate_original(order, data)
         return data
 
     @staticmethod
@@ -693,6 +697,13 @@ class BelzakupkiEnrichmentService:
             if equipment_prefill.added:
                 applied.append("proposal_equipment")
         attachment_ids: list[int] = []
+        document_sources = {review.document_identity}
+        if review.documents_source_url:
+            from services.tender_source_reference import goszakupki_document_reference, resolve_source_reference
+
+            mirror = goszakupki_document_reference(order)
+            if mirror and mirror[1] == review.documents_source_url:
+                document_sources.update({(source, external_id), resolve_source_reference(order, mirror[0])})
         for document_id in dict.fromkeys(payload.document_ids):
             doc = available[document_id]
             existing = (await session.execute(
@@ -700,9 +711,15 @@ class BelzakupkiEnrichmentService:
                 .join(OrderAttachmentLink, OrderAttachmentLink.attachment_id == ServiceAttachment.id)
                 .where(OrderAttachmentLink.order_id == order_id, OrderAttachmentLink.archived_at.is_(None), ServiceAttachment.archived_at.is_(None))
             )).scalars().all()
-            found = next((item for item in existing if (item.source_meta or {}).get("belzakupki_document_id") == document_id
-                          and (item.source_meta or {}).get("external_id") == document_external_id
-                          and ((item.source_meta or {}).get("source") or source) == document_source), None)
+            found = None
+            for item in existing:
+                meta = item.source_meta or {}
+                stored = (meta.get("source") or source, meta.get("external_id"))
+                if meta.get("belzakupki_document_id") != document_id or stored not in document_sources:
+                    continue
+                if stored == review.document_identity or (doc.get("source_url") and meta.get("source_url") == doc["source_url"]):
+                    found = item
+                    break
             if found:
                 attachment_ids.append(int(found.id or 0))
                 continue

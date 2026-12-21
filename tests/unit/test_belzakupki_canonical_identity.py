@@ -253,3 +253,25 @@ async def test_conflicting_original_cannot_duplicate_or_steal_linked_mirror(isol
     assert metadata["matches"]["2"]["tender"]["claimed_canonical_url"] == other_url
     if other_original_exists:
         assert metadata["identity_conflicts"] == [other.order_id]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["auction", "other", "two-stage-first", "two-stage-second"])
+async def test_late_gias_recovery_preserves_reviewed_identity(isolated_orders, kind):
+    session, events = isolated_orders
+    url = f"https://goszakupki.by/{kind}/view/3837629"
+    original = item()
+    original["tender"].update(url=url, canonical_url=url)
+    first = await ingest(session, original)
+    order = await session.get(Order, first.order_id, options=[lazyload("*")])
+    meta = deepcopy(order.technical_meta)
+    meta["belzakupki"]["enrichment"] = {"source": "goszakupki_by", "external_id": "3837629"}
+    order.technical_meta = meta
+    mirror = item(True, 2)
+    mirror["tender"]["canonical_url"] = url
+    mirror["updated_at"] = "2026-11-14T10:00:00Z"
+    assert (await ingest(session, mirror)).order_id == first.order_id
+    provider = order.technical_meta["belzakupki"]
+    assert provider["tender"]["source"] == "goszakupki_by"
+    assert provider["canonical_url"] == url
+    assert len(provider["source_references"]) == 2 and len(events) == 1

@@ -158,6 +158,14 @@ async def test_manager_review_downloads_analyzes_and_attaches_goszakupki_origina
     assert primary_card.originals == []
     assert [doc.attachment_id for doc in original_card.originals] == [601]
 
+    primary.update(documents_source_url=original["source_url"], documents=original["documents"])
+    replay = await BelzakupkiEnrichmentService.apply(
+        session, order_id=699, scope=scope, username="manager",
+        payload=ManagerOrderSourceApply(customer_action="skip", document_ids=["smeta"], work_summary=work),
+    )
+    assert replay.attachment_ids == [601]
+    save_original.assert_awaited_once()
+
 
 @pytest.mark.asyncio
 async def test_manager_reopening_the_same_documents_reuses_the_automatic_draft(monkeypatch):
@@ -603,3 +611,25 @@ async def test_create_rejects_existing_tenant_customer_by_phone_without_unp(monk
         )
     assert checker.await_args.kwargs["tenant_scope"].tenant_id == 1
     session.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_gias_delegated_inventory_stays_on_scoped_route(monkeypatch):
+    from services.tender_source_reference import source_for_manager_review
+
+    order, primary, original, _ = _gias_with_goszakupki_mirror()
+    order.technical_meta["belzakupki"]["source_references"] = {}
+    primary.update(documents_source_url=original["source_url"], documents=original["documents"])
+    fetch = AsyncMock(return_value=httpx.Response(200, json=primary))
+    monkeypatch.setattr(BelzakupkiEnrichmentService, "_fetch", fetch)
+    review = await source_for_manager_review(order)
+    assert review.documents_source_url == original["source_url"]
+    assert review.document_identity == ("gias_by", "gias-699")
+    fetch.assert_awaited_once_with(*review.document_identity)
+    for url in ("https://goszakupki.by/auction/view/3876716", "https://example.test/"):
+        fetch.return_value = httpx.Response(200, json={**primary, "documents_source_url": url})
+        with pytest.raises(ValueError, match="Unverified"):
+            await BelzakupkiEnrichmentService._detail(order)
+    fetch.return_value = httpx.Response(200, json={**primary, "source_url": original["source_url"]})
+    with pytest.raises(ValueError, match="Unverified"):
+        await BelzakupkiEnrichmentService._detail(order)
