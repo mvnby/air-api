@@ -85,5 +85,11 @@ async def test_mail_migration_roundtrip_preserves_existing_history(db_engine):
         migration.downgrade()
         assert connection.execute(text("SELECT subject FROM outgoing_email WHERE id=:id"), {"id": identifier}).scalar_one() == "Existing history"
         migration.upgrade()
-    async with db_engine.begin() as connection:
-        await connection.run_sync(check)
+    # Recreating this historical revision omits columns from later mail
+    # migrations. Keep the round trip isolated from the worker's next test.
+    async with db_engine.connect() as connection:
+        transaction = await connection.begin()
+        try:
+            await connection.run_sync(check)
+        finally:
+            await transaction.rollback()
