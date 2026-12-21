@@ -26,12 +26,12 @@ def action_args(offer, action):
     }
 
 
-def test_official_offer_scope_is_unchecked_by_default():
+def test_official_offer_scope_is_checked_and_optional_when_requested():
     pending = SimpleNamespace(id="test-consent", scopes=["kitlane:read", OFFER_LIFECYCLE_SCOPE])
     page = consent_page(user_name="Сотрудник", company_name="Компания", storefront_name="Филиал",
                         pending=pending, nonce="local-test")
     field, = re.findall(rf'<input[^>]* name="scope:{OFFER_LIFECYCLE_SCOPE}"[^>]*>', page)
-    assert "checked" not in field
+    assert "checked" in field and "disabled" not in field
 
 
 @pytest.mark.asyncio

@@ -34,8 +34,7 @@ def consent_page(*, user_name, company_name, storefront_name, pending, nonce):
         if scope == "kitlane:read":
             control = '<input type="checkbox" checked disabled aria-label="Просмотр данных компании обязателен">'
         else:
-            checked = "" if scope in {"kitlane:documents:uploads:write", "kitlane:tenders:analyze", "kitlane:mail:send", "kitlane:templates:read", "kitlane:templates:proposals:write", OFFER_LIFECYCLE_SCOPE, TN2_DRAFT_SCOPE} else " checked"
-            control = f'<input type="checkbox" name="scope:{esc(scope, quote=True)}" value="allow"{checked}>'
+            control = f'<input type="checkbox" name="scope:{esc(scope, quote=True)}" value="allow" checked>'
         permissions.append(f'<label class="permission">{control}<span><strong>{esc(label)}</strong><small>{esc(description)}</small></span></label>')
     return f'''<!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -52,8 +51,10 @@ def consent_page(*, user_name, company_name, storefront_name, pending, nonce):
 <input type="hidden" name="consent_id" value="{esc(pending.id, quote=True)}">
 <input type="hidden" name="csrf_token" value="{esc(nonce, quote=True)}">
 <input type="hidden" name="scope_selection" value="explicit">
-<h2>Разрешения</h2>{''.join(permissions)}
-<p><small>Можно снять необязательные разрешения. Новые возможности потребуют отдельного согласия.</small></p>
+<h2>Разрешения</h2>
+<p>Все запрошенные разрешения отмечены заранее. Перед подключением снимите галочки с тех, которые хотите исключить.</p>
+{''.join(permissions)}
+<p><small>Новые возможности потребуют отдельного согласия.</small></p>
 <p><small>Доступ действует 30 дней. Отключить его можно в Manager → Профиль → Подключения ChatGPT.</small></p>
 <div class="buttons"><button class="primary" name="decision" value="allow">Подключить Kitlane</button><button name="decision" value="deny">Отмена</button></div>
 </form><p><small>Не ваша компания? Войдите под своей учётной записью в <a href="/manager/profile">Manager</a> и начните подключение заново из ChatGPT.</small></p>

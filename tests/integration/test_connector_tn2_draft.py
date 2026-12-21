@@ -19,11 +19,11 @@ from tests.integration.test_connector_mcp_maintenance import call, client_for, g
 from tests.integration.test_managed_document_lifecycle import _seed
 
 
-def test_waybill_draft_scope_requires_explicit_opt_in():
+def test_waybill_draft_scope_is_checked_when_requested():
     pending = SimpleNamespace(id="tn2-consent", scopes=["kitlane:read", TN2_DRAFT_SCOPE])
     page = consent_page(user_name="Сотрудник", company_name="Компания", storefront_name="Филиал",
                         pending=pending, nonce="local-test")
-    assert f'name="scope:{TN2_DRAFT_SCOPE}" value="allow">' in page
+    assert f'name="scope:{TN2_DRAFT_SCOPE}" value="allow" checked>' in page
 
 
 @pytest.mark.asyncio
