@@ -9,6 +9,7 @@
     "reviewed_stage"
   ],
   "review_stages": {
+    "52": "System owner Goszakupki mail invitation preview, original download and scoped evidence job start and read. Reviewed 2026-12-21",
     "51": "Owner-only manual bank expense categories, concurrent changes, category filters, totals and accounting CSV. Reviewed 2026-12-12",
     "50": "System bank email journal, filtered accounting export and non-posting mailbox archive indexing. Reviewed 2026-12-12 for #1375",
     "49": "Private Manager proposal product search: crm.manage, selected storefront pricing and permission-filtered commercial fields. Reviewed 2026-12-08 for issue 1350",
@@ -774,6 +775,12 @@
       ["GET /api/manager/mail/bank-operations/export", "export_manager_bank_operations", false, 51],
       ["PUT /api/manager/mail/bank-operations/{operation_key}/expense-category", "set_manager_bank_expense_category", false, 51],
       ["POST /api/manager/mail/bank-operations/import-archive", "import_manager_bank_archive", false, 50]
+    ],
+    "routers/manager_mail_tender.py": [
+      ["GET /api/manager/mail/messages/{message_id}/invitations/{procedure}", "get_manager_mail_tender_preview", false, 52],
+      ["GET /api/manager/mail/messages/{message_id}/invitations/{procedure}/documents/{document_id}", "download_manager_mail_tender_document", false, 52],
+      ["GET /api/manager/mail/messages/{message_id}/invitations/{procedure}/evidence-jobs/{job_id}", "get_manager_mail_tender_evidence_job", false, 52],
+      ["POST /api/manager/mail/messages/{message_id}/invitations/{procedure}/evidence-jobs", "start_manager_mail_tender_evidence_job", false, 52]
     ],
     "routers/manager_mail.py": [
       ["DELETE /api/manager/mail/bank-receipts/{receipt_id}", "delete_manager_bank_receipt", false, 2],

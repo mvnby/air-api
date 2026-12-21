@@ -323,6 +323,7 @@ async def test_preview_uses_exact_tenant_unp_and_does_not_write(monkeypatch):
     assert len(preview.objects) == 2
     assert preview.documents[0].download_url.endswith("/source-documents/31")
     assert preview.estimated_value == 15000.0
+    assert not preview.document_inventory_complete
     session.commit.assert_not_awaited()
     statement = session.execute.await_args.args[0]
     sql = str(statement)
@@ -633,3 +634,27 @@ async def test_gias_delegated_inventory_stays_on_scoped_route(monkeypatch):
     fetch.return_value = httpx.Response(200, json={**primary, "source_url": original["source_url"]})
     with pytest.raises(ValueError, match="Unverified"):
         await BelzakupkiEnrichmentService._detail(order)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("source_complete,ids,expected", [
+    (True, [], True), (False, [], False), (True, ["one", "one"], False),
+    (True, ["one", "two"], True), (True, [None], False),
+])
+async def test_manual_preview_reports_inventory_even_for_legacy_orders(monkeypatch, source_complete, ids, expected):
+    order = _order()
+    order.status = OrderStatus.NEW_LEAD
+    detail = {"document_inventory_complete": source_complete, "documents": [{"id": key} for key in ids]}
+    monkeypatch.setattr(BelzakupkiEnrichmentService, "_order", AsyncMock(return_value=order))
+    monkeypatch.setattr(BelzakupkiEnrichmentService, "_detail", AsyncMock(return_value=detail))
+    download = AsyncMock()
+    ai = AsyncMock()
+    monkeypatch.setattr(BelzakupkiEnrichmentService, "_download_document", download)
+    monkeypatch.setattr("services.belzakupki_enrichment_service.analyze_tender_text", ai)
+    session = AsyncMock()
+    result = await BelzakupkiEnrichmentService.preview(session, order_id=455, scope=TenantScope(1, 1))
+    assert result.document_inventory_complete is expected
+    assert order.status == OrderStatus.NEW_LEAD
+    session.commit.assert_not_awaited()
+    download.assert_not_awaited()
+    ai.assert_not_awaited()

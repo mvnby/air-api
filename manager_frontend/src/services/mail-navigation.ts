@@ -3,7 +3,7 @@ import { currentManagerHistoryTarget, goToManagerHistoryTarget, navigateManager,
 
 export type MailFilters = { q: string; status: string; orderId: string };
 export type MailListLocation = MailFilters & { folder: MailFolder; page: number };
-export type MailComposeSource = { kind: 'reply' | 'copy'; id: number; version: number };
+export type MailComposeSource = { kind: 'reply' | 'copy'; id: number; version: number; procedure?: string };
 export const emptyMailFilters = (): MailFilters => ({ q: '', status: '', orderId: '' });
 
 export function readMailLocation(href: string, orderId?: number) {

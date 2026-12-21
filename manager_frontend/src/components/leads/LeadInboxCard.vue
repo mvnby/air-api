@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { leadInboxApi, notifyInboxChanged, type InboxItem, type InboxHistory, type InboxContactRequest } from '../../services/lead-inbox';
 import LeadInboxDetails from './LeadInboxDetails.vue';
+import LeadInboxTenderStudy from './LeadInboxTenderStudy.vue';
 import LeadRefusalPanel from './LeadRefusalPanel.vue';
 import { incomingApi, newIncomingIdempotencyKey } from '../../services/incoming-api';
 import { getApiErrorMessage } from '../../utils/api-errors';
@@ -99,6 +100,10 @@ const markUnread = async () => { await setRead(false); if (!error.value) expande
       <div v-if="deadline || item.auto_archive_at || item.location || item.quantity != null || item.attachment_count" class="facts"><span v-if="deadline" class="deadline">{{ item.tender_workflow ? 'Срок этапа' : item.source_kind === 'tender' || item.source === 'belzakupki' ? 'Срок подачи' : 'Срок' }}: {{ date(deadline) }}</span><span v-if="!isArchive && item.auto_archive_at">В архив автоматически: {{ date(item.auto_archive_at) }}</span><span v-if="item.quantity != null">{{ item.quantity }} ед.</span><span v-if="item.location">{{ item.location }}</span><button v-if="item.attachment_count && item.entity_kind !== 'lead'" type="button" :aria-expanded="expanded" :aria-controls="`lead-attachments-${item.id}`" :aria-label="`Показать вложения обращения: ${item.attachment_count}`" @click="toggleDetails">Вложения: {{ item.attachment_count }}</button></div>
       <p v-if="summary" class="blurb">{{ summary }}</p>
       <p v-if="item.tender_workflow?.stage" class="terms-summary">{{ tenderStageLabels[item.tender_workflow.stage] }}<span v-if="item.tender_workflow.price_enquiry"> · запрос цены #{{ item.tender_workflow.price_enquiry.order_id }}</span><span v-if="item.tender_workflow.publications?.length"> · публикаций: {{ item.tender_workflow.publications?.length }}</span></p>
+      <LeadInboxTenderStudy
+        v-if="item.source === 'belzakupki' && item.entity_kind !== 'lead'"
+        :key="item.id" :order-id="item.id" :tender="item.tender"
+      />
       <div v-if="quickIncoming" class="quick-intake" data-testid="quick-incoming-state">
         <strong>{{ intakeLabel }}</strong><span v-if="visibleMissingFields.length">Не указано: {{ visibleMissingFields.join(', ') }}</span>
         <p v-if="item.requested_time_text">Пожелание клиента по времени: «{{ item.requested_time_text }}» · это не запись</p>

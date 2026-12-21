@@ -25,6 +25,7 @@ from models import BelzakupkiImportCheckpoint, LeadSource, Order, OrderStatus
 from models.tenancy import TenantScope
 from services.belzakupki_http import collector_client
 from services.tenant_scope_service import SystemTenantScopeResolver
+from services.tender_document_inventory import source_document_counts
 from services.tender_lot_snapshot import native_lot_snapshot
 
 from services.belzakupki_canonical_identity import (
@@ -167,6 +168,7 @@ class BelzakupkiImportService:
                 "summary": cls._clean_text(tender.get("summary"), maximum=4000),
                 "contacts": tender.get("contacts"),
                 "ai_analysis": tender.get("ai_analysis"),
+                **source_document_counts(tender),
                 **native_lot_snapshot(tender),
             },
         }

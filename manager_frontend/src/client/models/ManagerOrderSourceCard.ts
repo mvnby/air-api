@@ -8,6 +8,11 @@ import type { SourceObjectDraft } from './SourceObjectDraft';
 import type { SourceOriginalFile } from './SourceOriginalFile';
 import type { SourceSubmissionDraft } from './SourceSubmissionDraft';
 export type ManagerOrderSourceCard = {
+    /**
+     * Imported source count, separate from saved originals.
+     */
+    document_count?: (number | null);
+    document_inventory_complete?: boolean;
     order_id: number;
     source: string;
     external_id: string;

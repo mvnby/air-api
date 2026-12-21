@@ -76,6 +76,12 @@ class TenderSourceReference(BaseModel):
 
 
 class TenderInboxItem(BaseModel):
+    document_count: int | None = Field(
+        default=None, ge=0, description="Source originals at import. Null means unknown. Excludes local attachment counts."
+    )
+    document_inventory_complete: bool = Field(
+        default=False, description="True for an exact source count. Otherwise a known count is a lower bound."
+    )
     order_id: int
     manager_url: str
     status: OrderStatus

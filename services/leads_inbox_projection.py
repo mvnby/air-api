@@ -7,6 +7,7 @@ from typing import Any, Optional
 from schemas_website_context import website_attribution_from_meta, website_interests_from_meta
 
 from models import Order, LeadSource
+from services.tender_document_inventory import source_document_counts
 from schemas_leads_inbox import LeadsInboxArchiveResponse, LeadsInboxItemResponse
 
 
@@ -214,4 +215,5 @@ class LeadsInboxProjection:
             deadline_at=deadline,
             reason=str(match.get("reason") or "").strip() or None,
             profile_name=str(profile.get("name") or "").strip() or None,
+            **source_document_counts(tender),
         )

@@ -5,6 +5,7 @@ import type { ManagerTenderEvidenceReport, TenderQualificationFact } from '../..
 const props = defineProps<{
   report: ManagerTenderEvidenceReport;
   canDownload?: boolean;
+  summarize?: boolean;
   downloading?: boolean;
 }>();
 const emit = defineEmits<{ download: [documentId: string] }>();
@@ -38,6 +39,13 @@ const labels: Record<TenderQualificationFact['kind'], string> = {
   procedure_type: 'Процедура',
   logistics: 'Доставка',
 };
+const summary = computed(() => {
+  const values = props.report.findings.filter(fact => fact.evidence && fact.value.trim());
+  return (Object.keys(labels) as Array<keyof typeof labels>).flatMap(kind => {
+    const first = values.find(fact => fact.kind === kind);
+    return first ? [{ label: labels[kind], text: first.value }] : [];
+  }).slice(0, 4);
+});
 const groupedFindings = computed(() => Object.entries(labels).flatMap(([kind, label]) => {
   const quotes = props.report.findings.flatMap((fact) =>
     fact.kind === kind && fact.evidence ? [fact.evidence] : []
@@ -48,11 +56,20 @@ const groupedFindings = computed(() => Object.entries(labels).flatMap(([kind, la
 
 <template>
   <div class="mt-3 space-y-3">
+    <div v-if="summarize && summary.length">
+      <p class="font-semibold">Кратко по ТЗ</p>
+      <dl class="mt-1 space-y-1">
+        <div v-for="item in summary" :key="item.label">
+          <dt class="inline font-medium">{{ item.label }} · </dt>
+          <dd class="inline">{{ item.text }}</dd>
+        </div>
+      </dl>
+    </div>
     <div>
       <p class="font-semibold">
         {{ report.document_coverage_complete ? 'Прочитаны все оригиналы' : 'Чтение оригиналов неполное' }}
       </p>
-      <p v-if="report.unselected_count" class="mt-1 text-xs text-slate-500">
+      <p v-if="report.unselected_count" class="mt-1 text-xs text-slate-500 dark:text-slate-400">
         Файлов вне проверки: {{ report.unselected_count }}
       </p>
       <ul class="mt-2 space-y-2 text-xs">
@@ -60,19 +77,19 @@ const groupedFindings = computed(() => Object.entries(labels).flatMap(([kind, la
           <button
             v-if="canDownload"
             type="button"
-            class="break-words text-left font-semibold text-brand-700 underline"
+            class="kitlane-link break-words font-semibold underline"
             :disabled="downloading"
             @click="emit('download', file.document_id)"
           >{{ file.filename || 'Оригинал' }}</button>
           <span v-else class="break-words font-semibold">{{ file.filename || 'Оригинал' }}</span>
-          <span :class="file.status === 'complete' && file.origin === 'source' ? 'text-slate-500' : 'text-amber-800 dark:text-amber-400'">
+          <span :class="file.status === 'complete' && file.origin === 'source' ? 'text-slate-500 dark:text-slate-400' : 'text-amber-800 dark:text-amber-400'">
             · {{ fileStatus[file.status] || 'Требует проверки' }}
             <template v-if="file.origin === 'saved_original'"> · Сохранённая копия</template>
           </span>
-          <p v-for="note in file.diagnostics?.slice(0, 2)" :key="note" class="mt-1 break-words text-slate-500">{{ note }}</p>
+          <p v-for="note in file.diagnostics?.slice(0, 2)" :key="note" class="mt-1 break-words text-slate-500 dark:text-slate-400">{{ note }}</p>
           <details v-if="(file.diagnostics?.length || 0) > 2" class="mt-1">
             <summary class="cursor-pointer text-slate-600 dark:text-slate-300">Остальные замечания</summary>
-            <ul class="mt-1 space-y-1 text-slate-500">
+            <ul class="mt-1 space-y-1 text-slate-500 dark:text-slate-400">
               <li v-for="(note, index) in file.diagnostics?.slice(2)" :key="index" class="break-words">{{ note }}</li>
             </ul>
           </details>
@@ -89,12 +106,12 @@ const groupedFindings = computed(() => Object.entries(labels).flatMap(([kind, la
           <ul class="mt-2 space-y-2 pl-3">
             <li v-for="(evidence, index) in group.quotes" :key="index" class="border-l border-slate-200 pl-2 dark:border-slate-700">
               <blockquote class="whitespace-pre-line break-words text-xs">{{ evidence.quote }}</blockquote>
-              <p class="mt-1 break-words text-xs text-slate-500">{{ [evidence.filename, evidence.location].filter(Boolean).join(' · ') }}</p>
+              <p class="mt-1 break-words text-xs text-slate-500 dark:text-slate-400">{{ [evidence.filename, evidence.location].filter(Boolean).join(' · ') }}</p>
             </li>
           </ul>
         </details>
       </li>
     </ul>
-    <p v-else class="text-xs text-slate-500">Подтверждённые требования пока не найдены.</p>
+    <p v-else class="text-xs text-slate-500 dark:text-slate-400">Подтверждённые требования пока не найдены.</p>
   </div>
 </template>

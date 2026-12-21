@@ -1,3 +1,4 @@
+import { parseContentDispositionFilename } from '../utils/content-disposition';
 import { OpenAPI, type MailAccountResponse, type MailAttachmentResponse, type MailMessageResponse, type MailDraftCreatePayload, type MailOrderDraftPayload, type IncomingMailSyncResponse } from '../client';
 import { request } from '../client/core/request';
 
@@ -6,6 +7,8 @@ export type MailFolder = MailMessageResponse['folder'];
 export type MailAccount = Required<MailAccountResponse>;
 export type MailAttachment = Required<MailAttachmentResponse>;
 export type MailMessage = Omit<MailMessageResponse, 'attachments'> & Required<Pick<MailMessageResponse, 'to' | 'cc' | 'bcc' | 'subject' | 'body_text' | 'order_id' | 'customer_id'>> & { attachments: MailAttachment[] };
+export type MailInvitation = NonNullable<MailMessage['tender_invitations']>[number];
+export const invitationNumber = (item: MailInvitation) => item.display_number || `№${item.external_id}`;
 export type MailDraftFields = MailDraftCreatePayload;
 export type MailListFilters = { folder: MailFolder; page: number; limit: number; q?: string; status?: string; order_id?: number };
 export const mailCommandKey = (): string => crypto.randomUUID();
@@ -62,17 +65,52 @@ export const mailStatusLabel = (status: string) => ({ draft: 'Черновик',
 
 export async function downloadMailAttachment(attachment: MailAttachment) {
   if (!attachment.available || !attachment.download_url) throw new Error('Файл не сохранён. Повторить отправку с этим вложением нельзя.');
+  return downloadMailFile(attachment.download_url, { filename: attachment.filename });
+}
+
+export function downloadInvitationOriginal(messageId: number, procedure: string, documentId: string, current: () => boolean) {
+  if ([procedure, documentId].some(part => !part.trim() || part === '.' || part === '..')) {
+    throw new Error('Недоступная ссылка на оригинал');
+  }
+  const path = `/api/manager/mail/messages/${messageId}/invitations/${encodeURIComponent(procedure)}/documents/${encodeURIComponent(documentId)}`;
+  return downloadMailFile(path, { current });
+}
+
+async function invitationFilename(response: Response, blob: Blob) {
+  const disposition = response.headers.get('Content-Disposition');
+  const filename = parseContentDispositionFilename(disposition);
+  if (!disposition || !/^attachment\s*;/i.test(disposition) || !filename || /[\\/\x00-\x1f\x7f]/.test(filename)
+    || filename === '.' || filename === '..' || response.redirected || response.status !== 200 || !blob.size
+    || /(?:html|json)/i.test(response.headers.get('Content-Type') || '')
+    || /^\s*<(?:!doctype\s+html|html|head|body)\b/i.test(await blob.slice(0, 512).text())) {
+    throw new Error('Вместо оригинала получен некорректный ответ. Проверьте файл на площадке.');
+  }
+  return filename;
+}
+
+async function downloadMailFile(path: string, source: { filename: string } | { current: () => boolean }) {
   // Never send credentials to an URL supplied by message content.
   const configuredBase = new URL(OpenAPI.BASE || window.location.origin, window.location.origin);
-  const url = new URL(attachment.download_url, configuredBase);
+  const url = new URL(path, configuredBase);
   if (url.origin !== configuredBase.origin || !url.pathname.startsWith('/api/manager/mail/')) throw new Error('Недоступная ссылка на вложение');
-  const token = typeof OpenAPI.TOKEN === 'function' ? await OpenAPI.TOKEN({ method: 'GET', url: url.pathname }) : OpenAPI.TOKEN;
-  const response = await fetch(url.href, { credentials: OpenAPI.WITH_CREDENTIALS ? OpenAPI.CREDENTIALS : 'same-origin', headers: token ? { Authorization: `Bearer ${token}` } : undefined });
+  const options = { method: 'GET' as const, url: url.pathname };
+  const token = typeof OpenAPI.TOKEN === 'function' ? await OpenAPI.TOKEN(options) : OpenAPI.TOKEN;
+  const headers = new Headers(typeof OpenAPI.HEADERS === 'function' ? await OpenAPI.HEADERS(options) : OpenAPI.HEADERS);
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  if ('current' in source && !source.current()) return;
+  const response = await fetch(url.href, {
+    credentials: OpenAPI.WITH_CREDENTIALS ? OpenAPI.CREDENTIALS : 'same-origin',
+    redirect: 'current' in source ? 'error' : 'follow',
+    headers,
+  });
   if (!response.ok) throw new Error(`Не удалось скачать файл (${response.status})`);
-  const objectUrl = URL.createObjectURL(await response.blob());
+  const blob = await response.blob();
+  const filename = 'filename' in source ? source.filename : await invitationFilename(response, blob);
+  if ('current' in source && !source.current()) return;
+  const objectUrl = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = objectUrl;
-  link.download = attachment.filename;
+  link.download = filename;
   link.click();
   window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
 }

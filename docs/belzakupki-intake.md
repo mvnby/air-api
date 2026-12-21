@@ -267,6 +267,26 @@ backfill is required. Rollback the collector first if the consumer must return
 to a version without `canonical_url` support. A normal full feed scan then
 reconciles available source evidence through the existing checkpoint lock.
 
+## Source documents in the inbox
+
+The opportunities feed can report `tender.document_count` and
+`tender.document_inventory_complete`. They describe the selected source at import
+time. A null count means unknown. A positive count is a lower bound unless the
+flag is true. Only a confirmed zero means the source reported no files. The
+Manager inbox exposes these fields under `item.tender`. The source card exposes
+them alongside `originals`. Neither the local `attachment_count` nor the saved
+originals determine the number of files on a publication. Listing the inbox
+does not fetch source details, download files or call an analysis provider.
+
+**Изучить документы** requests a fresh `GET /api/manager/orders/{order_id}/source-preview`,
+including for legacy orders without counts. An incomplete list or a failed
+lookup cannot establish that the publication has no files. For an authorized
+system owner the action can start `POST /api/manager/orders/{order_id}/source-evidence-jobs`
+for up to eight verified original IDs. Poll the returned job ID at the same
+path with `/{job_id}` appended. Inspect file statuses, omitted count,
+`document_coverage_complete` and `analysis_status` before using cited findings.
+This action neither applies a draft nor moves the lead to negotiations.
+
 ## Manager review and source documents
 
 The tender inbox action **В переговоры** and the order action **Дозаполнить из источника**
@@ -466,3 +486,26 @@ Kitlane checks the returned `documents_source_url` against the exact saved
 procedure. Downloads stay on the scoped GIAS route. The order retains its
 reviewed source when a second publication supplies a newer snapshot.
 Manager approval for adding originals to an order remains unchanged.
+
+### Invitations in incoming mail
+
+Opening a saved message recognizes native Goszakupki links, auction numbers
+such as `auc0003959649` and explicitly labelled six to eight digit Goszakupki
+numbers. Only the displayed body, subject and canonical links from the HTML
+body are used. Identical IMAP re-import can recover missing alternative links.
+No external request runs while listing or opening mail.
+
+The system owner selects a procedure returned in `tender_invitations`. Manager
+uses `/api/manager/mail/messages/{message_id}/invitations/{procedure}` for
+preview, `/documents/{document_id}` for private originals and `/evidence-jobs`
+for explicit verification. A job belongs to that mailbox message, procedure
+and storefront. It is process-local and may need restarting after deployment.
+Manager selects up to eight documents for DeepSeek. No email text is submitted.
+Check both coverage and cited findings. Extra files remain downloadable.
+
+Enable `INTEGRATION_INVITATIONS_ENABLED=true` only for the trusted collector
+integration. It can read public Goszakupki procedures outside matched profiles.
+Only a unique indexed number or an exact verified link can resolve. A missing
+or conflicting match requires clarification. A review creates no order and
+sends no mail. The reply action opens an editable draft with the original
+account and available thread headers. Normal approval and sending rules apply.

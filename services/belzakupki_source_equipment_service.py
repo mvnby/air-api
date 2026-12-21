@@ -15,6 +15,7 @@ from schemas_belzakupki_enrichment import (
     SourceSubmissionDraft,
 )
 from services.tender_source_reference import goszakupki_document_reference, resolve_source_reference, tender_snapshot_for_reference
+from services.tender_document_inventory import source_document_counts
 from services.belzakupki_enrichment_service import BelzakupkiEnrichmentService, _source_identity, _text
 from services.belzakupki_equipment_prefill import BelzakupkiEquipmentPrefillService
 from services.belzakupki_installation_facts import installation_facts
@@ -60,6 +61,7 @@ class BelzakupkiSourceEquipmentService:
         ) in document_identities]
         return ManagerOrderSourceCard(
             order_id=order_id, source=source, external_id=external_id,
+            **source_document_counts(tender),
             submission=SourceSubmissionDraft.model_validate(enrichment.get("submission") or {}),
             title=_text(tender.get("title"), 1000), source_url=_text(tender.get("source_url"), 2048),
             work_summary=_text(enrichment.get("work_summary"), 10000),

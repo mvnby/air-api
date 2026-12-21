@@ -1,12 +1,14 @@
+import { Blob as NativeBlob } from 'node:buffer';
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import MailDraftEditor from '../src/components/mail/MailDraftEditor.vue';
 import MailMessageContent from '../src/components/mail/MailMessageContent.vue';
 import MailView from '../src/views/MailView.vue';
-import { mailApi, type MailMessage } from '../src/services/mail-workspace-api';
+import { downloadInvitationOriginal, mailApi, type MailMessage } from '../src/services/mail-workspace-api';
 import { startManagerNavigation } from '../src/services/manager-navigation-history';
 import { canNavigateAway } from '../src/services/unsaved-navigation-guard';
-import { ManagerMailService } from '../src/client';
+import { CancelablePromise, ManagerMailService, type MailTenderPreview, type ManagerTenderEvidenceJob } from '../src/client';
+import { managerSession } from '../src/services/manager-session';
 import OrderEmailHistory from '../src/components/orders/OrderEmailHistory.vue';
 
 const account = { id: 'system', email: 'office@example.com', name: 'Компания', signature: 'С уважением, Компания' };
@@ -320,6 +322,30 @@ describe('standalone mailbox', () => {
     }), expect.any(String));
   });
 
+  it('uses the original mailbox even when a different account is listed first', async () => {
+    window.history.replaceState({}, '', '/manager/mail/inbox?emailId=-7');
+    vi.mocked(mailApi.accounts).mockResolvedValue({ items: [{ ...account, id: 'alternate' }, account] });
+    vi.mocked(mailApi.get).mockResolvedValue(draft({ id: -7, folder: 'inbox', status: 'received' }));
+    wrapper = mountMailbox();
+    await flushPromises();
+    await button('Ответить').trigger('click');
+    await flushPromises();
+    expect(mailApi.create).toHaveBeenCalledWith(expect.objectContaining({ account_id: 'system' }), expect.any(String));
+    expect(mailApi.send).not.toHaveBeenCalled();
+  });
+
+  it('does not silently substitute another account on a tender reply', async () => {
+    window.history.replaceState({}, '', '/manager/mail/inbox?emailId=-7');
+    vi.mocked(mailApi.get).mockResolvedValue(draft({ id: -7, folder: 'inbox', status: 'received', account_id: 'closed',
+      tender_invitations: [{ procedure: 'auc56', external_id: '56', display_number: 'auc00056' }] }));
+    wrapper = mountMailbox();
+    await flushPromises();
+    expect(wrapper.text()).toContain('Аккаунт исходного письма недоступен');
+    expect(button('Ответить').attributes('disabled')).toBeDefined();
+    expect(button('Ответить по закупке').attributes('disabled')).toBeDefined();
+    expect(mailApi.create).not.toHaveBeenCalled();
+  });
+
   it('opens a threaded reply on the first click and creates its draft inside the same order', async () => {
     window.history.replaceState({}, '', '/manager/orders/42?section=correspondence');
     const reply = draft({ id: -7, folder: 'inbox', status: 'received', order_id: 42,
@@ -432,5 +458,200 @@ describe('standalone mailbox', () => {
     await button('Входящие').trigger('click');
     await flushPromises();
     expect(mailApi.list).toHaveBeenLastCalledWith(expect.objectContaining({ folder: 'inbox', status: undefined }));
+  });
+});
+
+const invitation = { procedure: 'auc123', external_id: '123', display_number: 'auc000123' };
+const linked = { procedure: 'request-456', external_id: '456', url: 'https://goszakupki.by/request/view/456' };
+const received = draft({
+  id: -7, folder: 'inbox', status: 'received', subject: 'Приглашение', account_id: 'company',
+  sender_email: 'info@example.test', reply_to: ['buyer@example.test'], message_id: '<invite@example.test>',
+  references: ['<first@example.test>'], body_text: 'Приглашаем принять участие в закупке auc000123.',
+  tender_invitations: [linked, invitation],
+});
+const inventory: MailTenderPreview = {
+  ...invitation, title: 'Монтаж', source_url: 'https://goszakupki.by/auction/view/123',
+  documents: [{ id: 'a', name: 'ТЗ.pdf' }], document_inventory_complete: true,
+};
+function response<T>(value: T) {
+  return new CancelablePromise<T>(resolve => resolve(value));
+}
+
+describe('Tender invitations in a received message', () => {
+  beforeEach(() => {
+    window.history.replaceState({}, '', '/manager/mail/inbox?emailId=-7');
+    managerSession.auth.value = { tenant_id: 1, storefront_id: 1, username: 'test', status: 'active',
+      is_platform_owner: true, is_system_tenant: true };
+    vi.mocked(mailApi.get).mockResolvedValue(received);
+    vi.mocked(mailApi.accounts).mockResolvedValue({ items: [account, { ...account, id: 'company' }] });
+    vi.spyOn(ManagerMailService, 'getManagerMailTenderPreview').mockReturnValue(response(inventory));
+    vi.spyOn(ManagerMailService, 'startManagerMailTenderEvidenceJob').mockReturnValue(
+      response<ManagerTenderEvidenceJob>({ job_id: 'job', status: 'reading', processed: 0, total: 1 }));
+  });
+  afterEach(() => { managerSession.auth.value = null; });
+
+  it('reads only the selected invitation on demand and validates the original download path', async () => {
+    vi.useFakeTimers();
+    const poll = vi.spyOn(ManagerMailService, 'getManagerMailTenderEvidenceJob').mockReturnValue(
+      response<ManagerTenderEvidenceJob>({
+        job_id: 'job', status: 'completed', processed: 1, total: 1, report: {
+          documents: [{ document_id: 'a', filename: 'ТЗ.pdf', status: 'complete', origin: 'source' }],
+          document_coverage_complete: true, unselected_count: 0, analysis_status: 'completed',
+          findings: [{ kind: 'work_scope', value: 'Монтаж', confidence: 'high',
+            evidence: { document_id: 'a', filename: 'ТЗ.pdf', quote: 'Установить 2 блока', start: 0, end: 18 } }],
+        },
+      }),
+    );
+    wrapper = mountMailbox();
+    await flushPromises();
+    const panel = wrapper.get('[aria-label="Закупка auc000123"]');
+    expect(wrapper.get('[aria-label="Закупка №456"] a').attributes('href')).toBe(linked.url);
+    expect(ManagerMailService.getManagerMailTenderPreview).not.toHaveBeenCalled();
+    await panel.findAll('button').find(b => b.text() === 'Изучить документы')!.trigger('click');
+    await flushPromises();
+    expect(ManagerMailService.getManagerMailTenderPreview).toHaveBeenCalledExactlyOnceWith(-7, invitation.procedure);
+    expect(ManagerMailService.startManagerMailTenderEvidenceJob).toHaveBeenCalledExactlyOnceWith(-7, invitation.procedure, { document_ids: ['a'] });
+    expect(panel.get('[role="status"]').text()).toContain('Проверяем оригиналы');
+    await vi.advanceTimersByTimeAsync(2500);
+    await flushPromises();
+    expect(poll).toHaveBeenCalledExactlyOnceWith(-7, invitation.procedure, 'job');
+    expect(panel.get('a').attributes('href')).toBe(inventory.source_url);
+    expect(panel.text()).toContain('Кратко по ТЗ');
+    expect(panel.get('blockquote').text()).toContain('Установить 2 блока');
+    vi.stubGlobal('Blob', NativeBlob);
+    const fetchFile = vi.fn().mockResolvedValue(new Response('%PDF-test', {
+      headers: { 'Content-Disposition': "attachment; filename*=UTF-8''%D0%A2%D0%97.docx", 'Content-Type': 'application/pdf' },
+    }));
+    vi.stubGlobal('fetch', fetchFile);
+    vi.stubGlobal('URL', class extends URL { static createObjectURL = () => 'blob:test'; static revokeObjectURL = vi.fn(); });
+    const download = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    await button('ТЗ.pdf').trigger('click');
+    await flushPromises();
+    expect(fetchFile).toHaveBeenCalledWith(expect.stringMatching(/\/api\/manager\/mail\/messages\/-7\/invitations\/auc123\/documents\/a$/), expect.any(Object));
+    expect(fetchFile.mock.calls[0]?.[1].redirect).toBe('error');
+    expect(download).toHaveBeenCalledOnce();
+    expect(download.mock.instances[0]?.download).toBe('ТЗ.docx');
+    expect(mailApi.create).not.toHaveBeenCalled();
+    expect(mailApi.send).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['inline', 'application/pdf', '%PDF'],
+    ['attachment; filename="test.pdf"', 'text/html', 'error'],
+    ['attachment; filename="test.pdf"', 'application/octet-stream', '<html>error</html>'],
+    ['attachment; filename="../test.pdf"', 'application/pdf', '%PDF'],
+  ])('refuses invalid attachment %s with type %s', async (disposition, type, content) => {
+    vi.stubGlobal('Blob', NativeBlob);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(content, {
+      headers: { 'Content-Disposition': disposition, 'Content-Type': type },
+    })));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    await expect(downloadInvitationOriginal(-7, invitation.procedure, 'a', () => true)).rejects.toThrow('некорректный ответ');
+    expect(click).not.toHaveBeenCalled();
+  });
+
+  it('suggests a precise link when a number could not be resolved', async () => {
+    vi.mocked(ManagerMailService.getManagerMailTenderPreview).mockImplementationOnce(
+      () => new CancelablePromise((_, reject) => reject({ status: 404 })),
+    );
+    wrapper = mountMailbox();
+    await flushPromises();
+    const panel = wrapper.get('[aria-label="Закупка auc000123"]');
+    await panel.findAll('button').find(b => b.text() === 'Изучить документы')!.trigger('click');
+    await flushPromises();
+    expect(panel.get('[role="alert"]').text()).toContain('точную ссылку');
+    expect(ManagerMailService.startManagerMailTenderEvidenceJob).not.toHaveBeenCalled();
+  });
+
+  it('creates only a neutral threaded draft for the selected procedure and original account', async () => {
+    vi.useFakeTimers();
+    vi.mocked(mailApi.create).mockImplementation(async fields => draft({ ...fields }));
+    wrapper = mountMailbox();
+    await flushPromises();
+    const panel = wrapper.get('[aria-label="Закупка auc000123"]');
+    await panel.findAll('button').find(b => b.text() === 'Ответить по закупке')!.trigger('click');
+    await flushPromises();
+    expect(mailApi.create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      account_id: 'company', to: ['buyer@example.test'], in_reply_to: '<invite@example.test>',
+      references: ['<first@example.test>', '<invite@example.test>'], subject: 'Re: Приглашение',
+      body_text: 'Здравствуйте!\n\nБлагодарим за приглашение по закупке auc000123.\n\ninfo@example.test писал(а):\n> Приглашаем принять участие в закупке auc000123.',
+    }), expect.any(String));
+    const editor = wrapper.get('textarea[aria-label="Текст"]');
+    expect(editor.element.value).toContain('Благодарим за приглашение по закупке auc000123.');
+    await editor.setValue('Наш вопрос по процедуре');
+    await vi.advanceTimersByTimeAsync(650);
+    await flushPromises();
+    expect(mailApi.update).toHaveBeenCalledExactlyOnceWith(80, 1, expect.objectContaining({
+      body_text: 'Наш вопрос по процедуре', account_id: 'company',
+    }));
+    expect(editor.element.value).toBe('Наш вопрос по процедуре');
+    expect(ManagerMailService.getManagerMailTenderPreview).not.toHaveBeenCalled();
+    expect(mailApi.send).not.toHaveBeenCalled();
+    expect(mailApi.approve).not.toHaveBeenCalled();
+  });
+
+  it('distinguishes procedures sharing an ID and bounds the quoted reply within draft limits', async () => {
+    const other = { ...linked, procedure: 'auction-456', url: 'https://goszakupki.by/auction/view/456' };
+    vi.mocked(mailApi.get).mockResolvedValueOnce({ ...received, tender_invitations: [linked, other],
+      subject: 'А'.repeat(998), body_text: 'Длинная переписка\n'.repeat(10_000) });
+    wrapper = mountMailbox();
+    await flushPromises();
+    expect(wrapper.text()).toContain(other.url);
+    expect(wrapper.text()).toContain(linked.url);
+    const buttons = wrapper.findAll('button').filter(b => b.text() === 'Ответить по закупке');
+    await buttons[1]!.trigger('click');
+    await flushPromises();
+    const fields = vi.mocked(mailApi.create).mock.calls[0]![0];
+    expect(fields.body_text).toContain(other.url);
+    expect(fields.body_text).not.toContain(linked.url);
+    expect(fields.body_text).toHaveLength(100_000);
+    expect(fields.subject).toHaveLength(998);
+    expect(mailApi.send).not.toHaveBeenCalled();
+  });
+
+  it('discards the preview and pending analysis when opening another message about the same procedure', async () => {
+    const pending = new CancelablePromise<ManagerTenderEvidenceJob>(() => {});
+    vi.mocked(ManagerMailService.startManagerMailTenderEvidenceJob).mockReturnValueOnce(pending);
+    wrapper = mountMailbox();
+    await flushPromises();
+    const panel = wrapper.get('[aria-label="Закупка auc000123"]');
+    await panel.findAll('button').find(b => b.text() === 'Изучить документы')!.trigger('click');
+    await flushPromises();
+    expect(panel.text()).toContain('ТЗ.pdf');
+    vi.mocked(mailApi.get).mockResolvedValueOnce({ ...received, id: -8, subject: 'Изменения закупки' });
+    window.history.replaceState({}, '', '/manager/mail/inbox?emailId=-8');
+    await wrapper.setProps({ location: currentHref() });
+    await flushPromises();
+    expect(pending.isCancelled).toBe(true);
+    expect(wrapper.text()).toContain('Изменения закупки');
+    expect(wrapper.text()).not.toContain('ТЗ.pdf');
+    expect(ManagerMailService.getManagerMailTenderPreview).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects a mismatched preview and shows a confirmed empty inventory on retry', async () => {
+    vi.mocked(ManagerMailService.getManagerMailTenderPreview)
+      .mockReturnValueOnce(response({ ...inventory, source_url: 'https://outside.test/auction/view/123' }))
+      .mockReturnValueOnce(response({ ...inventory, documents: [] }));
+    wrapper = mountMailbox();
+    await flushPromises();
+    const panel = wrapper.get('[aria-label="Закупка auc000123"]');
+    await panel.findAll('button').find(b => b.text() === 'Изучить документы')!.trigger('click');
+    await flushPromises();
+    expect(panel.get('[role="alert"]').text()).toContain('не совпадает');
+    expect(panel.find('a').exists()).toBe(false);
+    await button('Повторить проверку').trigger('click');
+    await flushPromises();
+    expect(panel.text()).toContain('нет приложенных файлов');
+    expect(ManagerMailService.startManagerMailTenderEvidenceJob).not.toHaveBeenCalled();
+  });
+
+  it('keeps the original and invitation reply controls without owner access to document analysis', async () => {
+    managerSession.auth.value = { ...managerSession.auth.value!, is_platform_owner: false };
+    wrapper = mountMailbox();
+    await flushPromises();
+    expect(wrapper.text()).not.toContain('Изучить документы');
+    expect(button('Ответить')).toBeDefined();
+    expect(button('Ответить по закупке')).toBeDefined();
+    expect(ManagerMailService.getManagerMailTenderPreview).not.toHaveBeenCalled();
   });
 });

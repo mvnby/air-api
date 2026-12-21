@@ -4,6 +4,7 @@ import asyncio
 import logging
 import time
 from collections import OrderedDict
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from uuid import uuid4
 
@@ -12,13 +13,15 @@ import httpx
 from core.database import async_session_maker
 from models.tenancy import TenantScope
 from schemas_manager_tender_evidence import ManagerTenderEvidenceJob, ManagerTenderEvidenceReport
+from schemas_tender_document_reader import TenderFileReadResult
 from schemas_tender_qualification import TenderQualificationResult
 from services.belzakupki_enrichment_service import BelzakupkiEnrichmentService
 from services.belzakupki_source_analysis import TenderAnalysisBusy
 from services.tender_document_reader import load_tender_document
+from services.tender_document_inventory import complete_document_inventory
 from services.tender_original_evidence import TenderOriginalEvidence
 from services.tender_qualification import qualify_tender_documents
-from services.tender_source_reference import source_for_manager_review
+from services.tender_source_reference import TenderReviewSource, source_for_manager_review
 
 _MAX_ACTIVE_JOBS = 2
 _MAX_RECENT_JOBS = 24
@@ -29,7 +32,10 @@ _ANALYSIS_TIMEOUT_SECONDS = 40
 _ACTIVE_STATUSES = {"reading", "analyzing"}
 _RETRYABLE_FILE_STATUSES = {"timeout", "unavailable", "unreadable"}
 logger = logging.getLogger(__name__)
-_ScopeKey = tuple[int, int, int]
+# Separate order and mailbox identities even when their numeric IDs coincide.
+_ScopeKey = tuple[int, int, str, int, str]
+_Review = Callable[[], Awaitable[TenderReviewSource]]
+_Read = Callable[[TenderReviewSource, str], Awaitable[TenderFileReadResult]]
 _AnalysisKey = tuple[
     _ScopeKey, tuple[str, str], bool, tuple[tuple[str, str | None, str | None, str | None, str], ...],
 ]
@@ -54,12 +60,28 @@ class ManagerTenderEvidenceService:
 
     @staticmethod
     def _scope_key(scope: TenantScope, order_id: int) -> _ScopeKey:
-        return scope.tenant_id, scope.storefront_id, order_id
+        return scope.tenant_id, scope.storefront_id, "order", order_id, ""
 
     @classmethod
     def start(cls, *, order_id: int, scope: TenantScope, document_ids: list[str]) -> ManagerTenderEvidenceJob:
-        scope_key = cls._scope_key(scope, order_id)
+        async def review():
+            async with async_session_maker() as session:
+                order = await BelzakupkiEnrichmentService._order(session, order_id, scope)
+            return await source_for_manager_review(order)
+
+        async def read(source, document_id):
+            async with async_session_maker() as session:
+                return await load_tender_document(
+                    session, scope, order_id=order_id, document_id=document_id, review=source,
+                )
+
+        return cls.start_source(cls._scope_key(scope, order_id), document_ids, review, read)
+
+    @classmethod
+    def start_source(cls, scope_key: _ScopeKey, document_ids: list[str], review: _Review, read: _Read) -> ManagerTenderEvidenceJob:
         selection = tuple(sorted(set(document_ids)))
+        if not 1 <= len(selection) <= 8:
+            raise ValueError("Выберите от одного до восьми оригиналов")
         now = time.monotonic()
         active = []
         finished = []
@@ -81,13 +103,17 @@ class ManagerTenderEvidenceService:
         snapshot = ManagerTenderEvidenceJob(job_id=job_id, status="reading", processed=0, total=len(selection))
         job = _Job(scope_key=scope_key, document_ids=selection, updated_at=now, snapshot=snapshot)
         cls._jobs[job_id] = job
-        job.task = asyncio.create_task(cls._run(job, order_id, scope))
+        job.task = asyncio.create_task(cls._run(job, review, read))
         return snapshot.model_copy()
 
     @classmethod
     def get(cls, *, order_id: int, scope: TenantScope, job_id: str) -> ManagerTenderEvidenceJob | None:
+        return cls.get_source(cls._scope_key(scope, order_id), job_id)
+
+    @classmethod
+    def get_source(cls, scope_key: _ScopeKey, job_id: str) -> ManagerTenderEvidenceJob | None:
         job = cls._jobs.get(job_id)
-        if job is None or job.scope_key != cls._scope_key(scope, order_id):
+        if job is None or job.scope_key != scope_key:
             return None
         if not job.active and time.monotonic() - job.updated_at >= _TTL_SECONDS:
             cls._jobs.pop(job_id)
@@ -95,9 +121,9 @@ class ManagerTenderEvidenceService:
         return job.snapshot.model_copy()
 
     @classmethod
-    async def _run(cls, job: _Job, order_id: int, scope: TenantScope) -> None:
+    async def _run(cls, job: _Job, review: _Review, read: _Read) -> None:
         try:
-            report = await cls._report(job, order_id, scope)
+            report = await cls._report(job, review, read)
             job.snapshot.status = "completed"
             job.snapshot.report = report
         except (TimeoutError, httpx.HTTPError, _InventoryUnavailable):
@@ -119,14 +145,12 @@ class ManagerTenderEvidenceService:
             job.task = None
 
     @classmethod
-    async def _report(cls, job: _Job, order_id: int, scope: TenantScope) -> ManagerTenderEvidenceReport:
+    async def _report(cls, job: _Job, get_review: _Review, read: _Read) -> ManagerTenderEvidenceReport:
         clock = asyncio.get_running_loop().time
         started = clock()
         deadline = started + _READ_TIMEOUT_SECONDS
         async with asyncio.timeout_at(deadline):
-            async with async_session_maker() as session:
-                order = await BelzakupkiEnrichmentService._order(session, order_id, scope)
-            review = await source_for_manager_review(order)
+            review = await get_review()
         if review.warning:
             raise _InventoryUnavailable
         rows = BelzakupkiEnrichmentService._documents(review.detail)
@@ -136,10 +160,8 @@ class ManagerTenderEvidenceService:
         evidence = TenderOriginalEvidence(len(job.document_ids))
         for document_id in job.document_ids:
             try:
-                async with asyncio.timeout_at(deadline), async_session_maker() as session:
-                    original = await load_tender_document(
-                        session, scope, order_id=order_id, document_id=document_id, review=review,
-                    )
+                async with asyncio.timeout_at(deadline):
+                    original = await read(review, document_id)
             except TimeoutError:
                 evidence.add_timeout(document_id, inventory[document_id])
             else:
@@ -148,8 +170,7 @@ class ManagerTenderEvidenceService:
         unselected = len(inventory) - len(job.document_ids)
         coverage = (
             unselected == 0 and evidence.all_documents_complete
-            and len(rows) == len(inventory) == len(review.detail["documents"])
-            and review.detail.get("document_inventory_complete") is not False
+            and complete_document_inventory(review.detail)
         )
         job.snapshot.status = "analyzing"
         key = None

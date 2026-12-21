@@ -17,6 +17,7 @@ from services.legacy_owner_auth_guard import LegacyOwnerAuthGuard
 from services.legacy_owner_managed_identity_service import LegacyOwnerManagedIdentityService
 from services.tender_document_reader import load_tender_document
 from services.tender_original_evidence import TenderOriginalEvidence
+from services.tender_source_reference import TenderReviewSource, resolve_source_reference
 from services.tender_qualification import load_mvn_tender_profile, qualify_tender_documents
 
 
@@ -71,6 +72,12 @@ async def analyze_tender_documents(session, actor, inputs):
     profile = inputs.profile
     if inputs.profile_name == "mvn_vitebsk":
         profile = await asyncio.to_thread(load_mvn_tender_profile)
+    # source_inventory has already verified the selected source and its document IDs.
+    # Reuse it for all files within this request, including the saved-copy fallback.
+    review = TenderReviewSource(
+        detail=data, document_identity=resolve_source_reference(order, inputs.source_reference),
+        document_reference=inputs.source_reference,
+    )
     evidence = TenderOriginalEvidence(len(inputs.document_ids))
     unselected = len(inventory) - len(inputs.document_ids)
     # The synchronous MCP response must arrive before the 60-second ingress timeout.
@@ -79,7 +86,7 @@ async def analyze_tender_documents(session, actor, inputs):
         try:
             async with asyncio.timeout_at(extraction_deadline):
                 original = await load_tender_document(
-                    session, actor.tenant_scope, order_id=order.id, document_id=key, source_reference=inputs.source_reference)
+                    session, actor.tenant_scope, order_id=order.id, document_id=key, review=review)
         except TimeoutError:
             evidence.add_timeout(key, inventory[key].filename)
             continue

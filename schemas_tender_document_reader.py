@@ -33,8 +33,7 @@ class TenderDocumentFragment(BaseModel):
     ocr_reliable: bool | None = None
 
 
-class TenderDocumentReadResult(BaseModel):
-    order_id: int
+class TenderFileReadResult(BaseModel):
     document_id: str
     filename: str | None = None
     mime_type: str | None = None
@@ -48,3 +47,7 @@ class TenderDocumentReadResult(BaseModel):
     offset: int = 0
     next_offset: int | None = None
     total_chars: int = 0
+
+
+class TenderDocumentReadResult(TenderFileReadResult):
+    order_id: int

@@ -22,7 +22,7 @@ from zipfile import BadZipFile, ZipFile
 
 import httpx
 
-from schemas_tender_document_reader import TenderDocumentFragment, TenderDocumentReadInput, TenderDocumentReadResult
+from schemas_tender_document_reader import TenderDocumentFragment, TenderDocumentReadInput, TenderDocumentReadResult, TenderFileReadResult
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -558,19 +558,20 @@ async def _cached_extraction(content: bytes, document_format: str, sha256: str, 
 
 async def _parse_original(
     content: bytes, filename: str, mime_type: str, identity: dict, scope: TenantScope | None,
-) -> TenderDocumentReadResult:
+    result_type=TenderDocumentReadResult,
+) -> TenderFileReadResult:
     sha256 = await asyncio.to_thread(lambda: hashlib.sha256(content).hexdigest())
     identity.update(filename=filename, mime_type=mime_type, sha256=sha256)
     document_format = _format_for(filename, mime_type)
     if not document_format:
-        return TenderDocumentReadResult(
+        return result_type(
             **identity, status="unsupported", diagnostics=["Для чтения доступны PDF, DOC, DOCX, RTF, XLS, XLSX и ZIP."],
         )
     try:
         extraction = await _cached_extraction(content, document_format, sha256, scope)
     except (OSError, TimeoutError, UnicodeError, json.JSONDecodeError):
         extraction = {"status": "unreadable", "diagnostics": ["Чтение остановлено из-за ошибки или лимита времени."]}
-    return TenderDocumentReadResult(**identity, **extraction)
+    return result_type(**identity, **extraction)
 
 
 async def load_public_tender_original(
@@ -595,6 +596,32 @@ async def load_public_tender_original(
                 **reference, status="unavailable", diagnostics=["Оригинал недоступен через источник закупки."],
             )
         return await _parse_original(content, filename, mime_type, {**reference, "origin": "source"}, None)
+
+
+async def load_invitation_original(
+    scope: TenantScope, document_id: str, review: TenderReviewSource, kind: str,
+) -> TenderFileReadResult:
+    """An invitation has neither an order nor a fallback to CRM attachments."""
+    from services.belzakupki_enrichment_service import BelzakupkiEnrichmentService, SourceDocumentTooLarge
+
+    async with _parser_slots:
+        try:
+            content, filename, mime_type = await BelzakupkiEnrichmentService._download_document(
+                review.detail, review.document_identity, document_id, max_bytes=MAX_ORIGINAL_BYTES,
+                invitation_kind=kind,
+            )
+        except SourceDocumentTooLarge:
+            return TenderFileReadResult(
+                document_id=document_id, status="oversized", diagnostics=["Оригинал превышает лимит размера."],
+            )
+        except (LookupError, ValueError, httpx.HTTPError, RuntimeError):
+            return TenderFileReadResult(
+                document_id=document_id, status="unavailable", diagnostics=["Оригинал недоступен через источник закупки."],
+            )
+        return await _parse_original(
+            content, filename, mime_type, {"document_id": document_id, "origin": "source"}, scope,
+            result_type=TenderFileReadResult,
+        )
 
 
 async def _read_saved_original(

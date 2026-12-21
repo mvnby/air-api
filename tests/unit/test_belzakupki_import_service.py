@@ -413,3 +413,14 @@ def test_lead_inbox_does_not_apply_belzakupki_fallback_to_other_sources():
     )
 
     assert OrderService._lead_inbox_customer_name(order) is None
+
+
+@pytest.mark.parametrize("count,complete", [
+    (True, True), ("2", True), (-1, True), (None, True), (0, False),
+])
+def test_unconfirmed_zero_or_invalid_document_count_stays_unknown(count, complete):
+    source = _item()
+    source["tender"].update(document_count=count, document_inventory_complete=complete)
+    snapshot = BelzakupkiImportService._match_snapshot(source)
+    assert snapshot["tender"].get("document_count") is None
+    assert not snapshot["tender"].get("document_inventory_complete")

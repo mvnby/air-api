@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from routers import manager_operation_ids as mail_operation_ids
 from routers.manager_bank_operations import router as bank_operations_router
+from routers.manager_mail_tender import router as mail_tender_router
 
 from core.database import get_session
 from core.command_actor import CommandActor, get_command_idempotency_key
@@ -83,6 +84,7 @@ router = APIRouter(
 )
 
 router.include_router(bank_operations_router)
+router.include_router(mail_tender_router)
 
 
 @router.post("/orders/{order_id}/draft", response_model=MailMessageResponse,

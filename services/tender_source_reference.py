@@ -9,6 +9,7 @@ from models import Order
 from services.belzakupki_canonical_identity import canonical_procurement_url, original_native_identities
 from services.belzakupki_enrichment_service import BelzakupkiEnrichmentService, _source_identity
 from services.belzakupki_import_service import BelzakupkiImportService
+from services.tender_document_inventory import complete_document_inventory
 
 
 @dataclass(frozen=True)
@@ -117,9 +118,13 @@ async def source_for_manager_review(order: Order) -> TenderReviewSource:
         return TenderReviewSource(primary, identity, warning="Не удалось сверить публикацию Госзакупок.")
     documents = BelzakupkiEnrichmentService._documents(detail)
     if not documents:
-        return TenderReviewSource(primary, identity)
+        return TenderReviewSource(
+            {**primary, "document_inventory_complete": (
+                complete_document_inventory(primary) and complete_document_inventory(detail)
+            )}, identity,
+        )
     return TenderReviewSource(
-        {**primary, "documents": documents, "document_inventory_complete": detail.get("document_inventory_complete", True)},
+        {**primary, "documents": documents, "document_inventory_complete": complete_document_inventory(detail)},
         resolve_source_reference(order, reference), documents_source_url=url,
         document_reference=reference,
     )
