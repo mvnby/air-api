@@ -10,7 +10,7 @@ from core.config import settings
 _TELEGRAM_TOKEN_IN_URL = re.compile(r"(?<=/bot)[0-9]+:[A-Za-z0-9_-]+")
 _URL_IN_TEXT = re.compile(r"https?://[^\s<>\"']+")
 _PERSONAL_OFFER_TOKEN_IN_PATH = re.compile(r"(/api/v1/personal-offers/|/predlozhenie/)[^/?#\s]+")
-_SECRET_FIELD_MARKERS = ("TOKEN", "PASSWORD", "SECRET", "CREDENTIAL")
+_SECRET_FIELD_MARKERS = ("TOKEN", "PASSWORD", "SECRET", "CREDENTIAL", "API_KEY")
 
 
 def redact_personal_offer_path(path: str) -> str:

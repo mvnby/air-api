@@ -94,6 +94,62 @@ describe('call recording review', () => {
     wrapper.unmount();
   });
 
+  it.each([false, true])('saves OpenAI without changing automatic checking: %s', async (auto) => {
+    const current = { ...connection(), auto_poll_enabled: auto, openai_configured: true, groq_configured: false };
+    mocks.status.mockResolvedValue(current);
+    mocks.folder.mockResolvedValue({ ...current, transcription_provider: 'openai', transcription_model: 'gpt-transcribe' });
+    const wrapper = mount(CallRecordingsView);
+    await flushPromises();
+    const setup = wrapper.get('[data-testid="call-setup"]');
+    await setup.get('[aria-label="Провайдер распознавания"]').setValue('openai');
+    expect(setup.text()).toContain('Выбранный провайдер настроен.');
+    expect(setup.text()).toContain('Аудио отправляется в OpenAI');
+    expect(setup.text()).not.toContain('Используется Whisper через Groq');
+    await setup.get('[aria-label="Папка записей"]').setValue('https://drive.google.com/drive/folders/chosen-folder-000001');
+    await setup.get('form').trigger('submit');
+    await flushPromises();
+    expect(mocks.folder).toHaveBeenCalledWith('chosen-folder-000001', auto, 'openai');
+    expect(mocks.poll).not.toHaveBeenCalled();
+    expect(mocks.retry).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it('shows OpenAI readiness independently of Groq and preserves each recording’s provider', async () => {
+    mocks.status.mockResolvedValue({ ...connection(), transcription_provider: 'openai', openai_configured: false });
+    const wrapper = mount(CallRecordingsView);
+    await flushPromises();
+    const setup = wrapper.get('[data-testid="call-setup"]');
+    expect((setup.get('select').element as HTMLSelectElement).value).toBe('openai');
+    expect(setup.text()).toContain('OpenAI недоступен');
+    const row = wrapper.findAll('button').find(button => button.text().includes('Тестовая запись'))!;
+    for (const [provider, model, label] of [['soniox', 'stt-async-v5', 'Soniox'], ['openai', 'gpt-transcribe', 'OpenAI']]) {
+      mocks.get.mockResolvedValue({ ...recording(), transcription_provider: provider, transcription_model: model });
+      await row.trigger('click');
+      await flushPromises();
+      expect(wrapper.get('[data-testid="call-review"]').text()).toContain(`${label} · ${model}`);
+    }
+    expect(mocks.retry).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it('allows disabling polling while OpenAI is unavailable and blocks an uncertain submission retry', async () => {
+    const current = { ...connection(), auto_poll_enabled: true, transcription_provider: 'openai', openai_configured: false };
+    mocks.status.mockResolvedValue(current);
+    mocks.folder.mockResolvedValue({ ...current, auto_poll_enabled: false });
+    mocks.get.mockResolvedValue({ ...recording(), state: 'manual_review', stage: 'transcribe', transcription_provider: 'openai', last_error_code: 'call_openai_submission_uncertain' });
+    const wrapper = mount(CallRecordingsView);
+    await flushPromises();
+    await wrapper.get('[data-testid="call-setup"] input[type="checkbox"]').setValue(false);
+    await flushPromises();
+    expect(mocks.folder).toHaveBeenCalledWith('chosen-folder-000001', false, 'openai');
+    await wrapper.findAll('button').find(button => button.text().includes('Тестовая запись'))!.trigger('click');
+    await flushPromises();
+    expect(wrapper.text()).toContain('чтобы избежать повторной оплаты');
+    expect(wrapper.text()).not.toContain('Повторить незавершённый этап');
+    expect(mocks.retry).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
   it('explains Soniox waiting without a Google deadline', async () => {
     const value = { ...recording(), state: 'waiting_transcription', stage: 'transcribe', transcription_provider: 'soniox', transcription_model: 'stt-async-v4' };
     mocks.list.mockResolvedValue({ items: [value], total: 1 }); mocks.get.mockResolvedValue(value);
@@ -306,7 +362,7 @@ it('only accepts direct Drive ids and Google Drive links', () => {
   expect(driveId('https://example.test/drive/folders/chosen-folder-000001')).toBe('');
 });
 
-it.each(['call_google_not_configured', 'call_google_access_denied', 'call_google_provider_error', 'call_google_invalid_audio', 'call_google_operation_failed', 'call_google_wait_expired'])('shows a safe explanation for %s', (code) => {
+it.each(['call_openai_not_configured', 'call_openai_submission_uncertain', 'call_openai_quota_exceeded', 'call_openai_access_denied', 'call_google_not_configured', 'call_google_access_denied', 'call_google_provider_error', 'call_google_invalid_audio', 'call_google_operation_failed', 'call_google_wait_expired'])('shows a safe explanation for %s', (code) => {
   expect(callErrorLabel(code)).not.toBe('Провайдер временно недоступен или вернул некорректный результат');
   expect(callErrorLabel(code)).not.toContain(code);
 });

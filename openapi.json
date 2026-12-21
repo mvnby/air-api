@@ -57428,7 +57428,8 @@
             "enum": [
               "groq",
               "google_batch",
-              "soniox"
+              "soniox",
+              "openai"
             ],
             "title": "Transcription Provider",
             "default": "groq"
@@ -57441,6 +57442,11 @@
           "groq_configured": {
             "type": "boolean",
             "title": "Groq Configured",
+            "default": false
+          },
+          "openai_configured": {
+            "type": "boolean",
+            "title": "Openai Configured",
             "default": false
           },
           "soniox_configured": {
@@ -57571,7 +57577,8 @@
                 "enum": [
                   "groq",
                   "google_batch",
-                  "soniox"
+                  "soniox",
+                  "openai"
                 ]
               },
               {

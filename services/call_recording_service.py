@@ -13,6 +13,7 @@ from core.config import settings
 from models.call_recording import CallAdoption, CallDriveConnection, CallProposal, CallRecording
 from schemas_call_recordings import CallAdoptionResponse, CallRecordingResponse, CallProposalResponse, CallRecordingListResponse, CallPollResponse
 from schemas_incoming import IncomingCreatePayload
+from services import call_openai_transcription as openai
 from services.call_drive_connection_service import CallDriveConnectionService, require_live_call_actor
 from services.call_drive_provider import CallDriveError, MAX_CALL_BYTES
 from services.call_recording_structure import call_requested_time, samsung_call_time
@@ -58,6 +59,9 @@ class CallRecordingService:
     async def poll(cls, session, actor, *, file_id=None, provider=None, now=None):
         CallDriveConnectionService.require_enabled()
         await require_live_call_actor(session, actor, write=True)
+        connection = await CallDriveConnectionService.get(session, actor)
+        if connection and connection.transcription_provider == "openai":
+            openai.require_access(connection.id)
         adapter = await CallDriveConnectionService.adapter(session, actor, provider=provider)
         connection = await CallDriveConnectionService.get(session, actor)
         folder_id = connection.folder_id
@@ -90,6 +94,14 @@ class CallRecordingService:
                 call_time = samsung_call_time(metadata["name"])
                 row = CallRecording(connection_id=connection.id, file_id=metadata["id"], source_version=version, source_checksum=metadata["md5Checksum"], source_size=int(metadata["size"]), source_url=f"https://drive.google.com/file/d/{metadata['id']}/view", filename=str(metadata["name"])[:300], mime_type=metadata["mimeType"], source_modified_at=modified, call_occurred_at=call_time, time_source="samsung_filename" if call_time else "unknown", observed_at=now, created_at=now)
                 prior = await session.scalar(select(CallRecording).where(CallRecording.connection_id == connection.id, CallRecording.file_id == row.file_id, CallRecording.source_checksum == row.source_checksum).order_by(CallRecording.id.desc()).limit(1))
+                if (prior and prior.transcript is None
+                        and (prior.transcription_provider == "openai" or (
+                            prior.transcription_provider is None and prior.job_event_id is not None
+                            and connection.transcription_provider == "openai"
+                        ))):
+                    if file_id:
+                        raise CallDriveError("call_openai_source_busy", "Проверьте исходное задание OpenAI", status_code=409)
+                    continue
                 if (prior and (prior.transcription_provider == "soniox" or
                                (prior.transcription_provider is None and connection.transcription_provider == "soniox"))
                         and (prior.transcript is None or prior.soniox_file_id is not None)):
@@ -204,6 +216,10 @@ class CallRecordingService:
         row = await cls.get_row(session, actor, recording_id, for_update=True)
         if row.version != payload.expected_version or row.state not in {"failed", "reconnect_required", "manual_review"}:
             raise CallDriveError("call_retry_conflict", "Повтор недоступен для текущей версии", status_code=409)
+        if row.transcription_provider == "openai" and row.transcript is None:
+            if row.transcription_submitted_at is not None:
+                raise openai.uncertain()
+            openai.require_access(row.connection_id, row.transcription_model)
         if row.last_error_code in {"call_soniox_submission_uncertain", "call_soniox_wait_expired", "call_soniox_operation_failed"} or (row.last_error_code == "call_soniox_invalid_audio" and row.transcription_operation):
             raise CallDriveError(row.last_error_code, "Задание Soniox требует ручного разбора", status_code=409)
         if row.stage_attempts.get(row.stage, 0) >= 3:

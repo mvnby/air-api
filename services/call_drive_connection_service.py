@@ -12,14 +12,25 @@ from core.config import settings
 from models import StaffUser, Storefront, Tenant, TenantMembership
 from models.call_recording import CallDriveConnection
 from schemas_call_recordings import CallDriveStatus, CallFolderPayload
+from services import call_openai_transcription as openai
 from services.call_drive_provider import CallDriveError, get_call_drive_provider
 from services.document_drive_contracts import DocumentDriveCredentialCipher, DocumentDriveConnectionError
 
 
-async def call_speech_readiness():
+def call_speech_model(provider: str) -> str:
+    return {
+        "openai": openai.MODEL,
+        "google_batch": settings.CALL_RECORDINGS_GOOGLE_MODEL,
+        "groq": settings.CALL_RECORDINGS_TRANSCRIPTION_MODEL,
+        "soniox": settings.CALL_RECORDINGS_SONIOX_MODEL,
+    }[provider]
+
+
+async def call_speech_readiness(connection_id: int | None):
     from services.call_google_batch_transcription import GoogleCallBatchTranscriptionProvider
     from services.call_soniox_transcription import SonioxCallTranscriptionProvider
     return {
+        "openai": openai.is_configured(connection_id),
         "soniox": SonioxCallTranscriptionProvider.is_configured(),
         "groq": bool(settings.CALL_RECORDINGS_TRANSCRIPTION_API_KEY.strip()),
         "google_batch": await asyncio.to_thread(GoogleCallBatchTranscriptionProvider.is_configured),
@@ -74,9 +85,9 @@ class CallDriveConnectionService:
             except DocumentDriveConnectionError as exc:
                 error, connected = exc.code, False
         provider = row.transcription_provider if row else "groq"
-        readiness = await call_speech_readiness()
-        model = {"google_batch": settings.CALL_RECORDINGS_GOOGLE_MODEL, "groq": settings.CALL_RECORDINGS_TRANSCRIPTION_MODEL, "soniox": settings.CALL_RECORDINGS_SONIOX_MODEL}[provider]
-        return CallDriveStatus(connected=connected, pipeline_enabled=settings.CALL_RECORDINGS_ENABLED, transcription_configured=readiness[provider], transcription_provider=provider, google_batch_configured=readiness["google_batch"], groq_configured=readiness["groq"], soniox_configured=readiness["soniox"], account_label=row.account_label if row else None, folder_id=row.folder_id if row else None, folder_name=row.folder_name if row else None, folder_url=f"https://drive.google.com/drive/folders/{row.folder_id}" if row and row.folder_id else None, auto_poll_enabled=row.auto_poll_enabled if row else False, last_error_code=error, transcription_model=model, structure_model=settings.DEEPSEEK_MODEL)
+        readiness = await call_speech_readiness(row.id if row else None)
+        model = call_speech_model(provider)
+        return CallDriveStatus(connected=connected, pipeline_enabled=settings.CALL_RECORDINGS_ENABLED, transcription_configured=readiness[provider], transcription_provider=provider, openai_configured=readiness["openai"], google_batch_configured=readiness["google_batch"], groq_configured=readiness["groq"], soniox_configured=readiness["soniox"], account_label=row.account_label if row else None, folder_id=row.folder_id if row else None, folder_name=row.folder_name if row else None, folder_url=f"https://drive.google.com/drive/folders/{row.folder_id}" if row and row.folder_id else None, auto_poll_enabled=row.auto_poll_enabled if row else False, last_error_code=error, transcription_model=model, structure_model=settings.DEEPSEEK_MODEL)
 
     @classmethod
     async def authorize(cls, session, actor, credentials, *, provider=None):
@@ -125,6 +136,10 @@ class CallDriveConnectionService:
         adapter = await cls.adapter(session, actor, provider=provider)
         folder = await adapter.folder(payload.folder_id)
         row = await cls.get(session, actor, for_update=True)
+        if (payload.transcription_provider or row.transcription_provider) == "openai" and (
+            row.transcription_provider != "openai" or payload.auto_poll_enabled or row.folder_id != payload.folder_id
+        ):
+            openai.require_access(row.id)
         if row.folder_id != payload.folder_id:
             row.page_token = None
         row.folder_id, row.folder_name = payload.folder_id, str(folder.get("name") or "Папка записей")[:300]

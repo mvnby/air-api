@@ -12,6 +12,7 @@ from core.config import settings
 from core.database import async_session_maker
 from models import IntegrationOutboxEvent
 from models.call_recording import CallDriveConnection, CallRecording
+from services import call_openai_transcription as openai
 from services.call_recording_pipeline import CallLeaseLost, CallRecordingPipeline, CallTranscriptionPending, fenced_recording
 from services.call_recording_service import CALL_EVENT_TYPE
 from services.repair_diagnostic_ai_job_service import RepairDiagnosticAiJobService
@@ -82,7 +83,14 @@ class CallRecordingJobService(RepairDiagnosticAiJobService):
             code = str(getattr(error, "code", type(error).__name__))[:100]
             row.last_error_code = code
             row.version += 1
-            if isinstance(error, PermissionError):
+            if (row.transcription_provider == "openai" and row.stage == "transcribe"
+                    and code in {"call_openai_access_denied", "call_openai_quota_exceeded", "call_openai_invalid_audio", "call_openai_not_configured"}):
+                # The provider explicitly rejected this request, or no POST was made.
+                row.transcription_submitted_at = None
+                row.state, event.status = "manual_review", "dead"
+            elif code in {"call_openai_submission_uncertain", "call_openai_not_configured"}:
+                row.state, event.status = "manual_review", "dead"
+            elif isinstance(error, PermissionError):
                 row.state, event.status = "manual_review", "dead"
             elif code in {"google_drive_access_denied", "call_drive_not_connected", "credentials_unreadable", "credential_encryption_unavailable", "call_connection_changed", "call_transcription_not_configured", "call_google_not_configured", "call_google_access_denied", "call_soniox_not_configured", "call_soniox_access_denied", "not_configured", "authentication_rejected"}:
                 row.state, event.status = "reconnect_required", "dead"
@@ -152,7 +160,10 @@ class CallRecordingJobService(RepairDiagnosticAiJobService):
         factory = session_factory or async_session_maker
         async with factory() as session:
             rows = (await session.scalars(select(CallDriveConnection).where(CallDriveConnection.staff_user_id.in_(settings.CALL_RECORDINGS_PILOT_STAFF_IDS), CallDriveConnection.auto_poll_enabled.is_(True), CallDriveConnection.encrypted_credentials.is_not(None), CallDriveConnection.folder_id.is_not(None), or_(CallDriveConnection.last_polled_at.is_(None), CallDriveConnection.last_polled_at < datetime.now(timezone.utc) - timedelta(seconds=60))).limit(3))).all()
-            snapshots = [row.model_dump() for row in rows]
+            snapshots = [
+                row.model_dump() for row in rows
+                if row.transcription_provider != "openai" or openai.is_configured(row.id)
+            ]
         for row in snapshots:
             async with factory() as session:
                 user = await session.get(StaffUser, row["staff_user_id"])

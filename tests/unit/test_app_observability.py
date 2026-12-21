@@ -114,3 +114,10 @@ def test_sentry_scrubber_strips_query_and_fragment_from_urls_in_nested_strings()
     assert "?" not in rendered
     assert "#result" not in rendered
     assert "https://suggest-maps.yandex.ru/v1/suggest" in rendered
+
+
+def test_sentry_masks_call_speech_api_key(monkeypatch):
+    key = "test-call-speech-secret"
+    monkeypatch.setattr("core.app_observability.settings.CALL_RECORDINGS_OPENAI_API_KEY", key)
+    scrubbed = _scrub_sentry_event({"extra": {"provider": f"Bearer {key}"}}, {})
+    assert scrubbed["extra"]["provider"] == "Bearer [redacted]"
