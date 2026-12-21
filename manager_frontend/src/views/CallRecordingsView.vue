@@ -25,8 +25,14 @@ const offset = ref(0);
 const total = ref(0);
 const readOnly = useDemoReadOnly();
 const canProcess = computed(() => status.value?.pipeline_enabled && status.value.connected && status.value.folder_id && !readOnly.value);
-const selectedProviderReady = computed(() => transcriptionProvider.value === 'google_batch' ? status.value?.google_batch_configured : transcriptionProvider.value === 'soniox' ? status.value?.soniox_configured : status.value?.groq_configured);
-const canRetry = computed(() => selected.value && !['call_google_wait_expired', 'call_soniox_submission_uncertain', 'call_soniox_wait_expired', 'call_soniox_operation_failed', 'call_soniox_invalid_audio'].includes(selected.value.last_error_code || '') && ['failed', 'reconnect_required', 'manual_review'].includes(selected.value.state));
+const selectedProviderReady = computed(() => status.value?.[`${transcriptionProvider.value}_configured`]);
+const providerHelp: Record<CallTranscriptionProvider, string> = {
+  google_batch: 'Результат может появиться в течение 24 часов.',
+  groq: 'Используется Whisper через Groq.',
+  soniox: 'Запись отправляется в Soniox, а результат появляется после завершения обработки.',
+  openai: 'Аудио отправляется в OpenAI для распознавания. Баланс API здесь не проверяется.',
+};
+const canRetry = computed(() => selected.value && !['call_google_wait_expired', 'call_openai_submission_uncertain', 'call_soniox_submission_uncertain', 'call_soniox_wait_expired', 'call_soniox_operation_failed', 'call_soniox_invalid_audio'].includes(selected.value.last_error_code || '') && ['failed', 'reconnect_required', 'manual_review'].includes(selected.value.state));
 async function action(operation: () => Promise<void>) {
   if (busy.value) return;
   busy.value = true; error.value = ''; notice.value = '';
@@ -76,7 +82,21 @@ onMounted(() => action(load));
                 <div class="flex flex-wrap gap-2"><button class="call-button" :disabled="busy || readOnly" @click="connect">{{ status.connected ? 'Переподключить Google' : 'Подключить Google' }}</button><button v-if="status.connected" class="call-button" :disabled="busy || readOnly" @click="action(async () => { status = await api.disconnect(); })">Отключить</button></div>
                 <form v-if="status.connected" class="space-y-2" @submit.prevent="saveFolder"><label class="call-label">Папка записей<input v-model="folder" class="call-input" aria-label="Папка записей" placeholder="Ссылка на папку Google Диска" /></label><div class="flex flex-wrap items-center gap-3"><button :disabled="busy || readOnly" class="call-button">Сохранить папку</button><a v-if="status.folder_url" :href="status.folder_url" target="_blank" rel="noopener" class="call-link">{{ status.folder_name || 'Открыть папку' }} ↗</a></div></form>
               </div>
-              <div class="space-y-2"><label class="call-label">Распознавание речи<select v-model="transcriptionProvider" class="call-input" aria-label="Провайдер распознавания"><option value="google_batch">Google — отложенная обработка</option><option value="groq">Groq — Whisper</option><option value="soniox">Soniox — отложенная обработка</option></select></label><p class="text-sm" :class="selectedProviderReady ? 'text-emerald-700 dark:text-emerald-300' : 'text-amber-700 dark:text-amber-300'">{{ selectedProviderReady ? 'Выбранный провайдер настроен.' : 'Выбранный провайдер не настроен на сервере.' }}</p><p class="call-help">{{ transcriptionProvider === 'google_batch' ? 'Результат может появиться в течение 24 часов.' : transcriptionProvider === 'soniox' ? 'Запись отправляется в Soniox, а результат появляется после завершения обработки.' : 'Используется Whisper через Groq.' }} Выбор сохраняется вместе с папкой.</p></div>
+              <div class="kitlane-field content-start">
+                <label for="call-provider" class="kitlane-label">Распознавание речи</label>
+                <select id="call-provider" v-model="transcriptionProvider" class="kitlane-control" aria-label="Провайдер распознавания" aria-describedby="call-provider-status call-provider-help" :disabled="busy || readOnly">
+                  <option value="google_batch">Google — отложенная обработка</option>
+                  <option value="groq">Groq — Whisper</option>
+                  <option value="soniox">Soniox — отложенная обработка</option>
+                  <option value="openai">OpenAI — GPT Transcribe</option>
+                </select>
+                <p id="call-provider-status" class="kitlane-hint" :data-state="selectedProviderReady ? 'success' : 'error'" aria-live="polite">
+                  <template v-if="selectedProviderReady">Выбранный провайдер настроен.</template>
+                  <template v-else-if="transcriptionProvider === 'openai'">{{ callErrorLabel('call_openai_not_configured') }}.</template>
+                  <template v-else>Выбранный провайдер не настроен на сервере.</template>
+                </p>
+                <p id="call-provider-help" class="kitlane-hint">{{ providerHelp[transcriptionProvider] }} Выбор сохраняется вместе с папкой.</p>
+              </div>
             </div>
             <div class="rounded-xl bg-slate-50 p-3 dark:bg-slate-950/60"><label class="flex cursor-pointer items-start gap-3 text-sm font-medium"><input type="checkbox" class="mt-0.5 h-4 w-4 accent-brand-600" :checked="status.auto_poll_enabled" :disabled="busy || !canProcess" @change="toggleAuto" /><span>Автоматически проверять выбранную папку<span class="mt-1 block text-xs font-normal leading-relaxed text-slate-500 dark:text-slate-400">Включение запускает распознавание новых записей. Проверьте, что в папке нет личных разговоров, которые вы не хотите разбирать.</span></span></label><p class="call-help mt-3">До {{ status.max_files_per_poll }} файлов за проверку и {{ status.max_recordings_per_day }} новых записей в сутки. До {{ (status.max_bytes ?? 10485760) / 1024 / 1024 }} МБ и {{ (status.max_duration_seconds ?? 600) / 60 }} минут на запись; до {{ status.max_stage_attempts }} попыток этапа.</p></div>
             <p v-if="status.last_error_code" class="text-sm text-amber-700 dark:text-amber-300">Подключение требует проверки: {{ callErrorLabel(status.last_error_code) }}</p>

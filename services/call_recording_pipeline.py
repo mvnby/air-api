@@ -10,8 +10,9 @@ from core.config import settings
 from models import IntegrationOutboxEvent, StaffUser
 from models.call_recording import CallAdoption, CallDriveConnection, CallProposal, CallRecording
 from models.tenancy import TenantScope
+from services import call_openai_transcription as openai
 from services.bot_voice_transcription_provider import BotVoiceTranscriptionProvider
-from services.call_drive_connection_service import CallDriveConnectionService, require_live_call_actor
+from services.call_drive_connection_service import CallDriveConnectionService, call_speech_model, require_live_call_actor
 from services.call_drive_provider import CallDriveError
 from services.call_recording_audio import normalize_call_audio
 from services.call_recording_service import source_version, validate_source
@@ -79,10 +80,16 @@ class CallRecordingPipeline:
                     raise CallDriveError("call_drive_not_connected", "Подключение записей отключено", status_code=409)
                 if stage == "transcribe" and row.transcription_provider is None:
                     row.transcription_provider = connection.transcription_provider
-                    row.transcription_model = {"google_batch": settings.CALL_RECORDINGS_GOOGLE_MODEL, "soniox": settings.CALL_RECORDINGS_SONIOX_MODEL, "groq": settings.CALL_RECORDINGS_TRANSCRIPTION_MODEL}[row.transcription_provider]
+                    row.transcription_model = call_speech_model(row.transcription_provider)
                     if row.transcription_provider == "soniox":
                         from services.call_soniox_transcription import SonioxCallTranscriptionProvider
                         row.soniox_api_base_url = SonioxCallTranscriptionProvider.configuration(model=row.transcription_model).base_url
+                if stage == "transcribe" and row.transcription_provider == "openai":
+                    if row.transcription_submitted_at is not None:
+                        raise openai.uncertain()
+                    openai.require_access(connection.id, row.transcription_model)
+                    # Commit intent with the lease and attempt before the synchronous POST.
+                    row.transcription_submitted_at = datetime.now(timezone.utc)
                 polling_async = stage == "transcribe" and row.transcription_provider in {"google_batch", "soniox"} and row.transcription_operation is not None
                 uncertain_soniox = stage == "transcribe" and row.transcription_provider == "soniox" and row.transcription_submitted_at is not None and row.transcription_operation is None
                 if stage != "proposals" and not polling_async and not uncertain_soniox:
@@ -138,6 +145,11 @@ class CallRecordingPipeline:
                     result = await GoogleCallBatchTranscriptionProvider.poll(operation_name=snapshot["transcription_operation"], source_id=source_id)
                     if result is None:
                         raise CallTranscriptionPending()
+                elif snapshot["transcription_provider"] == "openai" and not injected_transcriber:
+                    result = await openai.transcribe(
+                        connection_id=snapshot["connection_id"], content=snapshot["downloaded_audio"],
+                        model=snapshot["transcription_model"],
+                    )
                 elif snapshot["transcription_provider"] == "soniox" and not injected_transcriber:
                     result = await cls._transcribe_soniox(snapshot=snapshot, claim=claim, session_factory=session_factory, actor=actor, selected_folder=selected_folder)
                 else:

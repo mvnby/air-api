@@ -13,9 +13,10 @@ class CallDriveStatus(BaseModel):
     connected: bool
     pipeline_enabled: bool
     transcription_configured: bool
-    transcription_provider: Literal["groq", "google_batch", "soniox"] = "groq"
+    transcription_provider: Literal["groq", "google_batch", "soniox", "openai"] = "groq"
     google_batch_configured: bool = False
     groq_configured: bool = False
+    openai_configured: bool = False
     soniox_configured: bool = False
     account_label: str | None = None
     folder_id: str | None = None
@@ -36,7 +37,7 @@ class CallFolderPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
     folder_id: str = Field(pattern=r"^[A-Za-z0-9_-]{10,160}$")
     auto_poll_enabled: bool = False
-    transcription_provider: Literal["groq", "google_batch", "soniox"] | None = None
+    transcription_provider: Literal["groq", "google_batch", "soniox", "openai"] | None = None
 
 
 class CallPollPayload(BaseModel):

@@ -6,9 +6,10 @@ export type CallDriveStatus = {
     connected: boolean;
     pipeline_enabled: boolean;
     transcription_configured: boolean;
-    transcription_provider?: 'groq' | 'google_batch' | 'soniox';
+    transcription_provider?: 'groq' | 'google_batch' | 'soniox' | 'openai';
     google_batch_configured?: boolean;
     groq_configured?: boolean;
+    openai_configured?: boolean;
     soniox_configured?: boolean;
     account_label?: (string | null);
     folder_id?: (string | null);

@@ -7,7 +7,16 @@ export type CallTranscriptionProvider = NonNullable<CallDriveStatus['transcripti
 export type CallDriveFile = CallDriveFileResponse;
 export type CallDriveFilesQuery = { date_from?: string; date_to?: string; query?: string; page_token?: string };
 export type CallDriveFilesResponse = CallDriveFileListResponse;
-export const callProviderLabel = (provider?: string | null) => provider === 'google_batch' ? 'Google Speech' : provider === 'groq' ? 'Groq' : provider === 'soniox' ? 'Soniox' : 'провайдер распознавания';
+const callProviderLabels: Record<CallTranscriptionProvider, string> = {
+  google_batch: 'Google Speech',
+  groq: 'Groq',
+  soniox: 'Soniox',
+  openai: 'OpenAI',
+};
+export const callProviderLabel = (provider?: string | null) =>
+  provider && Object.prototype.hasOwnProperty.call(callProviderLabels, provider)
+    ? callProviderLabels[provider as CallTranscriptionProvider]
+    : 'провайдер распознавания';
 const base = '/api/manager/call-recordings';
 
 export const driveId = (value: string): string => {
@@ -49,6 +58,12 @@ export const callErrorLabel = (code: string) => ({
   call_google_invalid_audio: 'Google Speech не смог прочитать аудио',
   call_google_operation_failed: 'Задание Google Speech завершилось ошибкой',
   call_google_wait_expired: 'Google Speech не завершил распознавание в пределах срока — разберите запись вручную',
+  call_openai_not_configured: 'OpenAI недоступен для этой папки. Проверьте настройки сервера и срок действия доступа',
+  call_openai_quota_exceeded: 'OpenAI отклонил запрос. Проверьте баланс и лимиты проекта',
+  call_openai_invalid_audio: 'OpenAI отклонил аудиозапись. Проверьте исходный файл',
+  call_openai_source_busy: 'Для этой записи уже есть задание OpenAI. Проверьте его результат',
+  call_openai_access_denied: 'OpenAI отклонил доступ. Проверьте настройки проекта',
+  call_openai_submission_uncertain: 'Не удалось подтвердить результат запроса к OpenAI. Разберите запись вручную, чтобы избежать повторной оплаты',
   call_soniox_not_configured: 'Распознавание Soniox не настроено на сервере',
   call_soniox_access_denied: 'Soniox отклонил доступ — проверьте настройку сервера',
   call_soniox_provider_error: 'Soniox временно недоступен — результат можно проверить позже',

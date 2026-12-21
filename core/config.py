@@ -81,6 +81,9 @@ class Settings(BaseSettings):
     CALL_RECORDINGS_GOOGLE_BUCKET: str = ""
     CALL_RECORDINGS_GOOGLE_LOCATION: str = "eu"
     CALL_RECORDINGS_GOOGLE_MODEL: str = "chirp_3"
+    CALL_RECORDINGS_OPENAI_API_KEY: str = Field(default="", repr=False, exclude=True)
+    CALL_RECORDINGS_OPENAI_CONNECTION_ID: int = 0
+    CALL_RECORDINGS_OPENAI_VALID_UNTIL: str = ""
     CALL_RECORDINGS_SONIOX_API_KEY: str = ""
     CALL_RECORDINGS_SONIOX_MODEL: str = "stt-async-v5"
     CALL_RECORDINGS_SONIOX_API_BASE_URL: str = "https://api.soniox.com"
