@@ -5,6 +5,7 @@ from datetime import timedelta
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 import pytest
+from lxml import html
 from sqlalchemy import select
 
 from core.security import create_access_token
@@ -113,17 +114,20 @@ async def test_company_and_independent_permissions_are_visible(consent_client):
     assert "Мастер Воздуха" in response.text
     assert "Компания определена по вашей учётной записи" in response.text
     assert "Это не разрешает отправку" in response.text
-    assert 'name="scope:kitlane:mail:send" value="allow">' in response.text
-    assert 'name="scope:kitlane:mail:read" value="allow" checked>' in response.text
+    fields = html.fromstring(response.text).forms[0].form_values()
+    assert {name for name, value in fields if name.startswith("scope:")} == {
+        "scope:kitlane:mail:read", "scope:kitlane:mail:drafts:write", "scope:kitlane:mail:send",
+    }
 
 
 @pytest.mark.asyncio
 async def test_selected_scopes_reach_actual_tokens_and_exclude_send(consent_client, db):
     from services.connector_auth_service import ConnectorAuthService
     client, _ = consent_client
-    _, form = await screen(client, scopes="kitlane:read kitlane:mail:read kitlane:mail:drafts:write kitlane:mail:send")
-    form.update(scope_selection="explicit", **{"scope:kitlane:mail:read": "allow", "scope:kitlane:mail:drafts:write": "allow"})
-    response = await client.post(AUTHORIZE, data=form)
+    page, _ = await screen(client, scopes="kitlane:read kitlane:mail:read kitlane:mail:drafts:write kitlane:mail:send")
+    form = html.fromstring(page.text).forms[0]
+    form.inputs["scope:kitlane:mail:send"].checked = False
+    response = await client.post(AUTHORIZE, data=dict(form.form_values(), decision="allow"))
     assert response.status_code == 303
     code = parse_qs(urlsplit(response.headers["location"]).query)["code"][0]
     token = await ConnectorAuthService.exchange_code(db, code=code, client_id=CLIENT_ID,
@@ -192,9 +196,9 @@ async def test_owner_and_manager_in_one_company_have_independent_equal_scope_con
         await db.commit()
         claims = {"sub": user.username, "auth_source": "staff", "staff_user_id": user.id, "auth_version": 1}
         client.cookies.set("access_token", "Bearer " + create_access_token(claims))
-        _, form = await screen(client, state="partner-" + role, scopes=" ".join(sorted(SCOPES)))
-        form.update(scope_selection="explicit", **{"scope:" + scope: "allow" for scope in SCOPES if scope != "kitlane:read"})
-        assert (await client.post(AUTHORIZE, data=form)).status_code == 303
+        page, _ = await screen(client, state="partner-" + role, scopes=" ".join(sorted(SCOPES)))
+        form = html.fromstring(page.text).forms[0]
+        assert (await client.post(AUTHORIZE, data=dict(form.form_values(), decision="allow"))).status_code == 303
         listed = (await client.get("/api/manager/connector/grants")).json()
         assert len(listed["items"]) == 1
         assert set(listed["items"][0]["scopes"]) == SCOPES
