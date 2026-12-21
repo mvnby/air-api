@@ -22,6 +22,7 @@ from models import (
 )
 from models.tenancy import TenantScope
 from services.customer_party import is_business_customer_type
+from modules.documents.domain.customer_facts import invoice_buyer_conditions
 from modules.documents.domain.party import (
     SELF,
     customer_document_entity_type,
@@ -535,6 +536,18 @@ class DocumentContextBuilder:
                 signing_mode=customer_signing_mode,
             ),
         }
+
+        if document_type == "invoice":
+            conditions.update(invoice_buyer_conditions(
+                business_role=business_role,
+                entity_type=customer_entity_type,
+                # The general address placeholder can fall back to the actual address.
+                # The optional legal address line must come from its own card field.
+                legal_address=getattr(customer, "legal_address", None),
+                bank_name=values["customer.bank_name"],
+                iban=values["customer.iban"],
+                bic=values["customer.bic"],
+            ))
 
         public_rows = [
             {key: value for key, value in row.items() if not key.endswith("_raw")}

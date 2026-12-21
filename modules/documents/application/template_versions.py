@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from models import DocumentLegalEntity, DocumentTemplate, DocumentTemplateVersion
 from models.tenancy import TenantScope
 from services.document_role_service import DocumentRoleService
+from modules.documents.domain.placeholder_catalog import condition_applies_to_document
 from modules.documents.infrastructure.renderers import (
     DocumentTemplateVersion as RenderTemplateVersion,
     NativeDocxRenderer,
@@ -288,6 +289,9 @@ class NativeTemplateVersionService:
             template_id=template_id,
         )
         await cls._lock_template(session, tenant_scope.tenant_id, int(template.id))
+        for name in sorted(placeholder_contract.condition_catalog):
+            if not condition_applies_to_document(name, template.doc_type):
+                raise TemplateVersionError(f"Условие {name} доступно только в шаблонах счёта")
         version_number = await cls._next_version_number(session, int(template.id))
         render_template = RenderTemplateVersion(
             template_key=f"template-{template.id}",
