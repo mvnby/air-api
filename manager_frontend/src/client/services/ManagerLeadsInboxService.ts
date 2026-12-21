@@ -200,7 +200,8 @@ export class ManagerLeadsInboxService {
      * Lead records after search/source/unread filters and sorting. entity_kind distinguishes
      * IDs that can overlap. Active excludes linked/archived/processed records; archive
      * includes retained decisions, linked emails and legacy losses. limit is at most 100; read
-     * state is personal while decisions are shared. Does not mark records read. See the
+     * state is personal while decisions are shared. Only the system platform owner sees
+     * private study summaries. Does not mark records read. See the
      * [incoming triage
      * contract](https://github.com/mvnby/air-api/blob/main/docs/incoming-triage-workspace.md).
      *
@@ -247,7 +248,7 @@ export class ManagerLeadsInboxService {
      * Read an Order-based incoming card accessible in the current tenant/storefront, including
      * original email text, personal read state and up to 100 latest triage events. Arbitrary
      * qualified orders are not exposed through this endpoint; missing/ineligible card returns
-     * 404. GET itself does not mark read; use the read command. See the [incoming triage
+     * 404. Private tender summaries require the system platform owner. GET does not mark read; use the read command. See the [incoming triage
      * contract](https://github.com/mvnby/air-api/blob/main/docs/incoming-triage-workspace.md).
      *
      * Access requires an authenticated Manager session/JWT and live membership; see [Manager

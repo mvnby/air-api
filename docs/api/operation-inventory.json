@@ -9,6 +9,7 @@
     "reviewed_stage"
   ],
   "review_stages": {
+    "53": "Private persistent tender studies, draft revision, owner-only inbox and card summaries, repeat and download guards. Reviewed 2026-12-21 for #1395",
     "52": "System owner Goszakupki mail invitation preview, original download and scoped evidence job start and read. Reviewed 2026-12-21",
     "51": "Owner-only manual bank expense categories, concurrent changes, category filters, totals and accounting CSV. Reviewed 2026-12-12",
     "50": "System bank email journal, filtered accounting export and non-posting mailbox archive indexing. Reviewed 2026-12-12 for #1375",
@@ -196,6 +197,14 @@
       ["POST /api/manager/mail/drafts/{draft_id}/send", "send_manager_mail_draft", false, 14],
       ["POST /api/manager/mail/drafts/{draft_id}/suggest", "suggest_manager_mail_draft_text", false, 29],
       ["POST /api/manager/mail/messages/{message_id}/copy", "copy_manager_mail_message", false, 14]
+    ],
+    "routers/manager_tender_study.py": [
+      ["GET /api/manager/orders/{order_id}/source-draft", "get_manager_order_tender_draft", false, 53],
+      ["GET /api/manager/orders/{order_id}/source-study", "get_manager_order_tender_study", false, 53],
+      ["POST /api/manager/orders/{order_id}/source-draft/analyze", "analyze_manager_order_tender_draft", false, 53],
+      ["POST /api/manager/orders/{order_id}/source-draft/prepare", "prepare_manager_order_tender_draft", false, 53],
+      ["POST /api/manager/orders/{order_id}/source-study/check", "check_manager_order_tender_changes", false, 53],
+      ["PUT /api/manager/orders/{order_id}/source-draft", "save_manager_order_tender_draft", false, 53]
     ],
     "routers/manager_tender_workflow.py": [
       ["DELETE /api/manager/orders/{order_id}/tender-workflow/price-enquiry", "unlink_manager_tender_price_enquiry", false, 12],
@@ -495,14 +504,14 @@
       ["POST /api/manager/backups/run", "start_manager_backup_run", false, 3]
     ],
     "routers/manager_belzakupki_enrichment.py": [
-      ["GET /api/manager/orders/{order_id}/source-card", "get_manager_order_source_card", false, 2],
-      ["GET /api/manager/orders/{order_id}/source-documents/{document_id}", "download_manager_order_source_document", false, 2],
+      ["GET /api/manager/orders/{order_id}/source-card", "get_manager_order_source_card", false, 53],
+      ["GET /api/manager/orders/{order_id}/source-documents/{document_id}", "download_manager_order_source_document", false, 53],
       ["GET /api/manager/orders/{order_id}/source-equipment", "get_manager_order_source_equipment", false, 2],
       ["GET /api/manager/orders/{order_id}/source-preview", "get_manager_order_source_preview", false, 2],
-      ["GET /api/manager/orders/{order_id}/source-evidence-jobs/{job_id}", "get_manager_order_source_evidence_job", false, 40],
-      ["POST /api/manager/orders/{order_id}/source-evidence-jobs", "start_manager_order_source_evidence_job", false, 40],
+      ["GET /api/manager/orders/{order_id}/source-evidence-jobs/{job_id}", "get_manager_order_source_evidence_job", false, 53],
+      ["POST /api/manager/orders/{order_id}/source-evidence-jobs", "start_manager_order_source_evidence_job", false, 53],
       ["POST /api/manager/orders/{order_id}/source-analyze", "analyze_manager_order_source", false, 2],
-      ["POST /api/manager/orders/{order_id}/source-apply", "apply_manager_order_source", false, 2],
+      ["POST /api/manager/orders/{order_id}/source-apply", "apply_manager_order_source", false, 53],
       ["POST /api/manager/orders/{order_id}/source-equipment", "add_manager_order_source_equipment", false, 2]
     ],
     "routers/manager_brands.py": [
@@ -725,8 +734,8 @@
     ],
     "routers/manager_leads_inbox.py": [
       ["GET /api/manager/leads/counter", "get_manager_leads_counter", true, 2],
-      ["GET /api/manager/leads/inbox", "get_manager_leads_inbox", true, 2],
-      ["GET /api/manager/leads/inbox/{order_id}", "get_manager_inbox_detail", false, 2],
+      ["GET /api/manager/leads/inbox", "get_manager_leads_inbox", true, 53],
+      ["GET /api/manager/leads/inbox/{order_id}", "get_manager_inbox_detail", false, 53],
       ["PATCH /api/manager/leads/inbox/{order_id}/tender", "set_manager_inbox_tender", false, 2],
       ["POST /api/manager/leads/inbox/{order_id}/archive", "archive_manager_inbox_item", false, 2],
       ["POST /api/manager/leads/inbox/{order_id}/no-answer", "record_manager_inbox_no_answer", false, 2],

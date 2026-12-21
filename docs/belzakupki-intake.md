@@ -285,22 +285,49 @@ them alongside `originals`. Neither the local `attachment_count` nor the saved
 originals determine the number of files on a publication. Listing the inbox
 does not fetch source details, download files or call an analysis provider.
 
-**Изучить документы** requests a fresh `GET /api/manager/orders/{order_id}/source-preview`,
-including for legacy orders without counts. An incomplete list or a failed
-lookup cannot establish that the publication has no files. For an authorized
-system owner the action can start `POST /api/manager/orders/{order_id}/source-evidence-jobs`
-for up to eight verified original IDs. Poll the returned job ID at the same
-path with `/{job_id}` appended. Inspect file statuses, omitted count,
-`document_coverage_complete` and `analysis_status` before using cited findings.
-This action neither applies a draft nor moves the lead to negotiations.
+## Saved tender studies
+
+**Изучить документы** first reads `GET /api/manager/orders/{order_id}/source-study`.
+Only the live platform owner in the system company and selected storefront
+can see private evidence. The inbox includes a single batched summary query
+for eligible orders. The source card exposes the same summary. Archived
+orders must be restored before opening private work. Mail and connector
+tools keep their separate authorization and data contracts.
+
+On first use, `POST source-draft/prepare` saves a preview and inventory without
+invoking AI. An incomplete list cannot establish that the publication has
+no documents. `POST source-evidence-jobs` verifies one to eight selected IDs.
+For larger sets, select the remaining files in another group. Earlier originals
+may be hashed again to verify that the publication is still compatible.
+Repeated reads, including polling after a reload or process restart, use
+`GET source-study`. A superseded job ID can return 404. Read the current
+state by order, including its last successful report and any failed attempt.
+
+**Проверить изменения** runs `POST source-study/check` to compare the
+publication, inventory and known original bytes without analysis. If the
+source is unavailable, the existing report remains readable. A citation
+download includes `expected_sha256`. A replacement under the same ID returns
+409. When intentionally repeating analysis, submit a unique `request_id`
+and `force=true`. Keep that ID on transport retry. An expired worker with an
+unknown provider outcome requires explicit confirmation. No background replay
+runs on deployment or model change.
+
+PostgreSQL holds the latest successful evidence and current attempt per
+company, storefront, order and publication identity, plus one versioned working
+draft per scoped order. New successes supersede previous versions. Failed
+refreshes retain the last good report. Draft saves replace the previous working
+copy. Neither table has a time-based expiry. Physical deletion of the order
+cascades to both tables. Document bodies and signed download URLs are excluded
+from the inventory. Private work never populates public tender-market rows.
+The additive migration needs no backfill. Roll back the application with both
+tables intact. A schema downgrade deletes this private work.
 
 ## Manager review and source documents
 
-The tender inbox action **В переговоры** and the order action **Дозаполнить из источника**
-request fresh details for the order's saved provider source and external ID. The
-source API must be deployed before these actions are enabled in Kitlane. Access
-uses the same integration key and tenant/profile scope as the intake feed. A
-missing or unavailable source returns an error without changing the order.
+**Проработать** and **В переговоры** share the same report. The owner opens
+`GET source-draft`, preparing missing metadata on first use. Other authorized
+managers retain the existing `GET source-preview` workflow. The collector uses
+the integration key and intake profile to resolve the saved provider identity.
 
 The preview is read-only. It combines collector fields and bounded extracted
 document text, proposes customer type and contacts, and separates explicitly
@@ -311,14 +338,13 @@ Manager checks the recorded native reference to the same procurement on Goszakup
 The preview links to that publication and uses its attachments. Downloads and
 confirmed original attachments retain the native Goszakupki document identity.
 
-When the inbox review finds up to eight attachments, Manager analyzes them
-automatically and brings the work, equipment, addresses and customer into the
-same dialog. Previously reviewed drafts open with their saved data. The
-**Документы** section offers **Перечитать выбранные файлы** when a manager needs
-another selection. Requests with identical input text reuse the draft for the
-same order, tenant, storefront and model for up to 30 minutes in the active API
-process. Identical concurrent requests share a call and the process limits
-concurrent analyses to two.
+A manual edit triggers `PUT source-draft` with the last `expected_version`.
+A competing edit returns 409. Save and close leave the CRM, personal read
+state and attachments untouched. Only an explicit `POST source-draft/analyze`
+fills additional fields from selected originals using AI. Resume an active
+draft through GET. Verify manual edits before replacing them. The separate
+`POST source-apply` command checks `expected_draft_version` under the order
+lock before committing a decision. A stale version returns 409.
 
 The review proposes a scenario from the procurement title or extracted scope.
 A relocation of the same unit uses **Работы** and preserves the dismantling,
@@ -335,8 +361,7 @@ RTF rows and paragraphs are read as text fragments. The combined analysis limit
 reserves capacity for selected originals and members of their archives.
 Provider failures can still return literal evidence extracted locally. The
 verification runs in the background and uses system-company owner access.
-Unchanged hashes reuse recent extraction and completed analysis in the active
-API process. Jobs expire after 30 minutes and can be restarted after a release.
+See [saved tender studies](#saved-tender-studies) for recovery and lifetime.
 
 Customer drafts carry source-backed requisites. The collector reads the buyer
 UNP and address

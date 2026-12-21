@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import type { ManagerTenderEvidenceReport, TenderQualificationFact } from '../../client';
+import { fileStatus, labels } from './tender-evidence';
+import type { ManagerTenderEvidenceReport } from '../../client';
 
 const props = defineProps<{
   report: ManagerTenderEvidenceReport;
@@ -10,35 +11,6 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ download: [documentId: string] }>();
 
-const fileStatus: Record<string, string> = {
-  complete: 'Прочитан',
-  partial: 'Прочитан частично',
-  unavailable: 'Недоступен',
-  unreadable: 'Не удалось прочитать',
-  unsupported: 'Формат не поддерживается',
-  oversized: 'Превышен размер',
-  timeout: 'Истекло время чтения',
-  over_analysis_limit: 'Превышен объём разбора',
-};
-const labels: Record<TenderQualificationFact['kind'], string> = {
-  work_scope: 'Работы',
-  execution_address: 'Места выполнения',
-  equipment_models: 'Модели оборудования',
-  equipment_count: 'Количество',
-  maintenance_frequency: 'Периодичность обслуживания',
-  maintenance_period: 'Период обслуживания',
-  installation_lines: 'Трассы и коммуникации',
-  installation_access: 'Доступ на объекте',
-  materials: 'Материалы',
-  requirements: 'Требования',
-  sole_proprietor_eligibility: 'Участие ИП',
-  estimated_budget: 'Бюджет',
-  offer_price: 'Цена предложения',
-  submission_method: 'Способ подачи',
-  submission_deadline: 'Срок подачи',
-  procedure_type: 'Процедура',
-  logistics: 'Доставка',
-};
 const summary = computed(() => {
   const values = props.report.findings.filter(fact => fact.evidence && fact.value.trim());
   return (Object.keys(labels) as Array<keyof typeof labels>).flatMap(kind => {

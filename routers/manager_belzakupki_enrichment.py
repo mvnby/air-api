@@ -1,13 +1,15 @@
 """Authenticated Manager preview and confirmation of tender source evidence."""
 
+from hashlib import sha256
+from typing import Annotated
 from urllib.parse import quote
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_session
-from core.security import get_current_manager_tenant_scope, get_current_username, require_system_manager_tenant_scope
+from core.security import AuthenticatedUser, require_manager_access, get_current_manager_tenant_scope, get_current_username, require_system_manager_tenant_scope
 from models.tenancy import TenantScope
 from routers.manager_operation_ids import (
     ADD_MANAGER_ORDER_SOURCE_EQUIPMENT, GET_MANAGER_ORDER_SOURCE_CARD, GET_MANAGER_ORDER_SOURCE_EQUIPMENT,
@@ -25,11 +27,12 @@ from schemas_belzakupki_enrichment import (
     ManagerOrderSourceAnalyze,
     ManagerOrderSourcePreview,
 )
-from schemas_manager_tender_evidence import ManagerTenderEvidenceInput, ManagerTenderEvidenceJob
+from schemas_manager_tender_evidence import ManagerOrderEvidenceInput, ManagerTenderEvidenceJob
 from services.belzakupki_enrichment_service import BelzakupkiEnrichmentService
 from services.belzakupki_source_analysis import TenderAnalysisBusy
 from services.belzakupki_source_equipment_service import BelzakupkiSourceEquipmentService, SourceEquipmentPreviewChangedError
-from services.manager_tender_evidence_service import ManagerTenderEvidenceService
+from services.durable_tender_evidence import DurableTenderEvidence
+from services.tender_study_draft_service import TenderDraftConflict
 
 
 router = APIRouter(prefix="/api/manager/orders", tags=["manager-orders"])
@@ -38,7 +41,7 @@ router = APIRouter(prefix="/api/manager/orders", tags=["manager-orders"])
 def _error(exc: Exception) -> HTTPException:
     if isinstance(exc, TenderAnalysisBusy):
         return HTTPException(status_code=429, detail=str(exc), headers={"Retry-After": "5"})
-    if isinstance(exc, SourceEquipmentPreviewChangedError):
+    if isinstance(exc, (SourceEquipmentPreviewChangedError, TenderDraftConflict)):
         return HTTPException(status_code=409, detail=str(exc))
     if isinstance(exc, LookupError):
         return HTTPException(status_code=404, detail=str(exc))
@@ -51,13 +54,15 @@ def _error(exc: Exception) -> HTTPException:
 
 @router.get("/{order_id}/source-card", response_model=ManagerOrderSourceCard, operation_id=GET_MANAGER_ORDER_SOURCE_CARD)
 async def get_manager_order_source_card(
-    order_id: int, _: str = Depends(get_current_username), session: AsyncSession = Depends(get_session),
+    order_id: int, response: Response, auth: AuthenticatedUser = Depends(require_manager_access),
+    session: AsyncSession = Depends(get_session),
     tenant_scope: TenantScope = Depends(get_current_manager_tenant_scope),
 ):
     """
     Read locally saved reviewed Belzakupki evidence and private original-attachment metadata
     for an accessible order in the current tenant/storefront. Does not fetch new source
-    detail or invoke AI. Missing order returns 404; missing/invalid source identity returns
+    detail or invoke AI. Only the system platform owner can see the private study summary.
+    Missing order returns 404; missing/invalid source identity returns
     400. See [source review and equipment
     rules](https://github.com/mvnby/air-api/blob/main/docs/belzakupki-intake.md#manager-review-and-source-documents).
 
@@ -65,9 +70,14 @@ async def get_manager_order_source_card(
     access](https://github.com/mvnby/air-api/blob/main/docs/api/authentication.md#manager).
     """
     try:
-        return await BelzakupkiSourceEquipmentService.card(
+        card = await BelzakupkiSourceEquipmentService.card(
             session, order_id=order_id, scope=tenant_scope, include_review_documents=True,
         )
+        if auth.is_platform_owner and tenant_scope.is_system and not tenant_scope.demo_read_only:
+            summaries = await DurableTenderEvidence.summaries(session, order_ids=[order_id], scope=tenant_scope)
+            card.study = summaries.get(order_id)
+        response.headers["Cache-Control"] = "private, no-store"
+        return card
     except (LookupError, ValueError) as exc:
         raise _error(exc) from exc
 
@@ -185,7 +195,7 @@ async def analyze_manager_order_source(
 )
 async def start_manager_order_source_evidence_job(
     order_id: int,
-    payload: ManagerTenderEvidenceInput,
+    payload: ManagerOrderEvidenceInput,
     response: Response,
     session: AsyncSession = Depends(get_session),
     tenant_scope: TenantScope = Depends(get_current_manager_tenant_scope),
@@ -194,12 +204,15 @@ async def start_manager_order_source_evidence_job(
 
     Requires the live platform owner in the system company and an order in the
     selected storefront. Returns 202 with a job ID. Identical selections share
-    an active job. Returns 404 for an inaccessible order and 429 when both
+    an active or saved job. Use a unique request_id for each intentional forced rerun. Returns 404 for an inaccessible order and 429 when both
     workers are busy. Verification does not save or apply CRM data.
     """
     try:
         await BelzakupkiEnrichmentService._order(session, order_id, tenant_scope)
-        job = ManagerTenderEvidenceService.start(
+        if tenant_scope.demo_read_only:
+            raise HTTPException(403)
+        job = await DurableTenderEvidence.start(
+            session, force=payload.force, request_id=payload.request_id,
             order_id=order_id, scope=tenant_scope, document_ids=payload.document_ids,
         )
     except (LookupError, ValueError, TenderAnalysisBusy) as exc:
@@ -223,16 +236,17 @@ async def get_manager_order_source_evidence_job(
     """Read progress or original evidence for a verification job in the same scope.
 
     The live platform owner must still have access to the order. A missing,
-    expired or out-of-scope job returns 404. Finished reports expire after
-    30 minutes, subject to the active process cache limit. Polling is read-only.
+    superseded or out-of-scope job returns 404. The latest report remains
+    available through source-study. Polling is read-only.
     """
-    job = ManagerTenderEvidenceService.get(order_id=order_id, scope=tenant_scope, job_id=job_id)
-    if job is None:
-        raise HTTPException(404, "Проверка оригиналов больше недоступна. Запустите её ещё раз.")
+    if tenant_scope.demo_read_only:
+        raise HTTPException(403)
     try:
-        await BelzakupkiEnrichmentService._order(session, order_id, tenant_scope)
+        job = await DurableTenderEvidence.get(session, order_id=order_id, scope=tenant_scope, job_id=job_id)
     except (LookupError, ValueError) as exc:
         raise _error(exc) from exc
+    if job is None:
+        raise HTTPException(404, "Откройте сохранённый разбор заявки, чтобы увидеть текущее состояние.")
     response.headers["Cache-Control"] = "private, no-store"
     return job
 
@@ -245,6 +259,7 @@ async def apply_manager_order_source(
     order_id: int,
     payload: ManagerOrderSourceApply,
     username: str = Depends(get_current_username),
+    auth: AuthenticatedUser = Depends(require_manager_access),
     session: AsyncSession = Depends(get_session),
     tenant_scope: TenantScope = Depends(get_current_manager_tenant_scope),
 ):
@@ -255,13 +270,16 @@ async def apply_manager_order_source(
     selected originals privately and prefill exact equipment for sales+installation.
     Archived incoming records, conflicting customer/scenario or invalid originals return
     400; missing source/order 404, source failure 502. Existing private originals/equipment
-    provenance can be reused, but no generic command receipt or expected_version check is
-    supplied. See [source review and equipment
+    provenance can be reused, and a stale expected_draft_version returns 409 before applying changes. See [source review and equipment
     rules](https://github.com/mvnby/air-api/blob/main/docs/belzakupki-intake.md#manager-review-and-source-documents).
 
     Access requires an authenticated Manager session/JWT and live membership; see [Manager
     access](https://github.com/mvnby/air-api/blob/main/docs/api/authentication.md#manager).
     """
+    if payload.expected_draft_version is not None and not (
+        auth.is_platform_owner and tenant_scope.is_system and not tenant_scope.demo_read_only
+    ):
+        raise HTTPException(403)
     try:
         return await BelzakupkiEnrichmentService.apply(
             session, order_id=order_id, scope=tenant_scope, payload=payload, username=username,
@@ -278,6 +296,7 @@ async def apply_manager_order_source(
 async def download_manager_order_source_document(
     order_id: int,
     document_id: str,
+    expected_sha256: Annotated[str | None, Query(pattern="^[a-f0-9]{64}$")] = None,
     _: str = Depends(get_current_username),
     session: AsyncSession = Depends(get_session),
     tenant_scope: TenantScope = Depends(get_current_manager_tenant_scope),
@@ -287,7 +306,7 @@ async def download_manager_order_source_document(
     in the current tenant/storefront. Returns a private/no-store binary attachment with
     detected file type. Missing source/order/document returns 404; invalid identity or
     document above configured attachment-size limit 400; upstream/configuration failure 502.
-    Download does not copy it into the order’s private attachments.
+    A mismatch with expected_sha256 returns 409. Download does not copy it into the order’s private attachments.
 
     Access requires an authenticated Manager session/JWT and live membership; see [Manager
     access](https://github.com/mvnby/air-api/blob/main/docs/api/authentication.md#manager).
@@ -298,6 +317,8 @@ async def download_manager_order_source_document(
         )
     except (LookupError, ValueError, RuntimeError, httpx.HTTPError) as exc:
         raise _error(exc) from exc
+    if expected_sha256 and sha256(content).hexdigest() != expected_sha256:
+        raise HTTPException(409, "Файл на площадке изменился. Оригинал из разбора больше недоступен.")
     return Response(
         content=content, media_type=mime_type,
         headers={

@@ -4,6 +4,7 @@ from datetime import datetime
 from typing import Literal
 from urllib.parse import urlsplit
 
+from schemas_manager_tender_evidence import TenderStudySummary
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from schemas_common import Meta
@@ -59,6 +60,7 @@ class LeadsCounterResponse(BaseModel):
 
 
 class LeadsInboxTenderResponse(BaseModel):
+    study: TenderStudySummary | None = None
     document_count: int | None = Field(
         default=None, ge=0, description="Source originals at import. Null means unknown. Excludes local attachment counts."
     )

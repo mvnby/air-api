@@ -25413,7 +25413,7 @@
           "manager-orders"
         ],
         "summary": "Get Manager Order Source Card",
-        "description": "Read locally saved reviewed Belzakupki evidence and private original-attachment metadata\nfor an accessible order in the current tenant/storefront. Does not fetch new source\ndetail or invoke AI. Missing order returns 404; missing/invalid source identity returns\n400. See [source review and equipment\nrules](https://github.com/mvnby/air-api/blob/main/docs/belzakupki-intake.md#manager-review-and-source-documents).\n\nAccess requires an authenticated Manager session/JWT and live membership; see [Manager\naccess](https://github.com/mvnby/air-api/blob/main/docs/api/authentication.md#manager).",
+        "description": "Read locally saved reviewed Belzakupki evidence and private original-attachment metadata\nfor an accessible order in the current tenant/storefront. Does not fetch new source\ndetail or invoke AI. Only the system platform owner can see the private study summary.\nMissing order returns 404; missing/invalid source identity returns\n400. See [source review and equipment\nrules](https://github.com/mvnby/air-api/blob/main/docs/belzakupki-intake.md#manager-review-and-source-documents).\n\nAccess requires an authenticated Manager session/JWT and live membership; see [Manager\naccess](https://github.com/mvnby/air-api/blob/main/docs/api/authentication.md#manager).",
         "operationId": "get_manager_order_source_card",
         "security": [
           {
@@ -25687,7 +25687,7 @@
           "manager-orders"
         ],
         "summary": "Start Manager Order Source Evidence Job",
-        "description": "Start read-only verification of up to eight originals from the verified source inventory.\n\nRequires the live platform owner in the system company and an order in the\nselected storefront. Returns 202 with a job ID. Identical selections share\nan active job. Returns 404 for an inaccessible order and 429 when both\nworkers are busy. Verification does not save or apply CRM data.",
+        "description": "Start read-only verification of up to eight originals from the verified source inventory.\n\nRequires the live platform owner in the system company and an order in the\nselected storefront. Returns 202 with a job ID. Identical selections share\nan active or saved job. Use a unique request_id for each intentional forced rerun. Returns 404 for an inaccessible order and 429 when both\nworkers are busy. Verification does not save or apply CRM data.",
         "operationId": "start_manager_order_source_evidence_job",
         "security": [
           {
@@ -25710,7 +25710,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ManagerTenderEvidenceInput"
+                "$ref": "#/components/schemas/ManagerOrderEvidenceInput"
               }
             }
           }
@@ -25745,7 +25745,7 @@
           "manager-orders"
         ],
         "summary": "Get Manager Order Source Evidence Job",
-        "description": "Read progress or original evidence for a verification job in the same scope.\n\nThe live platform owner must still have access to the order. A missing,\nexpired or out-of-scope job returns 404. Finished reports expire after\n30 minutes, subject to the active process cache limit. Polling is read-only.",
+        "description": "Read progress or original evidence for a verification job in the same scope.\n\nThe live platform owner must still have access to the order. A missing,\nsuperseded or out-of-scope job returns 404. The latest report remains\navailable through source-study. Polling is read-only.",
         "operationId": "get_manager_order_source_evidence_job",
         "security": [
           {
@@ -25802,7 +25802,7 @@
           "manager-orders"
         ],
         "summary": "Apply Manager Order Source",
-        "description": "Apply reviewed Belzakupki evidence to an accessible order in the current\ntenant/storefront. Can attach/create the reviewed customer and address branches, save\nsource metadata/terms, select a scenario and move a new lead to negotiation, copy\nselected originals privately and prefill exact equipment for sales+installation.\nArchived incoming records, conflicting customer/scenario or invalid originals return\n400; missing source/order 404, source failure 502. Existing private originals/equipment\nprovenance can be reused, but no generic command receipt or expected_version check is\nsupplied. See [source review and equipment\nrules](https://github.com/mvnby/air-api/blob/main/docs/belzakupki-intake.md#manager-review-and-source-documents).\n\nAccess requires an authenticated Manager session/JWT and live membership; see [Manager\naccess](https://github.com/mvnby/air-api/blob/main/docs/api/authentication.md#manager).",
+        "description": "Apply reviewed Belzakupki evidence to an accessible order in the current\ntenant/storefront. Can attach/create the reviewed customer and address branches, save\nsource metadata/terms, select a scenario and move a new lead to negotiation, copy\nselected originals privately and prefill exact equipment for sales+installation.\nArchived incoming records, conflicting customer/scenario or invalid originals return\n400; missing source/order 404, source failure 502. Existing private originals/equipment\nprovenance can be reused, and a stale expected_draft_version returns 409 before applying changes. See [source review and equipment\nrules](https://github.com/mvnby/air-api/blob/main/docs/belzakupki-intake.md#manager-review-and-source-documents).\n\nAccess requires an authenticated Manager session/JWT and live membership; see [Manager\naccess](https://github.com/mvnby/air-api/blob/main/docs/api/authentication.md#manager).",
         "operationId": "apply_manager_order_source",
         "security": [
           {
@@ -25860,7 +25860,7 @@
           "manager-orders"
         ],
         "summary": "Download Manager Order Source Document",
-        "description": "Fetch an original document identified by the accessible order\u2019s saved Belzakupki source\nin the current tenant/storefront. Returns a private/no-store binary attachment with\ndetected file type. Missing source/order/document returns 404; invalid identity or\ndocument above configured attachment-size limit 400; upstream/configuration failure 502.\nDownload does not copy it into the order\u2019s private attachments.\n\nAccess requires an authenticated Manager session/JWT and live membership; see [Manager\naccess](https://github.com/mvnby/air-api/blob/main/docs/api/authentication.md#manager).",
+        "description": "Fetch an original document identified by the accessible order\u2019s saved Belzakupki source\nin the current tenant/storefront. Returns a private/no-store binary attachment with\ndetected file type. Missing source/order/document returns 404; invalid identity or\ndocument above configured attachment-size limit 400; upstream/configuration failure 502.\nA mismatch with expected_sha256 returns 409. Download does not copy it into the order\u2019s private attachments.\n\nAccess requires an authenticated Manager session/JWT and live membership; see [Manager\naccess](https://github.com/mvnby/air-api/blob/main/docs/api/authentication.md#manager).",
         "operationId": "download_manager_order_source_document",
         "security": [
           {
@@ -25885,6 +25885,23 @@
               "type": "string",
               "title": "Document Id"
             }
+          },
+          {
+            "name": "expected_sha256",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Expected Sha256"
+            }
           }
         ],
         "responses": {
@@ -25893,6 +25910,312 @@
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/manager/orders/{order_id}/source-study": {
+      "get": {
+        "tags": [
+          "manager-orders"
+        ],
+        "summary": "Get Manager Order Tender Study",
+        "description": "Read the saved report, inventory and current attempt for the platform owner in the\nsystem tenant and selected storefront. Repeated reads never fetch originals or call AI.\nMissing or inaccessible orders return 404. No report yet is a successful empty state.",
+        "operationId": "get_manager_order_tender_study",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Order Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenderStudyState"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/manager/orders/{order_id}/source-study/check": {
+      "post": {
+        "tags": [
+          "manager-orders"
+        ],
+        "summary": "Check Manager Order Tender Changes",
+        "description": "Check selected publication metadata and original bytes without AI as platform owner\nin the system tenant and selected storefront. Each request can contact the source.\nKeep the last report on failure and return freshness warnings. Missing orders return 404.",
+        "operationId": "check_manager_order_tender_changes",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Order Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenderStudyState"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/manager/orders/{order_id}/source-draft": {
+      "get": {
+        "tags": [
+          "manager-orders"
+        ],
+        "summary": "Get Manager Order Tender Draft",
+        "description": "Read the editable local draft and saved evidence for the live platform owner in\nthe system tenant and selected storefront. No external calls or order mutations.\nMissing orders return 404. Version zero indicates that no draft has been saved yet.",
+        "operationId": "get_manager_order_tender_draft",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Order Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenderStudyDraftResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "manager-orders"
+        ],
+        "summary": "Save Manager Order Tender Draft",
+        "description": "Replace only the editable draft for the platform owner in the system tenant and\nselected storefront. A stale expected_version or active analysis returns 409 and a\nmissing order 404. Never applies fields, attaches documents or changes CRM status.",
+        "operationId": "save_manager_order_tender_draft",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Order Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TenderDraftSave"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenderStudyDraftResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/manager/orders/{order_id}/source-draft/prepare": {
+      "post": {
+        "tags": [
+          "manager-orders"
+        ],
+        "summary": "Prepare Manager Order Tender Draft",
+        "description": "Initialize a private preview for the platform owner in the system tenant and selected\nstorefront. Reuse an existing preview, otherwise request source metadata without AI.\nDoes not apply changes. Missing orders return 404 and unavailable sources 502.",
+        "operationId": "prepare_manager_order_tender_draft",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Order Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenderStudyDraftResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/manager/orders/{order_id}/source-draft/analyze": {
+      "post": {
+        "tags": [
+          "manager-orders"
+        ],
+        "summary": "Analyze Manager Order Tender Draft",
+        "description": "Explicitly fill the private draft from up to eight documents as platform owner in\nthe system tenant and selected storefront. Can incur AI costs. Poll source-draft.\nReuses matching work. Force confirms a new attempt after uncertain completion.\nMissing orders return 404 and stale versions 409. Never applies changes to CRM.",
+        "operationId": "analyze_manager_order_tender_draft",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Order Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TenderDraftAnalyze"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenderStudyDraftResponse"
+                }
               }
             }
           },
@@ -29941,7 +30264,7 @@
           "manager-leads-inbox"
         ],
         "summary": "Get Leads Inbox",
-        "description": "Page the unified incoming queue in the current tenant/storefront, merging Order and raw\nLead records after search/source/unread filters and sorting. entity_kind distinguishes\nIDs that can overlap. Active excludes linked/archived/processed records; archive\nincludes retained decisions, linked emails and legacy losses. limit is at most 100; read\nstate is personal while decisions are shared. Does not mark records read. See the\n[incoming triage\ncontract](https://github.com/mvnby/air-api/blob/main/docs/incoming-triage-workspace.md).\n\nAccess requires an authenticated Manager session/JWT and live membership; see [Manager\naccess](https://github.com/mvnby/air-api/blob/main/docs/api/authentication.md#manager).",
+        "description": "Page the unified incoming queue in the current tenant/storefront, merging Order and raw\nLead records after search/source/unread filters and sorting. entity_kind distinguishes\nIDs that can overlap. Active excludes linked/archived/processed records; archive\nincludes retained decisions, linked emails and legacy losses. limit is at most 100; read\nstate is personal while decisions are shared. Only the system platform owner sees\nprivate study summaries. Does not mark records read. See the\n[incoming triage\ncontract](https://github.com/mvnby/air-api/blob/main/docs/incoming-triage-workspace.md).\n\nAccess requires an authenticated Manager session/JWT and live membership; see [Manager\naccess](https://github.com/mvnby/air-api/blob/main/docs/api/authentication.md#manager).",
         "operationId": "get_manager_leads_inbox",
         "security": [
           {
@@ -30071,7 +30394,7 @@
           "manager-leads-inbox"
         ],
         "summary": "Get Inbox Detail",
-        "description": "Read an Order-based incoming card accessible in the current tenant/storefront, including\noriginal email text, personal read state and up to 100 latest triage events. Arbitrary\nqualified orders are not exposed through this endpoint; missing/ineligible card returns\n404. GET itself does not mark read; use the read command. See the [incoming triage\ncontract](https://github.com/mvnby/air-api/blob/main/docs/incoming-triage-workspace.md).\n\nAccess requires an authenticated Manager session/JWT and live membership; see [Manager\naccess](https://github.com/mvnby/air-api/blob/main/docs/api/authentication.md#manager).",
+        "description": "Read an Order-based incoming card accessible in the current tenant/storefront, including\noriginal email text, personal read state and up to 100 latest triage events. Arbitrary\nqualified orders are not exposed through this endpoint; missing/ineligible card returns\n404. Private tender summaries require the system platform owner. GET does not mark read; use the read command. See the [incoming triage\ncontract](https://github.com/mvnby/air-api/blob/main/docs/incoming-triage-workspace.md).\n\nAccess requires an authenticated Manager session/JWT and live membership; see [Manager\naccess](https://github.com/mvnby/air-api/blob/main/docs/api/authentication.md#manager).",
         "operationId": "get_manager_inbox_detail",
         "security": [
           {
@@ -72758,6 +73081,16 @@
       },
       "LeadsInboxTenderResponse": {
         "properties": {
+          "study": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TenderStudySummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "document_count": {
             "anyOf": [
               {
@@ -89518,6 +89851,44 @@
         "type": "object",
         "title": "ManagerOrderEquipmentLinkListResponse"
       },
+      "ManagerOrderEvidenceInput": {
+        "properties": {
+          "document_ids": {
+            "items": {
+              "type": "string",
+              "maxLength": 300,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Document Ids"
+          },
+          "force": {
+            "type": "boolean",
+            "title": "Force",
+            "default": false
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-fA-F0-9-]{32,36}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "document_ids"
+        ],
+        "title": "ManagerOrderEvidenceInput"
+      },
       "ManagerOrderExportRequest": {
         "properties": {
           "order_ids": {
@@ -90885,6 +91256,18 @@
       },
       "ManagerOrderSourceApply": {
         "properties": {
+          "expected_draft_version": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Draft Version"
+          },
           "customer_action": {
             "type": "string",
             "title": "Customer Action"
@@ -91071,6 +91454,16 @@
       },
       "ManagerOrderSourceCard": {
         "properties": {
+          "study": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TenderStudySummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "document_count": {
             "anyOf": [
               {
@@ -119626,6 +120019,59 @@
         ],
         "title": "TemplateExternalEditSyncResponse"
       },
+      "TenderDraftAnalyze": {
+        "properties": {
+          "document_ids": {
+            "items": {
+              "type": "string",
+              "maxLength": 300,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Document Ids"
+          },
+          "expected_version": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Expected Version"
+          },
+          "force": {
+            "type": "boolean",
+            "title": "Force",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "document_ids",
+          "expected_version"
+        ],
+        "title": "TenderDraftAnalyze"
+      },
+      "TenderDraftSave": {
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Expected Version"
+          },
+          "values": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Values"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_version",
+          "values"
+        ],
+        "title": "TenderDraftSave"
+      },
       "TenderEvidence": {
         "properties": {
           "document_id": {
@@ -120516,6 +120962,267 @@
           "state"
         ],
         "title": "TenderSourceHealth"
+      },
+      "TenderStudyDraftResponse": {
+        "properties": {
+          "order_id": {
+            "type": "integer",
+            "title": "Order Id"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "preview": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ManagerOrderSourcePreview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "values": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Values"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "new",
+              "ready",
+              "analyzing",
+              "uncertain",
+              "failed"
+            ],
+            "title": "Status"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "study": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TenderStudyState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "order_id",
+          "version",
+          "status"
+        ],
+        "title": "TenderStudyDraftResponse"
+      },
+      "TenderStudyFile": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sha256"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "TenderStudyFile"
+      },
+      "TenderStudyState": {
+        "properties": {
+          "order_id": {
+            "type": "integer",
+            "title": "Order Id"
+          },
+          "report_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Report At"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TenderStudySummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ManagerTenderEvidenceJob"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "report": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ManagerTenderEvidenceReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/TenderStudyFile"
+            },
+            "type": "array",
+            "title": "Documents"
+          },
+          "document_inventory_complete": {
+            "type": "boolean",
+            "title": "Document Inventory Complete",
+            "default": false
+          },
+          "changes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Changes"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Url"
+          },
+          "selected_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Selected Ids"
+          },
+          "pending_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Pending Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "order_id"
+        ],
+        "title": "TenderStudyState"
+      },
+      "TenderStudySummary": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "reading",
+              "analyzing",
+              "completed",
+              "partial",
+              "failed",
+              "changed",
+              "empty",
+              "unknown"
+            ],
+            "title": "Status"
+          },
+          "checked_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked At"
+          },
+          "processed": {
+            "type": "integer",
+            "title": "Processed",
+            "default": 0
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          },
+          "headline": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Headline"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "TenderStudySummary"
       },
       "TenderWorkflowIdentity": {
         "properties": {

@@ -2,18 +2,21 @@
 import { computed, ref, watch } from 'vue';
 import { leadInboxApi, notifyInboxChanged, type InboxItem, type InboxHistory, type InboxContactRequest } from '../../services/lead-inbox';
 import LeadInboxDetails from './LeadInboxDetails.vue';
-import LeadInboxTenderStudy from './LeadInboxTenderStudy.vue';
+import type { TenderStudyState } from '../../client';
+import TenderStudy from './TenderStudy.vue';
 import LeadRefusalPanel from './LeadRefusalPanel.vue';
 import { incomingApi, newIncomingIdempotencyKey } from '../../services/incoming-api';
 import { getApiErrorMessage } from '../../utils/api-errors';
 import { tenderStageLabels } from '../../services/tender-workflow';
-const props = defineProps<{ item: InboxItem; isArchive?: boolean; contactSaving?: boolean; quickIncoming?: boolean }>();
+const props = defineProps<{ item: InboxItem; isArchive?: boolean; contactSaving?: boolean; quickIncoming?: boolean; resumeStudy?: boolean; modalStudy?: TenderStudyState }>();
 const emit = defineEmits<{
   (e: 'qualify', item: InboxItem): void; (e: 'no-answer', request: InboxContactRequest): void;
   (e: 'link-changed'): void;
   (e: 'updated', item: InboxItem): void; (e: 'archived', item: InboxItem): void;
   (e: 'restore', item: InboxItem): void; (e: 'details-closed'): void;
   (e: 'edit-incoming'): void;
+  (e: 'study-toggle', open: boolean): void;
+  (e: 'study-updated', state: TenderStudyState): void;
 }>();
 const expanded = ref(false);
 const refusing = ref(false);
@@ -97,12 +100,13 @@ const markUnread = async () => { await setRead(false); if (!error.value) expande
     <div class="card-body">
       <div class="card-meta"><span v-if="unread && !isArchive" class="unread-dot" aria-label="Непросмотрено" /><span class="source">{{ sources[item.source || ''] || item.source || 'Источник не указан' }}</span><span class="lead-id">#{{ item.id }}</span><time :datetime="displayDate" class="time">{{ date(displayDate) }}</time></div>
       <div class="headline"><div class="subject"><h2><button type="button" class="title" :title="title" :aria-expanded="expanded" :aria-controls="regionId" @click="toggleDetails">{{ title }}</button></h2><p class="customer">{{ customer }}<span v-if="item.customer_type === 'individual_entrepreneur'"> · ИП</span><span v-if="item.customer_inn"> · УНП {{ item.customer_inn }}</span></p></div><div v-if="budget !== null" class="budget"><small>Бюджет</small><strong>{{ budget }} {{ item.budget_currency || '' }}</strong></div></div>
-      <div v-if="deadline || item.auto_archive_at || item.location || item.quantity != null || item.attachment_count" class="facts"><span v-if="deadline" class="deadline">{{ item.tender_workflow ? 'Срок этапа' : item.source_kind === 'tender' || item.source === 'belzakupki' ? 'Срок подачи' : 'Срок' }}: {{ date(deadline) }}</span><span v-if="!isArchive && item.auto_archive_at">В архив автоматически: {{ date(item.auto_archive_at) }}</span><span v-if="item.quantity != null">{{ item.quantity }} ед.</span><span v-if="item.location">{{ item.location }}</span><button v-if="item.attachment_count && item.entity_kind !== 'lead'" type="button" :aria-expanded="expanded" :aria-controls="`lead-attachments-${item.id}`" :aria-label="`Показать вложения обращения: ${item.attachment_count}`" @click="toggleDetails">Вложения: {{ item.attachment_count }}</button></div>
+      <div v-if="deadline || item.auto_archive_at || item.location || item.quantity != null || item.attachment_count" class="facts"><span v-if="deadline" class="deadline">{{ item.tender_workflow ? 'Срок этапа' : item.source_kind === 'tender' || item.source === 'belzakupki' ? 'Срок подачи' : 'Срок' }}: {{ date(deadline) }}</span><span v-if="!isArchive && item.auto_archive_at">В архив автоматически: {{ date(item.auto_archive_at) }}</span><span v-if="item.quantity != null">{{ item.quantity }} ед.</span><span v-if="item.location">{{ item.location }}</span><button v-if="item.attachment_count && item.entity_kind !== 'lead'" type="button" :aria-expanded="expanded" :aria-controls="`lead-attachments-${item.id}`" :aria-label="`Показать вложения обращения: ${item.attachment_count}`" @click="toggleDetails">{{ item.source === 'belzakupki' ? 'Вложено в заявку ·' : 'Вложения:' }} {{ item.attachment_count }}</button></div>
       <p v-if="summary" class="blurb">{{ summary }}</p>
       <p v-if="item.tender_workflow?.stage" class="terms-summary">{{ tenderStageLabels[item.tender_workflow.stage] }}<span v-if="item.tender_workflow.price_enquiry"> · запрос цены #{{ item.tender_workflow.price_enquiry.order_id }}</span><span v-if="item.tender_workflow.publications?.length"> · публикаций: {{ item.tender_workflow.publications?.length }}</span></p>
-      <LeadInboxTenderStudy
-        v-if="item.source === 'belzakupki' && item.entity_kind !== 'lead'"
-        :key="item.id" :order-id="item.id" :tender="item.tender"
+      <TenderStudy
+        v-if="!isArchive && !item.archive && item.source === 'belzakupki' && item.entity_kind !== 'lead'"
+        :key="item.id" :order-id="item.id" :tender="item.tender" :resume="resumeStudy" :initial="modalStudy"
+        @toggle="emit('study-toggle', $event)" @updated="emit('study-updated', $event)"
       />
       <div v-if="quickIncoming" class="quick-intake" data-testid="quick-incoming-state">
         <strong>{{ intakeLabel }}</strong><span v-if="visibleMissingFields.length">Не указано: {{ visibleMissingFields.join(', ') }}</span>
@@ -345,7 +349,8 @@ h2 {
     font-size: 10px;
   }
   .read-status {
-    font-size: 9px;
+    font-size: 11px;
   }
+  .card-footer button { min-height: 44px; }
 }
 </style>

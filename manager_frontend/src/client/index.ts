@@ -701,6 +701,7 @@ export type { ManagerOrderDocumentResponse } from './models/ManagerOrderDocument
 export type { ManagerOrderEquipmentLinkCreatePayload } from './models/ManagerOrderEquipmentLinkCreatePayload';
 export type { ManagerOrderEquipmentLinkItemResponse } from './models/ManagerOrderEquipmentLinkItemResponse';
 export type { ManagerOrderEquipmentLinkListResponse } from './models/ManagerOrderEquipmentLinkListResponse';
+export type { ManagerOrderEvidenceInput } from './models/ManagerOrderEvidenceInput';
 export type { ManagerOrderExportRequest } from './models/ManagerOrderExportRequest';
 export type { ManagerOrderImportCommitRequest } from './models/ManagerOrderImportCommitRequest';
 export type { ManagerOrderImportCommitResponse } from './models/ManagerOrderImportCommitResponse';
@@ -1176,6 +1177,8 @@ export type { TemplateAuditReportList } from './models/TemplateAuditReportList';
 export type { TemplateAuditReportResult } from './models/TemplateAuditReportResult';
 export type { TemplateExternalEditSyncPayload } from './models/TemplateExternalEditSyncPayload';
 export type { TemplateExternalEditSyncResponse } from './models/TemplateExternalEditSyncResponse';
+export type { TenderDraftAnalyze } from './models/TenderDraftAnalyze';
+export type { TenderDraftSave } from './models/TenderDraftSave';
 export type { TenderEvidence } from './models/TenderEvidence';
 export type { TenderImportHealth } from './models/TenderImportHealth';
 export type { TenderLeadPushResult } from './models/TenderLeadPushResult';
@@ -1196,6 +1199,10 @@ export type { TenderProfilePreviewItem } from './models/TenderProfilePreviewItem
 export type { TenderQualificationFact } from './models/TenderQualificationFact';
 export type { TenderSearchProfile } from './models/TenderSearchProfile';
 export type { TenderSourceHealth } from './models/TenderSourceHealth';
+export type { TenderStudyDraftResponse } from './models/TenderStudyDraftResponse';
+export type { TenderStudyFile } from './models/TenderStudyFile';
+export type { TenderStudyState } from './models/TenderStudyState';
+export type { TenderStudySummary } from './models/TenderStudySummary';
 export type { TenderWorkflowIdentity } from './models/TenderWorkflowIdentity';
 export type { TenderWorkflowLinkPayload } from './models/TenderWorkflowLinkPayload';
 export type { TenderWorkflowPayload } from './models/TenderWorkflowPayload';

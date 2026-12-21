@@ -28,6 +28,17 @@ describe('Authenticated source original download', () => {
     await vi.runAllTimersAsync(); expect(revoke).toHaveBeenCalledWith('blob:original');
   });
 
+  it('binds a citation to its original hash and explains a replaced document', async () => {
+    const expected = 'a'.repeat(64);
+    const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 409 });
+    vi.stubGlobal('fetch', fetchMock);
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    await expect(downloadSourceOriginal(461, 'doc', 'ТЗ.pdf', () => true, expected))
+      .rejects.toThrow('Оригинал из разбора изменился');
+    expect(fetchMock.mock.calls[0]![0]).toContain('/source-documents/doc?expected_sha256=' + expected);
+    expect(click).not.toHaveBeenCalled();
+  });
+
   it('never downloads a response belonging to an old order scope', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, blob: async () => new Blob(['old']) }));
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);

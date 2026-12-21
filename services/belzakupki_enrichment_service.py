@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable, Callable
+from hashlib import sha256
 import re
 import mimetypes
 from io import BytesIO
@@ -23,7 +25,6 @@ from schemas_belzakupki_enrichment import (
     ManagerOrderSourceApplyResult,
     ManagerOrderSourceAnalyze,
     ManagerOrderSourcePreview,
-    SourceCustomerDraft,
     SourceDocumentPreview,
     SourceEquipmentDraft,
     SourceObjectDraft,
@@ -264,11 +265,13 @@ class BelzakupkiEnrichmentService:
         return [item for item in documents if isinstance(item, dict) and item.get("id") is not None]
 
     @classmethod
-    async def preview(cls, session: AsyncSession, *, order_id: int, scope: TenantScope) -> ManagerOrderSourcePreview:
+    async def preview(
+        cls, session: AsyncSession, *, order_id: int, scope: TenantScope, review=None,
+    ) -> ManagerOrderSourcePreview:
         from services.tender_source_reference import source_for_manager_review
 
         order = await cls._order(session, order_id, scope)
-        review = await source_for_manager_review(order)
+        review = review or await source_for_manager_review(order)
         data = review.detail
         source, external_id = _source_identity(order)
         raw = "\n".join(filter(None, [_text(data.get("description"), 30000)] + [
@@ -287,7 +290,9 @@ class BelzakupkiEnrichmentService:
         if order.customer_id:
             current_customer = await TenantEntityAccessService.get_customer(session, order.customer_id, tenant_scope=scope)
             if current_customer is not None:
-                name_key = lambda value: "".join(char for char in str(value or "").casefold() if char.isalnum())
+                def name_key(value):
+                    return "".join(char for char in str(value or "").casefold() if char.isalnum())
+
                 source_name = name_key(customer.name)
                 if (inn and current_customer.inn == inn) or (
                     not current_customer.inn and source_name and source_name in {
@@ -395,8 +400,19 @@ class BelzakupkiEnrichmentService:
     async def analyze(
         cls, session: AsyncSession, *, order_id: int, scope: TenantScope,
         payload: ManagerOrderSourceAnalyze,
+        original_hashes: dict[str, str] | None = None,
+        before_analysis: Callable[[], Awaitable[None]] | None = None,
     ) -> ManagerOrderSourcePreview:
-        preview = await cls.preview(session, order_id=order_id, scope=scope)
+        review = None
+        if original_hashes is not None:
+            from services.tender_source_reference import source_for_manager_review
+            order = await cls._order(session, order_id, scope)
+            review = await source_for_manager_review(order)
+            if review.warning:
+                raise ValueError("Не удалось подтвердить источник оригиналов")
+            preview = await cls.preview(session, order_id=order_id, scope=scope, review=review)
+        else:
+            preview = await cls.preview(session, order_id=order_id, scope=scope)
         document_ids = sorted(payload.document_ids) if payload.reuse_result else payload.document_ids
         selected = dict.fromkeys(document_ids)
         documents = {doc.id: doc for doc in preview.documents}
@@ -406,10 +422,16 @@ class BelzakupkiEnrichmentService:
         for document_id in selected:
             doc = documents[document_id]
             extracted = doc.extracted_text
-            if not extracted or doc.extracted_text_truncated:
-                content, filename, mime_type = await cls.review_document(
-                    session, order_id=order_id, document_id=document_id, scope=scope,
-                )
+            if original_hashes is not None or not extracted or doc.extracted_text_truncated:
+                if review is not None and original_hashes is not None:
+                    content, filename, mime_type = await cls._download_document(
+                        review.detail, review.document_identity, document_id,
+                    )
+                    original_hashes[document_id] = sha256(content).hexdigest()
+                else:
+                    content, filename, mime_type = await cls.review_document(
+                        session, order_id=order_id, document_id=document_id, scope=scope,
+                    )
                 extracted, diagnostic = await extract_missing_document_text(
                     filename=filename, mime_type=mime_type, content=content,
                 )
@@ -418,6 +440,8 @@ class BelzakupkiEnrichmentService:
                 if extracted:
                     doc.extracted_text = extracted
                     doc.extracted_text_truncated = len(extracted) >= 100000
+            if original_hashes is not None and not extracted:
+                raise ValueError("Не все выбранные оригиналы удалось прочитать.")
             if extracted:
                 if doc.extracted_text_truncated:
                     raise ValueError(f"Текст документа «{doc.name}» обрезан. Проверьте оригинал перед анализом.")
@@ -465,7 +489,9 @@ class BelzakupkiEnrichmentService:
         if all(doc.extracted_text for doc in preview.documents):
             preview.warnings = [warning for warning in preview.warnings if not warning.startswith("Не все документы имеют извлечённый текст.")]
         text = "\n\n".join(texts)
-        if payload.reuse_result:
+        if before_analysis:
+            await before_analysis()
+        if payload.reuse_result and original_hashes is None:
             work_summary, equipment_details, objects = await automatic_tender_analysis.analyze(text, scope=scope, order_id=order_id)
         else:
             work_summary, equipment_details, objects = await analyze_tender_text(text)
@@ -570,6 +596,13 @@ class BelzakupkiEnrichmentService:
             raise ValueError("Demo workspace is read-only")
         order = await cls._order(session, order_id, scope, lock=True)
         await require_unarchived_inbox(session, "order", order_id)
+        draft = None
+        checksums = {}
+        if payload.expected_draft_version is not None:
+            from services.tender_study_draft_service import pending_apply, verify_original
+            draft, checksums = await pending_apply(
+                session, scope, order, payload.expected_draft_version, payload.document_ids,
+            )
         review = await source_for_manager_review(order)
         detail = review.detail
         document_source, document_external_id = review.document_identity
@@ -727,9 +760,13 @@ class BelzakupkiEnrichmentService:
                     found = item
                     break
             if found:
+                if document_id in checksums:
+                    verify_original(checksums[document_id], found.checksum_sha256)
                 attachment_ids.append(int(found.id or 0))
                 continue
             content, filename, mime_type = await cls._download_document(detail, review.document_identity, document_id)
+            if document_id in checksums:
+                verify_original(checksums[document_id], sha256(content).hexdigest())
             if mime_type not in ServiceAttachmentService.SAFE_MIME_TYPES:
                 raise ValueError("Unsupported source document type for private attachment")
             if not doc.get("extracted_text"):
@@ -757,6 +794,9 @@ class BelzakupkiEnrichmentService:
             await session.refresh(order, attribute_names=["proposals"])
             await OrderService.ensure_default_proposal(session, order)
             await bump_order_workflow_revision(session, order)
+        if draft is not None:
+            from services.tender_study_draft_service import mark_applied
+            mark_applied(draft, order, payload, enrichment)
         await session.commit()
         return ManagerOrderSourceApplyResult(
             order_id=order_id, customer_id=order.customer_id,

@@ -47,6 +47,8 @@ from .storefront_settings import StorefrontSettings
 from .tender_module import TenantTenderModule
 from .tender_market import TenderMarketCheckpoint, TenderMarketPublication
 from .tender_market_evidence import TenderMarketEvidence
+from .tender_study_evidence import TenderStudyEvidence
+from .tender_study_draft import TenderStudyDraft
 from .yandex_business import YandexBusinessFeedSettings
 from .auth_security import AuthLoginThrottle
 from .analytics_connection import AnalyticsConnection
@@ -190,6 +192,7 @@ from .supplier import (
 )
 
 __all__ = [
+    "TenderStudyDraft", "TenderStudyEvidence",
     "PersonalOffer",
     "PersonalOfferPublication",
     "StaffAvatar", "StaffTelegramChallenge", "StaffTelegramRetiredIdentity", "StaffTelegramWidgetReceipt",

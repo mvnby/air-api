@@ -11,6 +11,7 @@ import type { ManagerOrderCreatePayload } from '../models/ManagerOrderCreatePayl
 import type { ManagerOrderDetailResponse } from '../models/ManagerOrderDetailResponse';
 import type { ManagerOrderDocumentGeneratePayload } from '../models/ManagerOrderDocumentGeneratePayload';
 import type { ManagerOrderDocumentResponse } from '../models/ManagerOrderDocumentResponse';
+import type { ManagerOrderEvidenceInput } from '../models/ManagerOrderEvidenceInput';
 import type { ManagerOrderExportRequest } from '../models/ManagerOrderExportRequest';
 import type { ManagerOrderImportCommitRequest } from '../models/ManagerOrderImportCommitRequest';
 import type { ManagerOrderImportCommitResponse } from '../models/ManagerOrderImportCommitResponse';
@@ -34,7 +35,6 @@ import type { ManagerOrderUpdatePayload } from '../models/ManagerOrderUpdatePayl
 import type { ManagerOrderWaitingCommand } from '../models/ManagerOrderWaitingCommand';
 import type { ManagerStaleWorkStageItem } from '../models/ManagerStaleWorkStageItem';
 import type { ManagerStaleWorkStageListResponse } from '../models/ManagerStaleWorkStageListResponse';
-import type { ManagerTenderEvidenceInput } from '../models/ManagerTenderEvidenceInput';
 import type { ManagerTenderEvidenceJob } from '../models/ManagerTenderEvidenceJob';
 import type { OrderProposalCreatePayload } from '../models/OrderProposalCreatePayload';
 import type { OrderProposalUpdatePayload } from '../models/OrderProposalUpdatePayload';
@@ -43,6 +43,10 @@ import type { OrderWorkStageUpdatePayload } from '../models/OrderWorkStageUpdate
 import type { PaymentCreatePayload } from '../models/PaymentCreatePayload';
 import type { PaymentResponse } from '../models/PaymentResponse';
 import type { SourceEquipmentPrefillResult } from '../models/SourceEquipmentPrefillResult';
+import type { TenderDraftAnalyze } from '../models/TenderDraftAnalyze';
+import type { TenderDraftSave } from '../models/TenderDraftSave';
+import type { TenderStudyDraftResponse } from '../models/TenderStudyDraftResponse';
+import type { TenderStudyState } from '../models/TenderStudyState';
 import type { CancelablePromise } from '../core/CancelablePromise';
 import { OpenAPI } from '../core/OpenAPI';
 import { request as __request } from '../core/request';
@@ -999,7 +1003,8 @@ export class ManagerOrdersService {
      * Get Manager Order Source Card
      * Read locally saved reviewed Belzakupki evidence and private original-attachment metadata
      * for an accessible order in the current tenant/storefront. Does not fetch new source
-     * detail or invoke AI. Missing order returns 404; missing/invalid source identity returns
+     * detail or invoke AI. Only the system platform owner can see the private study summary.
+     * Missing order returns 404; missing/invalid source identity returns
      * 400. See [source review and equipment
      * rules](https://github.com/mvnby/air-api/blob/main/docs/belzakupki-intake.md#manager-review-and-source-documents).
      *
@@ -1161,7 +1166,7 @@ export class ManagerOrdersService {
      *
      * Requires the live platform owner in the system company and an order in the
      * selected storefront. Returns 202 with a job ID. Identical selections share
-     * an active job. Returns 404 for an inaccessible order and 429 when both
+     * an active or saved job. Use a unique request_id for each intentional forced rerun. Returns 404 for an inaccessible order and 429 when both
      * workers are busy. Verification does not save or apply CRM data.
      * @param orderId
      * @param requestBody
@@ -1170,7 +1175,7 @@ export class ManagerOrdersService {
      */
     public static startManagerOrderSourceEvidenceJob(
         orderId: number,
-        requestBody: ManagerTenderEvidenceInput,
+        requestBody: ManagerOrderEvidenceInput,
     ): CancelablePromise<ManagerTenderEvidenceJob> {
         return __request(OpenAPI, {
             method: 'POST',
@@ -1190,8 +1195,8 @@ export class ManagerOrdersService {
      * Read progress or original evidence for a verification job in the same scope.
      *
      * The live platform owner must still have access to the order. A missing,
-     * expired or out-of-scope job returns 404. Finished reports expire after
-     * 30 minutes, subject to the active process cache limit. Polling is read-only.
+     * superseded or out-of-scope job returns 404. The latest report remains
+     * available through source-study. Polling is read-only.
      * @param orderId
      * @param jobId
      * @returns ManagerTenderEvidenceJob Successful Response
@@ -1221,8 +1226,7 @@ export class ManagerOrdersService {
      * selected originals privately and prefill exact equipment for sales+installation.
      * Archived incoming records, conflicting customer/scenario or invalid originals return
      * 400; missing source/order 404, source failure 502. Existing private originals/equipment
-     * provenance can be reused, but no generic command receipt or expected_version check is
-     * supplied. See [source review and equipment
+     * provenance can be reused, and a stale expected_draft_version returns 409 before applying changes. See [source review and equipment
      * rules](https://github.com/mvnby/air-api/blob/main/docs/belzakupki-intake.md#manager-review-and-source-documents).
      *
      * Access requires an authenticated Manager session/JWT and live membership; see [Manager
@@ -1255,18 +1259,20 @@ export class ManagerOrdersService {
      * in the current tenant/storefront. Returns a private/no-store binary attachment with
      * detected file type. Missing source/order/document returns 404; invalid identity or
      * document above configured attachment-size limit 400; upstream/configuration failure 502.
-     * Download does not copy it into the order’s private attachments.
+     * A mismatch with expected_sha256 returns 409. Download does not copy it into the order’s private attachments.
      *
      * Access requires an authenticated Manager session/JWT and live membership; see [Manager
      * access](https://github.com/mvnby/air-api/blob/main/docs/api/authentication.md#manager).
      * @param orderId
      * @param documentId
+     * @param expectedSha256
      * @returns any Successful Response
      * @throws ApiError
      */
     public static downloadManagerOrderSourceDocument(
         orderId: number,
         documentId: string,
+        expectedSha256?: (string | null),
     ): CancelablePromise<any> {
         return __request(OpenAPI, {
             method: 'GET',
@@ -1275,6 +1281,156 @@ export class ManagerOrdersService {
                 'order_id': orderId,
                 'document_id': documentId,
             },
+            query: {
+                'expected_sha256': expectedSha256,
+            },
+            errors: {
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Get Manager Order Tender Study
+     * Read the saved report, inventory and current attempt for the platform owner in the
+     * system tenant and selected storefront. Repeated reads never fetch originals or call AI.
+     * Missing or inaccessible orders return 404. No report yet is a successful empty state.
+     * @param orderId
+     * @returns TenderStudyState Successful Response
+     * @throws ApiError
+     */
+    public static getManagerOrderTenderStudy(
+        orderId: number,
+    ): CancelablePromise<TenderStudyState> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/api/manager/orders/{order_id}/source-study',
+            path: {
+                'order_id': orderId,
+            },
+            errors: {
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Check Manager Order Tender Changes
+     * Check selected publication metadata and original bytes without AI as platform owner
+     * in the system tenant and selected storefront. Each request can contact the source.
+     * Keep the last report on failure and return freshness warnings. Missing orders return 404.
+     * @param orderId
+     * @returns TenderStudyState Successful Response
+     * @throws ApiError
+     */
+    public static checkManagerOrderTenderChanges(
+        orderId: number,
+    ): CancelablePromise<TenderStudyState> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/api/manager/orders/{order_id}/source-study/check',
+            path: {
+                'order_id': orderId,
+            },
+            errors: {
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Get Manager Order Tender Draft
+     * Read the editable local draft and saved evidence for the live platform owner in
+     * the system tenant and selected storefront. No external calls or order mutations.
+     * Missing orders return 404. Version zero indicates that no draft has been saved yet.
+     * @param orderId
+     * @returns TenderStudyDraftResponse Successful Response
+     * @throws ApiError
+     */
+    public static getManagerOrderTenderDraft(
+        orderId: number,
+    ): CancelablePromise<TenderStudyDraftResponse> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/api/manager/orders/{order_id}/source-draft',
+            path: {
+                'order_id': orderId,
+            },
+            errors: {
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Save Manager Order Tender Draft
+     * Replace only the editable draft for the platform owner in the system tenant and
+     * selected storefront. A stale expected_version or active analysis returns 409 and a
+     * missing order 404. Never applies fields, attaches documents or changes CRM status.
+     * @param orderId
+     * @param requestBody
+     * @returns TenderStudyDraftResponse Successful Response
+     * @throws ApiError
+     */
+    public static saveManagerOrderTenderDraft(
+        orderId: number,
+        requestBody: TenderDraftSave,
+    ): CancelablePromise<TenderStudyDraftResponse> {
+        return __request(OpenAPI, {
+            method: 'PUT',
+            url: '/api/manager/orders/{order_id}/source-draft',
+            path: {
+                'order_id': orderId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Prepare Manager Order Tender Draft
+     * Initialize a private preview for the platform owner in the system tenant and selected
+     * storefront. Reuse an existing preview, otherwise request source metadata without AI.
+     * Does not apply changes. Missing orders return 404 and unavailable sources 502.
+     * @param orderId
+     * @returns TenderStudyDraftResponse Successful Response
+     * @throws ApiError
+     */
+    public static prepareManagerOrderTenderDraft(
+        orderId: number,
+    ): CancelablePromise<TenderStudyDraftResponse> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/api/manager/orders/{order_id}/source-draft/prepare',
+            path: {
+                'order_id': orderId,
+            },
+            errors: {
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Analyze Manager Order Tender Draft
+     * Explicitly fill the private draft from up to eight documents as platform owner in
+     * the system tenant and selected storefront. Can incur AI costs. Poll source-draft.
+     * Reuses matching work. Force confirms a new attempt after uncertain completion.
+     * Missing orders return 404 and stale versions 409. Never applies changes to CRM.
+     * @param orderId
+     * @param requestBody
+     * @returns TenderStudyDraftResponse Successful Response
+     * @throws ApiError
+     */
+    public static analyzeManagerOrderTenderDraft(
+        orderId: number,
+        requestBody: TenderDraftAnalyze,
+    ): CancelablePromise<TenderStudyDraftResponse> {
+        return __request(OpenAPI, {
+            method: 'POST',
+            url: '/api/manager/orders/{order_id}/source-draft/analyze',
+            path: {
+                'order_id': orderId,
+            },
+            body: requestBody,
+            mediaType: 'application/json',
             errors: {
                 422: `Validation Error`,
             },

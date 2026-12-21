@@ -1,3 +1,4 @@
+import { ManagerOrdersService, type TenderStudySummary } from '../client';
 import type { CancelablePromise } from '../client/core/CancelablePromise';
 import { OpenAPI } from '../client/core/OpenAPI';
 import { request } from '../client/core/request';
@@ -101,6 +102,7 @@ export type SourceEquipmentPreview = {
   preview_fingerprint: string; items: SourceEquipmentCandidate[]; warnings: string[];
 };
 export type SourceCard = {
+  study?: TenderStudySummary | null;
   order_id: number; source: string; external_id: string; title?: string | null; source_url?: string | null;
   work_summary?: string | null; equipment_details?: string | null;
   submission?: SourceSubmission | null;
@@ -109,15 +111,18 @@ export type SourceCard = {
   installation_facts: Array<{ text: string; source: string; needs_review: boolean; is_excerpt?: boolean }>;
 };
 
-export const downloadSourceOriginal = async (orderId: number, documentId: string, filename: string, stillCurrent?: () => boolean) => {
-  const url = `/api/manager/orders/${encodeURIComponent(String(orderId))}/source-documents/${encodeURIComponent(documentId)}`;
+export const downloadSourceOriginal = async (orderId: number, documentId: string, filename: string, stillCurrent?: () => boolean, expectedSha256?: string) => {
+  const url = `/api/manager/orders/${encodeURIComponent(String(orderId))}/source-documents/${encodeURIComponent(documentId)}`
+    + (expectedSha256 ? `?expected_sha256=${encodeURIComponent(expectedSha256)}` : '');
   const options: ApiRequestOptions = { method: 'GET', url };
   const token = typeof OpenAPI.TOKEN === 'function' ? await OpenAPI.TOKEN(options) : OpenAPI.TOKEN;
   const configuredHeaders = typeof OpenAPI.HEADERS === 'function' ? await OpenAPI.HEADERS(options) : OpenAPI.HEADERS;
   const headers = new Headers(configuredHeaders);
   if (token) headers.set('Authorization', `Bearer ${token}`);
+  if (stillCurrent?.() === false) return;
   const response = await fetch(`${OpenAPI.BASE}${url}`, { headers, credentials: OpenAPI.WITH_CREDENTIALS ? OpenAPI.CREDENTIALS : 'same-origin' });
-  if (!response.ok) throw new Error(`Не удалось скачать оригинал (${response.status})`);
+  if (expectedSha256 && [404, 409, 410].includes(response.status)) throw new Error('Оригинал из разбора изменился или больше недоступен. Цитата сохранена.');
+  if (!response.ok) throw Object.assign(new Error(`Не удалось скачать оригинал (${response.status})`), { status: response.status });
   const blob = await response.blob();
   if (stillCurrent?.() === false) return;
   const blobUrl = URL.createObjectURL(blob);
@@ -134,6 +139,7 @@ export const sourceEquipmentPrefillMessage = (result?: SourceEquipmentPrefillRes
 };
 
 export type OrderSourceApplyPayload = {
+  expected_draft_version?: number;
   customer_action: 'existing' | 'create' | 'skip';
   customer_id?: number;
   customer?: SourceCustomer;
@@ -187,12 +193,18 @@ export const orderSourceReviewApi = {
       errors: { 409: 'Conflict', 422: 'Validation Error' },
     });
   },
-  analyze(orderId: number, documentIds: string[], reuseResult = false): CancelablePromise<OrderSourcePreview> {
-    return request(OpenAPI, {
-      method: 'POST', url: '/api/manager/orders/{order_id}/source-analyze', path: { order_id: orderId },
-      mediaType: 'application/json',
-      body: { document_ids: documentIds, ...(reuseResult ? { reuse_result: true } : {}) },
-      errors: { 422: 'Validation Error' },
+  draft(orderId: number) {
+    return ManagerOrdersService.getManagerOrderTenderDraft(orderId);
+  },
+  prepare(orderId: number) {
+    return ManagerOrdersService.prepareManagerOrderTenderDraft(orderId);
+  },
+  save(orderId: number, version: number, values: Record<string, unknown>) {
+    return ManagerOrdersService.saveManagerOrderTenderDraft(orderId, { expected_version: version, values });
+  },
+  analyze(orderId: number, version: number, documentIds: string[], force: boolean) {
+    return ManagerOrdersService.analyzeManagerOrderTenderDraft(orderId, {
+      expected_version: version, document_ids: documentIds, force,
     });
   },
 };
