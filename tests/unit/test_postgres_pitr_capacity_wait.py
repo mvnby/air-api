@@ -1,6 +1,7 @@
 import io
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock, call
 
 import pytest
@@ -55,7 +56,8 @@ def test_local_guard_uses_actual_cap_no_swap_and_sanitized_environment(monkeypat
 @pytest.fixture
 def preflight(tmp_path, monkeypatch):
     sleeps = Mock()
-    monkeypatch.setattr(capacity.time, "sleep", sleeps)
+    # subprocess.wait also calls time.sleep while polling on Linux.
+    monkeypatch.setattr(capacity, "time", SimpleNamespace(sleep=sleeps))
     monkeypatch.setenv("RUNNER_TEMP", str(tmp_path))
     monkeypatch.setattr(workflow, "validate_effective_config", lambda *_: None)
     monkeypatch.setattr(workflow, "_expected_release_sha256", lambda _: "f" * 64)
