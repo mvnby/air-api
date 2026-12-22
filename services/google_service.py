@@ -799,8 +799,26 @@ class GoogleDocsService:
         requests.sort(key=lambda item: item["deleteContentRange"]["range"]["startIndex"], reverse=True)
         return requests
 
+    @staticmethod
+    def _role_paragraphs(value):
+        if isinstance(value, dict):
+            if "paragraph" in value:
+                yield "".join(item.get("textRun", {}).get("content", "")
+                              for item in value["paragraph"].get("elements", []))
+            else:
+                for child in value.values():
+                    yield from GoogleDocsService._role_paragraphs(child)
+        elif isinstance(value, list):
+            for child in value:
+                yield from GoogleDocsService._role_paragraphs(child)
+
     def render_conditional_blocks(self, docs_service: Any, file_id: str, replacements: Dict[str, Any]) -> None:
         document = docs_service.documents().get(documentId=file_id).execute()
+        if "{{seller.role_nom}}" in replacements:
+            from modules.documents.domain.roles import check_declared_party_roles
+            role_type = replacements["{{document_role_type}}"]
+            for paragraph in self._role_paragraphs(document):
+                check_declared_party_roles(paragraph, role_type)
         requests = self._build_conditional_block_requests(document, replacements)
         if requests:
             docs_service.documents().batchUpdate(

@@ -27,6 +27,7 @@ from .docx_conditions import DocxConditionProcessor, iter_section_story_areas
 from .docx_form_fields import flatten_legacy_form_fields
 from .docx_content_controls import iter_story_roots, unwrap_content_controls
 from .line_text import parse_line_text
+from modules.documents.domain.roles import check_declared_party_roles
 from modules.documents.domain.offer_terms import OFFER_BLOCKS
 
 
@@ -318,6 +319,9 @@ class NativeDocxRenderer:
 
         document = _load_document(flatten_legacy_form_fields(template.source))
         DocxConditionProcessor().render(document, context.conditions)
+        if context.document_role_type is not None:
+            for paragraph, _, _ in self._iter_paragraphs(document):
+                check_declared_party_roles(paragraph.text, context.document_role_type)
         for table, _ in self._iter_tables(document):
             self._render_table_blocks(table, template.table_blocks, context)
         for paragraph, _, _ in self._iter_paragraphs(document):

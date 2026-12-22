@@ -136,7 +136,6 @@ class CustomerContractService:
         )
         client_name = customer.full_legal_name if is_business and customer.full_legal_name else customer.name
         return {
-            **DocumentRoleService.marker_replacements(contract.document_role_type),
             "{{client_name}}": client_name or "Клиент",
             "{{phone}}": f"Тел: {customer.phone or ''}",
             "{{email}}": f"email: {customer.email or '-'}",
@@ -309,7 +308,8 @@ class CustomerContractService:
         contract.google_edit_url = file_info["edit_url"]
         get_google_service().replace_placeholders(
             contract.google_file_id,
-            CustomerContractService._build_replacements(customer, contract),
+            {**DocumentRoleService.marker_replacements(contract.document_role_type),
+             **CustomerContractService._build_replacements(customer, contract)},
         )
 
         session.add(contract)

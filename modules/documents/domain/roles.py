@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 
 DEFAULT_DOCUMENT_ROLE_TYPE = "seller_buyer"
 PARTY_ROLE_DOCUMENT_TYPES = frozenset({"contract", "invoice", "act", "offer"})
@@ -53,3 +54,25 @@ def party_role_values(role_type: str) -> dict[str, str]:
         for party, forms in zip(("seller", "customer"), ROLE_FORMS[role_type])
         for case in ("nom", "gen", "dat", "acc", "ins", "prep")
     }
+
+_ROLE_LABELS = {forms.nom for pair in ROLE_FORMS.values() for forms in pair}
+_ROLE_PATTERN = "|".join(sorted(_ROLE_LABELS))
+_HEADING_PAIR = re.compile(rf"({_ROLE_PATTERN})\s*(?:/|—|–|и)\s*({_ROLE_PATTERN})", re.IGNORECASE)
+_DECLARED_ROLE = re.compile(
+    rf"(?:именуем\w*|называем\w*|далее)(?:\s+в\s+дальнейшем)?[\s,():—–-]*[«“„\"]({_ROLE_PATTERN})[»”“\"]",
+    re.IGNORECASE,
+)
+
+
+def check_declared_party_roles(text: str, role_type: str) -> None:
+    """A literal heading or party declaration needs a marker if the selected role differs."""
+    label = text.strip().strip('«»“”„":. ').casefold()
+    declared = {label} if label in _ROLE_LABELS else set()
+    paired = _HEADING_PAIR.fullmatch(label)
+    if paired:
+        declared.update(paired.groups())
+    declared.update(match.group(1).casefold() for match in _DECLARED_ROLE.finditer(text))
+    allowed = {forms.nom for forms in ROLE_FORMS[role_type]}
+    if declared - allowed:
+        raise ValueError("Обозначение стороны в шаблоне расходится с выбранными ролями. "
+                         "Замените объявление или заголовок на {{ seller.role_nom }} или {{ customer.role_nom }}.")

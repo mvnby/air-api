@@ -1244,7 +1244,11 @@ class DocumentService:
                 # 6. Заменяем плейсхолдеры в документе
                 if doc_type in {"contract", "offer", "act", "invoice"} and strategy.order:
                     role_type = replacements.get("{{document_role_type}}") or DocumentRoleService.effective_role_type(strategy.order)
-                    replacements = {**DocumentRoleService.marker_replacements(role_type), **replacements}
+                    replacements = {
+                        **DocumentRoleService.marker_replacements(role_type),
+                        **replacements,
+                        "{{document_role_type}}": role_type,
+                    }
                 google_service.replace_placeholders(file_id, replacements)
 
                 # 7. Заполняем таблицу (если есть данные)

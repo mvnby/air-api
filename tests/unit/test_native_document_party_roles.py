@@ -23,7 +23,7 @@ def source_bytes(document):
 @pytest.mark.parametrize('role_type', list(ROLE_FORMS))
 def test_roles_inflect_and_preserve_formatting_without_replacing_customer_data(role_type):
     d = Document()
-    p = d.add_paragraph('Третье лицо: продавец. ')
+    p = d.add_paragraph('“Исполнитель” не является продавцом комплектующих “Заказчика”. Сохраняет гарантию продавца или изготовителя. ')
     p.add_run('{{ seller.').bold = True
     p.add_run('role_nom }}').bold = True
     p.add_run(' {{ customer.full_name }}')
@@ -33,7 +33,7 @@ def test_roles_inflect_and_preserve_formatting_without_replacing_customer_data(r
     values = {'seller.role_nom': party_role_values(role_type)['seller.role_nom'], 'customer.full_name': 'ООО «Покупатель»'}
     output = NativeDocxRenderer().render(template, RenderContext(values=values, document_role_type=role_type))
     result = Document(BytesIO(output.content))
-    assert result.paragraphs[0].text == f'Третье лицо: продавец. {ROLE_FORMS[role_type][0].nom.capitalize()} ООО «Покупатель»'
+    assert result.paragraphs[0].text == f'“Исполнитель” не является продавцом комплектующих “Заказчика”. Сохраняет гарантию продавца или изготовителя. {ROLE_FORMS[role_type][0].nom.capitalize()} ООО «Покупатель»'
 
 
 def test_existing_snapshots_without_role_leave_template_literals_unchanged():
@@ -118,3 +118,16 @@ async def test_current_template_source_uses_order_tenant_with_real_version_model
         base_document=None, base_contract=None, version=version, template_storage=storage,
     ) == ('executor_customer', 'template')
     assert storage.read_persisted.call_args.kwargs['tenant_id'] == 1
+
+
+@pytest.mark.parametrize("prefix,suffix", [("", ":"), ("именуемый в дальнейшем «", "»")])
+def test_old_party_heading_requires_migration_when_role_changes(prefix, suffix):
+    source = Document()
+    paragraph = source.add_heading(level=2)
+    paragraph.add_run(prefix + "Про").bold = True
+    paragraph.add_run("давец" + suffix)
+    template = DocumentTemplateVersion(template_key="contract", version=1, source=source_bytes(source), field_catalog=frozenset())
+    with pytest.raises(ValueError, match="Обозначение стороны"):
+        NativeDocxRenderer().render(template, RenderContext(values={}, document_role_type="executor_customer"))
+    result = NativeDocxRenderer().render(template, RenderContext(values={}, document_role_type="seller_buyer"))
+    assert Document(BytesIO(result.content)).paragraphs[0].text == prefix + "Продавец" + suffix
