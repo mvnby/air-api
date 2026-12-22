@@ -1,6 +1,6 @@
 """Private Drive call material, durable checkpoints and explicit adoption receipts."""
 
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import Column, DateTime, JSON, LargeBinary, Text, UniqueConstraint
 from sqlmodel import Field, SQLModel
@@ -22,6 +22,8 @@ class CallDriveConnection(SQLModel, table=True):
     folder_id: str | None = None
     folder_name: str | None = None
     auto_poll_enabled: bool = False
+    wrong_calls_enabled: bool = False
+    wrong_calls_since: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True)))
     transcription_provider: str = "groq"
     page_token: str | None = None
     last_error_code: str | None = None
@@ -54,6 +56,9 @@ class CallRecording(SQLModel, table=True):
     observed_at: datetime = Field(default_factory=utc_now, sa_column=Column(DateTime(timezone=True), nullable=False))
     downloaded_audio: bytes | None = Field(default=None, sa_column=Column(LargeBinary))
     audio_duration_seconds: float | None = None
+    wrong_call_kind: str | None = None
+    wrong_call_due_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True), index=True))
+    wrong_call_retry_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True)))
     transcript: str | None = Field(default=None, sa_column=Column(Text))
     transcription_provider: str | None = None
     transcription_model: str | None = None
@@ -96,3 +101,15 @@ class CallAdoption(SQLModel, table=True):
     resource_id: int
     payload: dict = Field(sa_column=Column(JSON, nullable=False))
     created_at: datetime = Field(default_factory=utc_now, sa_column=Column(DateTime(timezone=True), nullable=False))
+
+
+class CallWrongCount(SQLModel, table=True):
+    """Daily history or one completed cleanup. No audio, names, links or transcript."""
+    __tablename__ = "call_wrong_count"
+
+    connection_id: int = Field(foreign_key="call_drive_connection.id", primary_key=True)
+    source_key: str = Field(primary_key=True, max_length=64)
+    day: date
+    imported_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True)))
+    direct: int
+    similar: int

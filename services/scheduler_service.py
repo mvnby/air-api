@@ -522,12 +522,17 @@ class SchedulerService:
 
     async def _call_recording_loop(self):
         from services.call_recording_job_service import CallRecordingJobService
+        from services.call_wrong_numbers import cleanup_wrong_calls
         while True:
             try:
                 await CallRecordingJobService.poll_auto_connections()
                 await CallRecordingJobService.process_batch(worker_id="scheduler-call-recordings", limit=3)
             except Exception:
                 logger.warning("CALL_RECORDING worker_failed")
+            try:
+                await cleanup_wrong_calls()
+            except Exception:
+                logger.warning("CALL_RECORDING cleanup_failed")
             await asyncio.sleep(30)
 
     async def _public_write_receipt_retention_loop(self):

@@ -1259,6 +1259,7 @@ export type { WorkerPayOverviewItem } from './models/WorkerPayOverviewItem';
 export type { WorkerPayPayoutCreate } from './models/WorkerPayPayoutCreate';
 export type { WorkerPayWorkspace } from './models/WorkerPayWorkspace';
 export type { WorkerPerson } from './models/WorkerPerson';
+export type { WrongCallDay } from './models/WrongCallDay';
 export type { YandexBusinessCollectionConflict } from './models/YandexBusinessCollectionConflict';
 export type { YandexBusinessEditorialCategoryQuality } from './models/YandexBusinessEditorialCategoryQuality';
 export type { YandexBusinessFeedPreview } from './models/YandexBusinessFeedPreview';

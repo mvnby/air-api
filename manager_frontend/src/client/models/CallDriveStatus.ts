@@ -2,6 +2,7 @@
 /* istanbul ignore file */
 /* tslint:disable */
 /* eslint-disable */
+import type { WrongCallDay } from './WrongCallDay';
 export type CallDriveStatus = {
     connected: boolean;
     pipeline_enabled: boolean;
@@ -15,6 +16,9 @@ export type CallDriveStatus = {
     folder_id?: (string | null);
     folder_name?: (string | null);
     folder_url?: (string | null);
+    wrong_calls_enabled?: boolean;
+    trash_authorized?: boolean;
+    wrong_call_days?: Array<WrongCallDay>;
     auto_poll_enabled?: boolean;
     last_error_code?: (string | null);
     max_bytes?: number;

@@ -31,14 +31,28 @@ export const driveId = (value: string): string => {
 
 export const callRecordingsApi = {
   status: () => request<CallDriveStatus>(OpenAPI, { method: 'GET', url: `${base}/connection` }),
-  authorize: () => request<{ url: string }>(OpenAPI, { method: 'GET', url: `${base}/authorization-url` }),
-  folder: (folderId: string, autoPollEnabled: boolean, transcriptionProvider?: CallTranscriptionProvider) => request<CallDriveStatus>(OpenAPI, { method: 'PUT', url: `${base}/connection/folder`, body: { folder_id: folderId, auto_poll_enabled: autoPollEnabled, ...(transcriptionProvider ? { transcription_provider: transcriptionProvider } : {}) }, mediaType: 'application/json' }),
+  authorize: (trash = false) => request<{ url: string }>(OpenAPI, {
+    method: 'GET', url: `${base}/authorization-url`, query: trash ? { trash: true } : undefined,
+  }),
+  folder: (folderId: string, autoPollEnabled: boolean, transcriptionProvider?: CallTranscriptionProvider, wrongCallsEnabled?: boolean) => request<CallDriveStatus>(OpenAPI, {
+    method: 'PUT', url: `${base}/connection/folder`, mediaType: 'application/json',
+    body: {
+      folder_id: folderId,
+      auto_poll_enabled: autoPollEnabled,
+      ...(transcriptionProvider ? { transcription_provider: transcriptionProvider } : {}),
+      ...(wrongCallsEnabled !== undefined ? { wrong_calls_enabled: wrongCallsEnabled } : {}),
+    },
+  }),
   disconnect: () => request<CallDriveStatus>(OpenAPI, { method: 'DELETE', url: `${base}/connection` }),
   poll: (fileId: string | null) => request<CallPollResponse>(OpenAPI, { method: 'POST', url: `${base}/poll`, body: { file_id: fileId }, mediaType: 'application/json' }),
   driveFiles: (query: CallDriveFilesQuery = {}) => request<CallDriveFilesResponse>(OpenAPI, { method: 'GET', url: `${base}/drive/files`, query }),
   list: (offset = 0) => request<CallRecordingListResponse>(OpenAPI, { method: 'GET', url: base, query: { limit: 50, offset } }),
   get: (id: number) => request<CallRecordingResponse>(OpenAPI, { method: 'GET', url: `${base}/${id}` }),
   metadata: (id: number, version: number, time: string | null, phone: string | null) => request<CallRecordingResponse>(OpenAPI, { method: 'PATCH', url: `${base}/${id}/metadata`, body: { expected_version: version, call_occurred_at: time, phone }, mediaType: 'application/json' }),
+  keep: (id: number, version: number) => request<CallRecordingResponse>(OpenAPI, {
+    method: 'PATCH', url: `${base}/${id}/metadata`, mediaType: 'application/json',
+    body: { expected_version: version, keep_recording: true },
+  }),
   retry: (id: number, version: number) => request<CallRecordingResponse>(OpenAPI, { method: 'POST', url: `${base}/${id}/retry`, body: { expected_version: version }, mediaType: 'application/json' }),
   adopt: (id: number, proposalId: number, payload: CallAdoptPayload) => request<CallAdoptionResponse>(OpenAPI, { method: 'POST', url: `${base}/${id}/proposals/${proposalId}/adopt`, body: payload, mediaType: 'application/json' }),
 };
@@ -47,6 +61,7 @@ export const callStateLabel = (state: string, provider?: string | null) => ({ ob
 export const callStageLabel = (stage: string) => ({ download: 'Получение и проверка аудио', transcribe: 'Распознавание речи', structure: 'Разбор договорённостей', proposals: 'Предлагаемые действия' })[stage] || stage;
 export const callErrorLabel = (code: string) => ({
   google_drive_access_denied: 'Google отклонил доступ — переподключите аккаунт',
+  call_trash_failed: 'Не удалось подтвердить перенос оригинала в корзину Google Диска. Карточка сохранена',
   call_drive_not_connected: 'Подключите Google Диск',
   credentials_unreadable: 'Сохранённое подключение временно недоступно',
   credential_encryption_unavailable: 'Хранилище подключений временно недоступно',

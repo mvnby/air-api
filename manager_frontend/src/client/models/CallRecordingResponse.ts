@@ -4,6 +4,8 @@
 /* eslint-disable */
 import type { CallProposalResponse } from './CallProposalResponse';
 export type CallRecordingResponse = {
+    wrong_call_kind?: ('direct' | 'similar' | null);
+    wrong_call_due_at?: (string | null);
     id: number;
     version: number;
     file_id: string;
