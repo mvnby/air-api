@@ -58,7 +58,7 @@ from .errors import ManagedDocumentConflictError
 from .open_contract_basis import resolve_native_basis
 from .party_roles import resolve_party_roles
 from modules.documents.infrastructure.template_source_storage import TemplateSourceStorage
-from modules.documents.domain.roles import PARTY_ROLE_DOCUMENT_TYPES, ROLE_FORMS
+from modules.documents.domain.roles import PARTY_ROLE_DOCUMENT_TYPES, party_role_values
 from .consumer_equipment import resolve_consumer_equipment_defaults
 from modules.documents.domain.waybill_composition import WaybillComposition
 from .logistics_rows import build_logistics_rows, waybill_composition_source
@@ -509,9 +509,7 @@ class DocumentContextBuilder:
 
         if role_type is not None:
             values["document.role_type"] = role_type
-            for prefix, forms in zip(("seller", "customer"), ROLE_FORMS[role_type]):
-                for case in ("nom", "gen", "dat", "acc", "ins", "prep"):
-                    values[f"{prefix}.role_{case}"] = getattr(forms, case).capitalize()
+            values.update(party_role_values(role_type))
 
         conditions = {
             "document.invoice_is_payment_request": (

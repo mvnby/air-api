@@ -1,6 +1,7 @@
 import os
 import logging
 import re
+from uuid import uuid4
 from typing import Dict, Any, List, Optional
 from io import BytesIO
 
@@ -40,6 +41,13 @@ DEFAULT_OAUTH_REDIRECT_URI = LOCAL_GOOGLE_OAUTH_REDIRECT_URI
 
 def get_default_oauth_redirect_uri() -> str:
     return resolve_google_oauth_redirect_uri()
+
+def confirmed_template_copy_id(file_info: dict, template_id: str) -> str:
+    file_id = file_info.get("file_id")
+    if not isinstance(file_id, str) or not file_id.strip() or file_id.strip() == template_id.strip():
+        raise ValueError("Google Drive не подтвердил создание отдельной копии шаблона.")
+    return file_id.strip()
+
 
 class GoogleDocsService:
     def __init__(self):
@@ -589,7 +597,7 @@ class GoogleDocsService:
             new_doc_id = new_file.get('id')
 
             # 2. Условные блоки и замены
-            self.render_conditional_blocks(docs_service, new_doc_id, replacements)
+            revision = self.render_conditional_blocks(docs_service, new_doc_id, replacements)
             requests = []
             for key, value in replacements.items():
                 requests.append({
@@ -600,7 +608,7 @@ class GoogleDocsService:
                 })
             
             if requests:
-                docs_service.documents().batchUpdate(documentId=new_doc_id, body={'requests': requests}).execute()
+                docs_service.documents().batchUpdate(documentId=new_doc_id, body={'requests': requests, **revision}).execute()
 
             # 3. Таблица
             if table_data and len(table_data) > 0:
@@ -673,23 +681,35 @@ class GoogleDocsService:
         
         try:
             docs_service = build('docs', 'v1', credentials=credentials)
-            self.render_conditional_blocks(docs_service, file_id, replacements)
+            revision = self.render_conditional_blocks(docs_service, file_id, replacements)
             
             # Формируем запросы на замену
             requests = []
+            # Google applies replaceAllText requests sequentially. Stage marker-like
+            # CRM values so they cannot become inputs to another replacement.
+            deferred = []
             for key, value in replacements.items():
+                text = str(value) if value is not None else ""
+                replacement = text
+                if any(marker in text for marker in replacements):
+                    replacement = f"__KITLANE_{uuid4().hex}__"
+                    deferred.append({
+                        "replaceAllText": {"containsText": {"text": replacement, "matchCase": True},
+                                           "replaceText": text}
+                    })
                 requests.append({
-                    'replaceAllText': {
-                        'containsText': {'text': key, 'matchCase': True},
-                        'replaceText': str(value) if value is not None else ""
-                    }
+                    "replaceAllText": {"containsText": {"text": key, "matchCase": True},
+                                       "replaceText": replacement}
                 })
-            
+            requests.extend(deferred)
+
             if requests:
                 docs_service.documents().batchUpdate(
-                    documentId=file_id, 
-                    body={'requests': requests}
+                    documentId=file_id,
+                    body={'requests': requests, **revision}
                 ).execute()
+        except ValueError:
+            raise
         except Exception as e:
             raise Exception(f"Google Docs API Error: {str(e)}")
 
@@ -737,7 +757,7 @@ class GoogleDocsService:
         return start, end
 
     @staticmethod
-    def _build_conditional_block_requests(document: Dict[str, Any], replacements: Dict[str, Any]) -> List[Dict[str, Any]]:
+    def _build_conditional_block_requests(document: Dict[str, Any], replacements: Dict[str, Any], *, utf16=False) -> List[Dict[str, Any]]:
         runs = [
             run for run in GoogleDocsService._iter_text_runs(document.get("body", {}).get("content", []))
             if run.get("text") and run.get("start") is not None and run.get("end") is not None
@@ -755,9 +775,14 @@ class GoogleDocsService:
             cursor += len(text)
         full_text = "".join(full_text_parts)
 
-        def doc_index(offset: int) -> int:
+        def doc_index(offset: int, *, end=False) -> int:
             for text_offset, start_index, length in spans:
-                if text_offset <= offset <= text_offset + length:
+                if utf16:
+                    # A table cell boundary can leave a gap between adjacent runs.
+                    inside = text_offset < offset <= text_offset + length if end else text_offset <= offset < text_offset + length
+                    if inside:
+                        return start_index + len(full_text[text_offset:offset].encode("utf-16-le")) // 2
+                elif text_offset <= offset <= text_offset + length:
                     return start_index + (offset - text_offset)
             last_offset, last_start, last_length = spans[-1]
             return last_start + last_length + max(0, offset - (last_offset + last_length))
@@ -790,7 +815,7 @@ class GoogleDocsService:
                         "deleteContentRange": {
                             "range": {
                                 "startIndex": doc_index(start),
-                                "endIndex": doc_index(end),
+                                "endIndex": doc_index(end, end=True),
                             }
                         }
                     })
@@ -799,15 +824,85 @@ class GoogleDocsService:
         requests.sort(key=lambda item: item["deleteContentRange"]["range"]["startIndex"], reverse=True)
         return requests
 
-    def render_conditional_blocks(self, docs_service: Any, file_id: str, replacements: Dict[str, Any]) -> None:
-        document = docs_service.documents().get(documentId=file_id).execute()
-        requests = self._build_conditional_block_requests(document, replacements)
+    @staticmethod
+    def _role_paragraphs(value):
+        if isinstance(value, dict):
+            if "paragraph" in value:
+                yield value["paragraph"].get("elements", [])
+            else:
+                for child in value.values():
+                    yield from GoogleDocsService._role_paragraphs(child)
+        elif isinstance(value, list):
+            for child in value:
+                yield from GoogleDocsService._role_paragraphs(child)
+
+    @staticmethod
+    def _role_stories(tabs):
+        for tab in tabs:
+            tab_id = tab["tabProperties"]["tabId"]
+            content = tab["documentTab"]
+            yield {"tabId": tab_id}, content["body"]
+            for collection in ("headers", "footers", "footnotes"):
+                for segment_id, story in content.get(collection, {}).items():
+                    yield {"tabId": tab_id, "segmentId": segment_id}, story
+            yield from GoogleDocsService._role_stories(tab.get("childTabs", []))
+
+    def _role_conditional_plan(self, document, replacements):
+        from modules.documents.domain.roles import declared_role_edits
+
+        requests = []
+        paragraphs = []
+        if not document.get("tabs"):
+            raise ValueError("Google Docs не вернул вкладки. Проверьте доступ к документу и повторите.")
+        for location, story in self._role_stories(document["tabs"]):
+            deletes = self._build_conditional_block_requests({"body": story}, replacements, utf16=True)
+            ranges = [item["deleteContentRange"]["range"] for item in deletes]
+            for span in ranges:
+                span.update(location)
+            requests.extend(deletes)
+            for runs in self._role_paragraphs(story):
+                parts = []
+                for run in runs:
+                    offset = run.get("startIndex", 0)
+                    for char in run.get("textRun", {}).get("content", ""):
+                        if not any(r["startIndex"] <= offset < r["endIndex"] for r in ranges):
+                            parts.append(char)
+                        offset += len(char.encode("utf-16-le")) // 2
+                paragraphs.append("".join(parts))
+        declared_role_edits(paragraphs, replacements["{{document_role_type}}"])
+        return requests
+
+    def preflight_party_roles(self, file_id: str, replacements: Dict[str, str]) -> None:
+        """Verify visible role declarations on every tab before copying the source."""
+        docs = build("docs", "v1", credentials=self._require_credentials())
+        document = docs.documents().get(documentId=file_id, includeTabsContent=True).execute()
+        self._role_conditional_plan(document, replacements)
+
+    @staticmethod
+    def _role_write_control(document: dict, check_roles: bool) -> dict:
+        if not check_roles:
+            return {}
+        if not document.get("revisionId"):
+            raise ValueError("Не удалось подтвердить версию Google Docs. Откройте доступ на редактирование копии и повторите.")
+        return {"writeControl": {"requiredRevisionId": document["revisionId"]}}
+
+    def render_conditional_blocks(self, docs_service: Any, file_id: str, replacements: Dict[str, Any]) -> dict:
+        check_roles = "{{seller.role_nom}}" in replacements
+        options = {"includeTabsContent": True} if check_roles else {}
+        document = docs_service.documents().get(documentId=file_id, **options).execute()
+        requests = (self._role_conditional_plan(document, replacements) if check_roles
+                    else self._build_conditional_block_requests(document, replacements))
         if requests:
             docs_service.documents().batchUpdate(
                 documentId=file_id,
-                body={"requests": requests},
+                body={"requests": requests, **self._role_write_control(document, check_roles)},
             ).execute()
-    
+            if check_roles:
+                document = docs_service.documents().get(documentId=file_id, **options).execute()
+                if self._role_conditional_plan(document, replacements):
+                    raise ValueError("Условные блоки Google Docs изменились. Проверьте актуальную копию и повторите.")
+        return self._role_write_control(document, check_roles)
+
     def export_file(self, file_id: str, mime_type: str = 'application/pdf') -> BytesIO:
         """
         Экспортирует Google Doc в указанный формат.

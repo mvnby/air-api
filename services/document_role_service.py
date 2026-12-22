@@ -1,11 +1,10 @@
 from __future__ import annotations
 
-from typing import Any, Dict, Iterable, Optional
+from typing import Any, Optional
 
 from models import DocumentRoleType
 from modules.documents.domain.roles import (
-    BUYER_FORMS,
-    SELLER_FORMS,
+    party_role_values,
     ROLE_FORMS,
     ROLE_LABELS,
 )
@@ -50,29 +49,7 @@ class DocumentRoleService:
         return ROLE_LABELS[DocumentRoleService.normalize_role_type(raw)]
 
     @staticmethod
-    def _with_capitalized_forms(words: Iterable[str]) -> list[str]:
-        result: list[str] = []
-        for word in words:
-            result.append(word)
-            result.append(word[:1].upper() + word[1:])
-        return result
-
-    @staticmethod
-    def build_word_replacements(raw_role_type: Optional[Any]) -> Dict[str, str]:
-        role_type = DocumentRoleService.normalize_role_type(raw_role_type)
-        if role_type == DEFAULT_DOCUMENT_ROLE_TYPE:
-            return {}
-
-        seller_target, buyer_target = ROLE_FORMS[role_type]
-        replacements: Dict[str, str] = {}
-        for source, target in zip(
-            DocumentRoleService._with_capitalized_forms(SELLER_FORMS.values()),
-            DocumentRoleService._with_capitalized_forms(seller_target.values()),
-        ):
-            replacements[source] = target
-        for source, target in zip(
-            DocumentRoleService._with_capitalized_forms(BUYER_FORMS.values()),
-            DocumentRoleService._with_capitalized_forms(buyer_target.values()),
-        ):
-            replacements[source] = target
-        return replacements
+    def marker_replacements(raw_role_type: Optional[Any]) -> dict[str, str]:
+        values = party_role_values(DocumentRoleService.normalize_role_type(raw_role_type))
+        return {marker: value for name, value in values.items()
+                for marker in ("{{" + name + "}}", "{{ " + name + " }}")}

@@ -222,5 +222,6 @@ async def prepare_artifact_download(
         tenant_scope=tenant_scope,
         document=document,
         template_storage=template_storage,
+        check_party_roles=False,
     )
     return await asyncio.to_thread(remove_legacy_customer_marker, content)

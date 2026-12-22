@@ -1,5 +1,6 @@
 import pytest
 from datetime import datetime, timedelta
+from unittest.mock import Mock
 from sqlmodel import select
 
 from core.config import settings
@@ -736,13 +737,50 @@ async def test_manager_customer_branch_crud(async_client, db):
     assert branch_after is None
 
 
+@pytest.mark.parametrize("failure", ["preflight", "copy_changed", "source_returned"])
+async def test_open_contract_cleans_only_its_failed_copy(async_client, db, monkeypatch, failure):
+    headers = await _auth_headers(async_client)
+    customer = Customer(tenant_id=1, name="Учебная организация", phone="", type=CustomerType.company)
+    db.add_all([customer, GlobalConfig(key="contract_templates", value=(
+        '[{"id":"source","name":"Сервис","is_open_contract":true,"document_role_type":"executor_customer"}]'
+    ))])
+    await db.commit()
+
+    google = Mock()
+    google.copy_template.return_value = {
+        "file_id": "source" if failure == "source_returned" else "copy", "edit_url": "synthetic-edit-url",
+    }
+    if failure == "preflight":
+        google.preflight_party_roles.side_effect = ValueError("Неоднозначное обозначение стороны")
+    elif failure == "copy_changed":
+        google.replace_placeholders.side_effect = ValueError("Неоднозначное обозначение стороны в копии")
+    monkeypatch.setattr("services.customer_contract_service.get_google_service", lambda: google)
+
+    response = await async_client.post(
+        f"/api/manager/customers/{customer.id}/contracts", headers=headers, json={"template_id": "source"},
+    )
+    assert response.status_code == 400
+    if failure == "copy_changed":
+        google.delete_file.assert_called_once_with("copy")
+    else:
+        google.delete_file.assert_not_called()
+        google.replace_placeholders.assert_not_called()
+    if failure == "preflight":
+        google.copy_template.assert_not_called()
+    assert not (await db.execute(select(CustomerContract))).scalars().all()
+
+
 @pytest.mark.asyncio
 async def test_manager_customer_contract_create_and_dashboard_notice(async_client, db, monkeypatch):
     headers = await _auth_headers(async_client)
     captured = {}
 
     class FakeGoogleService:
+        def preflight_party_roles(self, template_id, replacements):
+            captured["preflight_template"] = template_id
+
         def copy_template(self, template_id, title):
+            assert captured["preflight_template"] == template_id
             captured["template_id"] = template_id
             captured["title"] = title
             return {"file_id": "fake-file-id", "edit_url": "https://docs.google.com/document/d/fake-file-id/edit"}

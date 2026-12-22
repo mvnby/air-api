@@ -81,6 +81,9 @@ async def test_partial_consent_same_card_resolution_separate_and_history(async_c
     tables = []
     class FakeGoogle:
         creds = object()
+        def preflight_party_roles(self, template_id, replacements):
+            pass
+
         def copy_template(self, *args): return {'file_id': 'maintenance-consent-invoice', 'edit_url': 'https://example.invalid/test-only'}
         def replace_placeholders(self, *args): pass
         def _fill_table(self, docs_service, file_id, table_data, has_footer): tables.append(table_data)
