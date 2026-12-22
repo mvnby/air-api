@@ -28,7 +28,6 @@ def build_render_inputs(
     version: DocumentTemplateVersion,
     source: bytes,
     snapshot: dict[str, Any],
-    read_only_preview: bool = False,
 ) -> tuple[RenderTemplateVersion, RenderContext]:
     contract = resolve_native_placeholder_contract(
         source, version.placeholder_schema or {}
@@ -92,11 +91,8 @@ def build_render_inputs(
             )
     snapshot_conditions = snapshot.get("conditions")
     snapshot_tables = snapshot.get("table_rows", {})
-    meta = snapshot.get("meta") or {}
-    # Historical read-only previews retain literal declarations from their pinned template.
-    strict_roles = not read_only_preview or bool(meta.get("party_role_marker_version"))
     context = RenderContext(
-        document_role_type=meta.get("document_role_type") if strict_roles else None,
+        document_role_type=(snapshot.get("meta") or {}).get("document_role_type"),
         values={field: snapshot_values.get(field, "") for field in field_catalog},
         conditions=_condition_values(condition_catalog, snapshot_conditions),
         table_rows={

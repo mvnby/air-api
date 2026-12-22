@@ -814,14 +814,37 @@ class GoogleDocsService:
     def _role_paragraphs(value):
         if isinstance(value, dict):
             if "paragraph" in value:
-                yield "".join(item.get("textRun", {}).get("content", "")
-                              for item in value["paragraph"].get("elements", []))
+                yield value["paragraph"].get("elements", [])
             else:
                 for child in value.values():
                     yield from GoogleDocsService._role_paragraphs(child)
         elif isinstance(value, list):
             for child in value:
                 yield from GoogleDocsService._role_paragraphs(child)
+
+    def preflight_party_roles(self, file_id: str, replacements: Dict[str, str]) -> None:
+        """Verify visible role declarations on the source before creating a Drive copy."""
+        from modules.documents.domain.roles import declared_role_edits
+
+        docs = build("docs", "v1", credentials=self._require_credentials())
+        document = docs.documents().get(documentId=file_id).execute()
+        deleted = [item["deleteContentRange"]["range"]
+                   for item in self._build_conditional_block_requests(document, replacements)]
+        paragraphs = []
+        for runs in self._role_paragraphs(document.get("body", {})):
+            parts = []
+            for run in runs:
+                text = run.get("textRun", {}).get("content", "")
+                offset = run.get("startIndex", 0)
+                for char in text:
+                    if not any(r["startIndex"] <= offset < r["endIndex"] for r in deleted):
+                        parts.append(char)
+                    offset += len(char.encode("utf-16-le")) // 2
+            paragraphs.append("".join(parts))
+        for collection in ("headers", "footers", "footnotes"):
+            for runs in self._role_paragraphs(document.get(collection, {})):
+                paragraphs.append("".join(run.get("textRun", {}).get("content", "") for run in runs))
+        declared_role_edits(paragraphs, replacements["{{document_role_type}}"])
 
     def render_conditional_blocks(self, docs_service: Any, file_id: str, replacements: Dict[str, Any]) -> None:
         document = docs_service.documents().get(documentId=file_id).execute()
@@ -835,10 +858,34 @@ class GoogleDocsService:
         if "{{seller.role_nom}}" in replacements:
             if requests:
                 document = docs_service.documents().get(documentId=file_id).execute()
-            from modules.documents.domain.roles import check_declared_party_roles
-            role_type = replacements["{{document_role_type}}"]
-            for paragraph in self._role_paragraphs(document):
-                check_declared_party_roles(paragraph, role_type)
+            from modules.documents.domain.roles import declared_role_edits
+            stories = [(None, document.get("body", {}))]
+            for collection in ("headers", "footers", "footnotes"):
+                stories.extend(document.get(collection, {}).items())
+            located = [(segment, runs) for segment, story in stories for runs in self._role_paragraphs(story)]
+            paragraphs = [runs for _, runs in located]
+            texts = ["".join(run.get("textRun", {}).get("content", "") for run in runs) for runs in paragraphs]
+            edits = declared_role_edits(texts, replacements["{{document_role_type}}"])
+            requests = []
+            for (segment, runs), text, spans in reversed(list(zip(located, texts, edits))):
+                if not spans:
+                    continue
+                if any("textRun" not in run or "startIndex" not in run for run in runs):
+                    raise ValueError("Проверьте разметку ролей в шаблоне Google Docs")
+                base = runs[0]["startIndex"]
+                for start, end, value in reversed(spans):
+                    left = base + len(text[:start].encode("utf-16-le")) // 2
+                    right = base + len(text[:end].encode("utf-16-le")) // 2
+                    location = {"segmentId": segment} if segment else {}
+                    requests.extend([
+                        {"deleteContentRange": {"range": {**location, "startIndex": left, "endIndex": right}}},
+                        {"insertText": {"location": {**location, "index": left}, "text": value}},
+                    ])
+            if requests:
+                docs_service.documents().batchUpdate(documentId=file_id, body={
+                    "requests": requests,
+                    "writeControl": {"requiredRevisionId": document["revisionId"]},
+                }).execute()
 
     def export_file(self, file_id: str, mime_type: str = 'application/pdf') -> BytesIO:
         """

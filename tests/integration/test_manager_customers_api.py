@@ -742,7 +742,11 @@ async def test_manager_customer_contract_create_and_dashboard_notice(async_clien
     captured = {}
 
     class FakeGoogleService:
+        def preflight_party_roles(self, template_id, replacements):
+            captured["preflight_template"] = template_id
+
         def copy_template(self, template_id, title):
+            assert captured["preflight_template"] == template_id
             captured["template_id"] = template_id
             captured["title"] = title
             return {"file_id": "fake-file-id", "edit_url": "https://docs.google.com/document/d/fake-file-id/edit"}

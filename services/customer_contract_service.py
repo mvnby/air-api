@@ -303,14 +303,14 @@ class CustomerContractService:
         )
 
         title = f"Открытый договор {number} {customer.name}"
-        file_info = get_google_service().copy_template(template_id, title)
+        replacements = {**DocumentRoleService.marker_replacements(contract.document_role_type),
+                        **CustomerContractService._build_replacements(customer, contract)}
+        google = get_google_service()
+        google.preflight_party_roles(template_id, replacements)
+        file_info = google.copy_template(template_id, title)
         contract.google_file_id = file_info["file_id"]
         contract.google_edit_url = file_info["edit_url"]
-        get_google_service().replace_placeholders(
-            contract.google_file_id,
-            {**DocumentRoleService.marker_replacements(contract.document_role_type),
-             **CustomerContractService._build_replacements(customer, contract)},
-        )
+        google.replace_placeholders(contract.google_file_id, replacements)
 
         session.add(contract)
         await session.commit()

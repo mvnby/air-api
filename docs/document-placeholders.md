@@ -74,9 +74,12 @@ In template settings, **Названия сторон → По тексту ша
 recognition. An explicit pair sets the template fallback. Ordinary role words
 in clauses, names and requisites keep their original spelling. New drafts check
 literal party headings and declarations in the active branches against the
-selected pair. When these disagree, revise the template and mark each party
-designation explicitly. Read-only previews of earlier snapshots preserve their
-pinned template wording. Issued artifacts retain their saved bytes.
+selected pair. Where both parties have formal quoted definitions, their quoted
+references follow the selected pair and grammatical case. An unquoted use of
+a changing defined term requires a compatible template or an explicit case
+marker in a new template version. Selection readiness and draft creation check
+before saving. Unmaterialized previews and issuance use the same projection.
+Previously materialized copies and issued files retain their saved text.
 
 For variable party names, use `{{ seller.role_nom }}` and
 `{{ customer.role_nom }}`. The suffixes `gen`, `dat`, `acc`, `ins`, and `prep`

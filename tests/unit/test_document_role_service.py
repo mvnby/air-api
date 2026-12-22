@@ -65,3 +65,44 @@ def test_google_checks_projected_conditional_declaration(visible):
     else:
         service.render_conditional_blocks(api, "fixture", replacements)
         assert "Продавец" not in text
+
+
+def test_legacy_preflight_rejects_ambiguous_reference_without_writing(monkeypatch):
+    from unittest.mock import MagicMock
+    from services.google_service import GoogleDocsService
+    from tests.unit.test_document_conditionals import _doc
+
+    service = GoogleDocsService.__new__(GoogleDocsService)
+    monkeypatch.setattr(service, "_require_credentials", lambda: object())
+    api = MagicMock()
+    monkeypatch.setattr("services.google_service.build", lambda *args, **kwargs: api)
+    text = 'далее — “Исполнитель”, далее — “Заказчик”. Работу принимает Заказчик.'
+    api.documents().get.return_value.execute.return_value = _doc(text)
+    with pytest.raises(ValueError, match="Неоднозначное"):
+        service.preflight_party_roles("synthetic", {"{{document_role_type}}": "seller_buyer"})
+    api.documents().batchUpdate.assert_not_called()
+    api.files().copy.assert_not_called()
+
+
+def test_google_rewrites_only_defined_quoted_spans_at_exact_revision():
+    from unittest.mock import MagicMock
+    from services.google_service import GoogleDocsService
+    from tests.unit.test_document_conditionals import _doc
+
+    text = 'далее — “Исполнитель”, далее — “Заказчик”. “Исполнителем” сохранена гарантия продавца.'
+    service = GoogleDocsService.__new__(GoogleDocsService)
+    api = MagicMock()
+    api.documents().get.return_value.execute.return_value = {**_doc(text), "revisionId": "r1"}
+    service.render_conditional_blocks(api, "synthetic", {"{{seller.role_nom}}": "Продавец",
+                                                         "{{document_role_type}}": "seller_buyer"})
+    body = api.documents().batchUpdate.call_args.kwargs["body"]
+    assert body["writeControl"] == {"requiredRevisionId": "r1"}
+    for op in body["requests"]:
+        if "insertText" in op:
+            edit = op["insertText"]
+            index = edit["location"]["index"] - 1
+            text = text[:index] + edit["text"] + text[index:]
+        else:
+            span = op["deleteContentRange"]["range"]
+            text = text[:span["startIndex"] - 1] + text[span["endIndex"] - 1:]
+    assert text == 'далее — “Продавец”, далее — “Покупатель”. “Продавцом” сохранена гарантия продавца.'

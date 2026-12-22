@@ -567,7 +567,6 @@ class DocumentContextBuilder:
                 "business_role": business_role,
                 "document_role_type": role_type,
                 "document_role_source": role_source,
-                "party_role_marker_version": 1,
                 "issue_city": issue_city,
                 "draft_parameters": {
                     "business_terms": json_terms(resolved_business_terms),

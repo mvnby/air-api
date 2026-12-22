@@ -295,6 +295,7 @@ class ManagedDocumentService:
             version=version,
             template_storage=template_storage,
             document_type=selection.document_type,
+            check_party_roles=True,
         )
         if readiness["checked"]:
             snapshot["meta"]["customer_readiness"] = readiness

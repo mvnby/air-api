@@ -27,7 +27,7 @@ from .docx_conditions import DocxConditionProcessor, iter_section_story_areas
 from .docx_form_fields import flatten_legacy_form_fields
 from .docx_content_controls import iter_story_roots, unwrap_content_controls
 from .line_text import parse_line_text
-from modules.documents.domain.roles import check_declared_party_roles
+from modules.documents.domain.roles import declared_role_edits
 from modules.documents.domain.offer_terms import OFFER_BLOCKS
 
 
@@ -308,6 +308,16 @@ class NativeDocxRenderer:
             )
         return TemplateValidationResult(tuple(issues))
 
+    def _party_role_projection(self, document, role_type):
+        paragraphs = [paragraph for paragraph, _, _ in self._iter_paragraphs(document)]
+        texts = ["".join(node.text or "" for node in p._p.iter(qn("w:t"))) for p in paragraphs]
+        return zip(paragraphs, declared_role_edits(texts, role_type))
+
+    def check_party_roles(self, source, conditions, role_type):
+        document = _load_document(flatten_legacy_form_fields(source))
+        DocxConditionProcessor().render(document, conditions)
+        self._party_role_projection(document, role_type)
+
     def render(self, template: DocumentTemplateVersion, context: RenderContext):
         validation = self.validate(template, context)
         if not validation.is_valid:
@@ -320,8 +330,18 @@ class NativeDocxRenderer:
         document = _load_document(flatten_legacy_form_fields(template.source))
         DocxConditionProcessor().render(document, context.conditions)
         if context.document_role_type is not None:
-            for paragraph, _, _ in self._iter_paragraphs(document):
-                check_declared_party_roles(paragraph.text, context.document_role_type)
+            for paragraph, edits in self._party_role_projection(document, context.document_role_type):
+                nodes = list(paragraph._p.iter(qn("w:t")))
+                for start, end, value in reversed(edits):
+                    offset = 0
+                    for node in nodes:
+                        text = node.text or ""
+                        stop = offset + len(text)
+                        if start < stop and offset < end:
+                            prefix = text[:max(0, start - offset)]
+                            suffix = text[max(0, end - offset):]
+                            self._set_text(node, prefix + (value if offset <= start else "") + suffix)
+                        offset = stop
         rendered_rows = set()
         for table, _ in self._iter_tables(document):
             rendered_rows.update(self._render_table_blocks(table, template.table_blocks, context))

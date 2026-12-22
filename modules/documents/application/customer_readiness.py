@@ -148,11 +148,14 @@ def require_issue_readiness(readiness: dict) -> dict:
 
 
 async def source_customer_readiness(
-    snapshot, *, template, version, template_storage, document_type
+    snapshot, *, template, version, template_storage, document_type, check_party_roles=False
 ):
     if document_type in {"tn2", "ttn1"}:
         check_waybill_tax_profile(snapshot, version.placeholder_schema, document_type)
-    if not _checks_customer_fields(snapshot, document_type):
+    from modules.documents.domain.roles import PARTY_ROLE_DOCUMENT_TYPES
+    role = (snapshot.get("meta") or {}).get("document_role_type")
+    verify_roles = check_party_roles and role and document_type in PARTY_ROLE_DOCUMENT_TYPES and template_storage
+    if not verify_roles and not _checks_customer_fields(snapshot, document_type):
         return {"checked": False, "missing_fields": [], "can_issue": True}
     if template_storage is None:
         raise ManagedDocumentConflictError(
@@ -166,6 +169,13 @@ async def source_customer_readiness(
         filename=str(version.source_filename or "template.docx"),
         checksum_sha256=version.checksum_sha256,
     )
+    if verify_roles:
+        from modules.documents.infrastructure.renderers import NativeDocxRenderer
+        try:
+            await asyncio.to_thread(NativeDocxRenderer().check_party_roles, source,
+                                    snapshot.get("conditions") or {}, role)
+        except ValueError as exc:
+            raise ManagedDocumentConflictError(str(exc)) from exc
     return await asyncio.to_thread(
         snapshot_customer_readiness,
         snapshot,
@@ -254,6 +264,7 @@ async def check_selection_readiness(
         version=version,
         template_storage=template_storage,
         document_type=selection.document_type,
+        check_party_roles=True,
     )
     return {**readiness, "template_id": template.id, "template_version_id": version.id,
             "offer_terms": snapshot["meta"].get("offer_terms"),

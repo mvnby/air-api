@@ -154,21 +154,18 @@ def test_native_skips_hidden_heading_and_preserves_marker_like_table_data():
     assert rendered.tables[0].cell(0, 0).text == "ООО {{ seller.role_nom }}"
 
 
-def test_historical_snapshot_with_role_keeps_literal_preview_but_new_draft_checks_declarations():
-    from modules.documents.application.artifact_helpers import build_render_inputs
+def test_declared_quoted_references_follow_frozen_basis():
+    d = Document()
+    d.add_paragraph('далее — “Исполнитель”, далее — “Заказчик”')
+    d.add_paragraph('“Исполнителем” выполнены работы “Заказчику”. Сохраняется гарантия продавца.')
+    template = DocumentTemplateVersion(template_key='act', version=1, source=source_bytes(d), field_catalog=frozenset())
+    result = NativeDocxRenderer().render(template, RenderContext(values={}, document_role_type='seller_buyer'))
+    assert Document(BytesIO(result.content)).paragraphs[1].text == '“Продавцом” выполнены работы “Покупателю”. Сохраняется гарантия продавца.'
 
-    doc = Document()
-    doc.add_paragraph('Продавец — Покупатель')
-    source = source_bytes(doc)
-    args = dict(template=SimpleNamespace(id=1, doc_type='contract'),
-                version=SimpleNamespace(version=1, source_filename='contract.docx', placeholder_schema={}),
-                source=source)
-    snapshot = {'meta': {'document_role_type': 'executor_customer'}, 'values': {}}
-    renderer = NativeDocxRenderer()
-    preview = renderer.render(*build_render_inputs(**args, snapshot=snapshot, read_only_preview=True))
-    assert Document(BytesIO(preview.content)).paragraphs[0].text == 'Продавец — Покупатель'
-    with pytest.raises(ValueError, match='Замените объявление'):
-        renderer.render(*build_render_inputs(**args, snapshot=snapshot))
-    snapshot['meta']['party_role_marker_version'] = 1
-    with pytest.raises(ValueError, match='Замените объявление'):
-        renderer.render(*build_render_inputs(**args, snapshot=snapshot, read_only_preview=True))
+
+@pytest.mark.parametrize('literal', ['ООО «Исполнитель»', 'товар “Заказчик”'])
+def test_quoted_company_or_product_name_cannot_be_treated_as_a_contractual_reference(literal):
+    from modules.documents.domain.roles import declared_role_edits
+
+    with pytest.raises(ValueError, match='название организации или товара'):
+        declared_role_edits(['далее — “Исполнитель”, далее — “Заказчик”', literal], 'seller_buyer')

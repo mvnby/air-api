@@ -76,3 +76,49 @@ def check_declared_party_roles(text: str, role_type: str) -> None:
     if declared - allowed:
         raise ValueError("Обозначение стороны в шаблоне расходится с выбранными ролями. "
                          "Замените объявление или заголовок на {{ seller.role_nom }} или {{ customer.role_nom }}.")
+
+_QUOTED_WORD = re.compile(r'[«“„"]([А-ЯЁа-яё]+)[»”“"]')
+
+
+_NAMED_LITERAL = re.compile(
+    r"(?:\b(?:ооо|оао|зао|ао|ип|оодо|уп|чуп|фирм\w*|компани\w*|организаци\w*|"
+    r"товар\w*|бренд\w*|модел\w*|издели\w*|марки|названи\w*|наименовани\w*)\s*[:—–-]?\s*)$",
+    re.IGNORECASE,
+)
+
+
+def declared_role_edits(paragraphs: list[str], role_type: str):
+    """Relabel quoted defined terms only when both parties have formal definitions."""
+    definitions = {match[1].casefold() for text in paragraphs for match in _DECLARED_ROLE.finditer(text)}
+    sources = [pair for pair in ROLE_FORMS.values() if {forms.nom for forms in pair} == definitions]
+    replacements = {}
+    if len(sources) == 1:
+        for old, new in zip(sources[0], ROLE_FORMS[role_type]):
+            if old != new:
+                replacements.update(zip(old.values(), new.values()))
+    result = []
+    for text in paragraphs:
+        edits = []
+        for match in _QUOTED_WORD.finditer(text):
+            original = match[1]
+            replacement = replacements.get(original.casefold())
+            if replacement:
+                if _NAMED_LITERAL.search(text[:match.start()]):
+                    raise ValueError("Неоднозначное название организации или товара в кавычках. "
+                                     "Выберите шаблон для ролей основания или обозначьте стороны падежными полями.")
+                if original.isupper():
+                    replacement = replacement.upper()
+                elif original.istitle():
+                    replacement = replacement.capitalize()
+                edits.append((*match.span(1), replacement))
+        projected = text
+        for start, end, replacement in reversed(edits):
+            projected = projected[:start] + replacement + projected[end:]
+        check_declared_party_roles(projected, role_type)
+        # A remaining unquoted reference to a changing defined term could name
+        # a contractual duty. Do not reinterpret it or emit a conflicting act.
+        if any(word.casefold() in replacements for word in re.findall(r'[А-Яа-яЁё]+', projected)):
+            raise ValueError("Неоднозначное обозначение стороны. Выберите шаблон для ролей основания "
+                             "или замените ссылки на стороны падежными полями в новой версии шаблона.")
+        result.append(edits)
+    return result

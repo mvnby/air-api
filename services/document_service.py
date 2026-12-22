@@ -1237,11 +1237,6 @@ class DocumentService:
                 # Google Docs документ
                 # 4. Копируем шаблон в Google Drive
                 google_service = get_google_service()
-                file_info = google_service.copy_template(template_id, title)
-                file_id = file_info['file_id']
-                edit_url = file_info['edit_url']
-
-                # 6. Заменяем плейсхолдеры в документе
                 if doc_type in {"contract", "offer", "act", "invoice"} and strategy.order:
                     role_type = replacements.get("{{document_role_type}}") or DocumentRoleService.effective_role_type(strategy.order)
                     replacements = {
@@ -1249,6 +1244,12 @@ class DocumentService:
                         **replacements,
                         "{{document_role_type}}": role_type,
                     }
+                    google_service.preflight_party_roles(template_id, replacements)
+                file_info = google_service.copy_template(template_id, title)
+                file_id = file_info['file_id']
+                edit_url = file_info['edit_url']
+
+                # 6. Заменяем плейсхолдеры в документе
                 google_service.replace_placeholders(file_id, replacements)
 
                 # 7. Заполняем таблицу (если есть данные)

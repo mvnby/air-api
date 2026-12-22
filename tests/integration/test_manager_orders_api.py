@@ -46,6 +46,11 @@ async def _auth_headers(async_client):
     return {"Authorization": f"Bearer {token}"}
 
 
+class _GoogleRolePreflightStub:
+    def preflight_party_roles(self, template_id, replacements):
+        pass
+
+
 @pytest.mark.asyncio
 async def test_manager_scenario_catalog_and_create_without_comment(async_client, db):
     customer = Customer(tenant_id=1, name="Клиент обслуживания", phone="")
@@ -838,7 +843,7 @@ async def test_manager_order_contract_selection_and_act_guard(async_client, db, 
 
     captured_replacements = []
 
-    class _FakeGoogleService:
+    class _FakeGoogleService(_GoogleRolePreflightStub):
         def copy_template(self, template_id, title):
             return {
                 "file_id": f"fake-{len(captured_replacements) + 1}",
@@ -977,6 +982,9 @@ async def test_manager_order_act_generation_can_be_scoped_to_object_and_service_
     class _FakeGoogleService:
         creds = object()
 
+        def preflight_party_roles(self, template_id, replacements):
+            pass
+
         def copy_template(self, template_id, title):
             return {
                 "file_id": "scoped-act-file",
@@ -1052,7 +1060,7 @@ async def test_manager_document_roles_from_template_contract_and_order_override(
 
     captured_replacements = []
 
-    class _FakeGoogleService:
+    class _FakeGoogleService(_GoogleRolePreflightStub):
         def copy_template(self, template_id, title):
             return {
                 "file_id": f"role-fake-{len(captured_replacements) + 1}",
@@ -1851,6 +1859,9 @@ async def test_manager_order_offer_generation_uses_requested_proposal_and_create
     class _FakeGoogleService:
         creds = object()
 
+        def preflight_party_roles(self, template_id, replacements):
+            pass
+
         def copy_template(self, template_id, title):
             index = len(table_captures) + 1
             return {
@@ -2213,7 +2224,7 @@ async def test_legacy_google_contract_does_not_reuse_void_native_document(async_
 
     copies = []
 
-    class _FakeGoogleService:
+    class _FakeGoogleService(_GoogleRolePreflightStub):
         def copy_template(self, template_id, title):
             copies.append((template_id, title))
             return {
@@ -2375,7 +2386,7 @@ async def test_manager_order_act_can_use_invoice_as_base_document(async_client, 
 
     captured = {}
 
-    class _FakeGoogleService:
+    class _FakeGoogleService(_GoogleRolePreflightStub):
         def copy_template(self, template_id, title):
             captured["template_id"] = template_id
             captured["title"] = title
@@ -2901,7 +2912,7 @@ async def test_manager_order_requires_selected_base_document_when_multiple_exist
     await db.commit()
     await db.refresh(invoice_b)
 
-    class _FakeGoogleService:
+    class _FakeGoogleService(_GoogleRolePreflightStub):
         def copy_template(self, template_id, title):
             return {"file_id": "fake-act-selected", "edit_url": "https://docs.google.com/document/d/fake-act-selected/edit"}
 
@@ -2956,7 +2967,7 @@ async def test_manager_order_closing_doc_keeps_open_contract_base_after_order_co
 
     captured = {}
 
-    class _FakeGoogleService:
+    class _FakeGoogleService(_GoogleRolePreflightStub):
         def copy_template(self, template_id, title):
             return {"file_id": "fake-act-open-contract", "edit_url": "https://docs.google.com/document/d/fake-act-open-contract/edit"}
 
@@ -3083,7 +3094,7 @@ async def test_manager_order_generate_defect_act_placeholders(async_client, db, 
 
     captured = {}
 
-    class _FakeGoogleService:
+    class _FakeGoogleService(_GoogleRolePreflightStub):
         def copy_template(self, template_id, title):
             captured["template_id"] = template_id
             captured["title"] = title
@@ -3163,7 +3174,7 @@ async def test_manager_order_generate_defect_act_from_structured_repair_meta(asy
 
     captured = {}
 
-    class _FakeGoogleService:
+    class _FakeGoogleService(_GoogleRolePreflightStub):
         def copy_template(self, template_id, title):
             return {"file_id": "fake-defect-act", "edit_url": "https://docs.google.com/document/d/fake-defect-act/edit"}
 
@@ -3208,7 +3219,7 @@ async def test_manager_order_generate_document_applies_draft_conditions_atomical
 
     captured = {}
 
-    class _FakeGoogleService:
+    class _FakeGoogleService(_GoogleRolePreflightStub):
         def copy_template(self, template_id, title):
             return {"file_id": "fake-atomic-defect-act", "edit_url": "https://docs.google.com/document/d/fake/edit"}
 
@@ -3258,7 +3269,7 @@ async def test_manager_order_generate_document_with_draft_conditions_recreates_e
 
     captured = {"copies": 0}
 
-    class _FakeGoogleService:
+    class _FakeGoogleService(_GoogleRolePreflightStub):
         def copy_template(self, template_id, title):
             captured["copies"] += 1
             return {
@@ -3312,7 +3323,7 @@ async def test_manager_order_generate_document_rolls_back_draft_conditions_on_fa
         await setup_session.commit()
         order_id = order.id
 
-    class _FailingGoogleService:
+    class _FailingGoogleService(_GoogleRolePreflightStub):
         def copy_template(self, template_id, title):
             raise RuntimeError("google unavailable")
 
@@ -3370,6 +3381,9 @@ async def test_manager_order_generate_document_cleans_google_file_after_replace_
     class _FailingAfterCopyGoogleService:
         def __init__(self):
             self.deleted_files = []
+
+        def preflight_party_roles(self, template_id, replacements):
+            pass
 
         def copy_template(self, template_id, title):
             return {"file_id": "orphan-candidate", "edit_url": "https://docs.google.com/document/d/orphan-candidate/edit"}
@@ -3439,7 +3453,7 @@ async def test_manager_order_defect_act_prefers_official_complaint_for_technical
 
     captured = {}
 
-    class _FakeGoogleService:
+    class _FakeGoogleService(_GoogleRolePreflightStub):
         def copy_template(self, template_id, title):
             captured["template_id"] = template_id
             captured["title"] = title

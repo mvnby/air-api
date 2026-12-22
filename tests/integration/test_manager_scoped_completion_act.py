@@ -56,6 +56,8 @@ async def seed_completion(db, private):
     )
     doc = Document()
     doc.add_paragraph("Акт № {{ document.official_full_number }}")
+    doc.add_paragraph('далее — “Исполнитель”, далее — “Заказчик”')
+    doc.add_paragraph('“Исполнителем” переданы работы “Заказчику”.')
     doc.add_paragraph("Объекты: {{ order.object_address }}")
     doc.add_paragraph("Договор № {{ basis.number }}")
     table = doc.add_table(rows=1, cols=1)
@@ -78,6 +80,10 @@ async def test_scoped_completion_prints_all_sites_and_refuses_second_issue(async
     monkeypatch.setattr(settings, "SERVICE_ATTACHMENT_LOCAL_DIR", str(tmp_path))
     private = LocalPrivateAttachmentStorage(tmp_path)
     order, issuer, proposal, contract, sites, template_storage, headers = await seed_completion(db, private)
+    contract.render_snapshot = {**(contract.render_snapshot or {}), "meta": {
+        **((contract.render_snapshot or {}).get("meta") or {}), "document_role_type": "seller_buyer"}}
+    db.add(contract)
+    await db.commit()
     path = f"/api/manager/orders/{order.id}/completion-acts"
     source = await async_client.get(path + "/source", headers=headers, params={"proposal_id": proposal.id})
     assert source.status_code == 200, source.text
@@ -85,7 +91,7 @@ async def test_scoped_completion_prints_all_sites_and_refuses_second_issue(async
         "idempotency_key": str(uuid4()), "site_ids": [row.id for row in sites], "proposal_id": proposal.id,
         "expected_proposal_version": source.json()["proposal_version"], "legal_entity_id": issuer.id,
         "base_document_id": contract.id, "issue_date": "2026-11-20", "issue_city": "Витебск",
-        "document_role_type": "executor_customer", "act_terms": {"claims_status": "none"},
+        "act_terms": {"claims_status": "none"},
     }
     stale = await async_client.post(path, headers=headers, json={**command, "expected_proposal_version": "0" * 64})
     assert stale.status_code == 409
@@ -113,6 +119,7 @@ async def test_scoped_completion_prints_all_sites_and_refuses_second_issue(async
     issued = await ManagedDocumentService.issue(db, document_id=draft_id, **issue_args)
     saved = next(item for item in issued.artifacts if item.kind == "rendered_docx")
     doc = Document(BytesIO(await artifact_storage.read(ManagedDocumentService.stored_artifact(saved))))
+    assert any(p.text == '“Продавцом” переданы работы “Покупателю”.' for p in doc.paragraphs)
     object_paragraph = next(item.text for item in doc.paragraphs if item.text.startswith("Объекты:"))
     assert all(row.address in object_paragraph for row in sites)
     assert any(contract.number in paragraph.text for paragraph in doc.paragraphs)
