@@ -124,6 +124,7 @@ class ManagedDocumentDraftPreviewService:
                 version=version,
                 source=source,
                 snapshot=snapshot,
+                read_only_preview=True,
             )
             rendered = await asyncio.to_thread(NativeDocxRenderer().render, render_template, render_context)
             rendered_docx = rendered.content

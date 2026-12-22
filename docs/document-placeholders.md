@@ -71,14 +71,14 @@ uses order settings, a template override or an unambiguous pair found in its
 text, then the contract scenario/default seller-buyer pair.
 
 In template settings, **Названия сторон → По тексту шаблона** preserves automatic
-recognition; an explicit pair sets the template fallback. Literal role words
-are replaced in all six Russian cases, including capitalized and uppercase
-forms, across body paragraphs, tables, headers and footers. Replacement occurs
-before inserting names, requisites and line items, preserving their values and
-Word formatting. Existing snapshots without party-role metadata retain their
-previous rendering. B2C order-acts and regulated TN-2/TTN-1 labels are unchanged.
+recognition. An explicit pair sets the template fallback. Ordinary role words
+in clauses, names and requisites keep their original spelling. New drafts check
+literal party headings and declarations in the active branches against the
+selected pair. When these disagree, revise the template and mark each party
+designation explicitly. Read-only previews of earlier snapshots preserve their
+pinned template wording. Issued artifacts retain their saved bytes.
 
-For precise placement, templates may instead use `{{ seller.role_nom }}` and
+For variable party names, use `{{ seller.role_nom }}` and
 `{{ customer.role_nom }}`. The suffixes `gen`, `dat`, `acc`, `ins`, and `prep`
 provide the other cases; `{{ document.role_type }}` exposes the frozen pair code.
 

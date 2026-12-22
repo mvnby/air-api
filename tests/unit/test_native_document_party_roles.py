@@ -152,3 +152,23 @@ def test_native_skips_hidden_heading_and_preserves_marker_like_table_data():
     assert [p.text for p in rendered.paragraphs if p.text] == ["Исполнитель"]
     assert rendered.paragraphs[0].runs[0].bold and rendered.paragraphs[0].style.name == "Heading 2"
     assert rendered.tables[0].cell(0, 0).text == "ООО {{ seller.role_nom }}"
+
+
+def test_historical_snapshot_with_role_keeps_literal_preview_but_new_draft_checks_declarations():
+    from modules.documents.application.artifact_helpers import build_render_inputs
+
+    doc = Document()
+    doc.add_paragraph('Продавец — Покупатель')
+    source = source_bytes(doc)
+    args = dict(template=SimpleNamespace(id=1, doc_type='contract'),
+                version=SimpleNamespace(version=1, source_filename='contract.docx', placeholder_schema={}),
+                source=source)
+    snapshot = {'meta': {'document_role_type': 'executor_customer'}, 'values': {}}
+    renderer = NativeDocxRenderer()
+    preview = renderer.render(*build_render_inputs(**args, snapshot=snapshot, read_only_preview=True))
+    assert Document(BytesIO(preview.content)).paragraphs[0].text == 'Продавец — Покупатель'
+    with pytest.raises(ValueError, match='Замените объявление'):
+        renderer.render(*build_render_inputs(**args, snapshot=snapshot))
+    snapshot['meta']['party_role_marker_version'] = 1
+    with pytest.raises(ValueError, match='Замените объявление'):
+        renderer.render(*build_render_inputs(**args, snapshot=snapshot, read_only_preview=True))
