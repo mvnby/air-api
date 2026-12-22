@@ -20,6 +20,7 @@ from .participant_statement_schemas import ParticipantStatementPayload
 from services.envelope_branding_service import EnvelopeBranding
 from modules.documents.domain.contract_amendment import ContractAmendmentTerms
 from modules.documents.domain.tax_profile import IssuerTaxProfile
+from modules.documents.domain.offer_term_profiles import IssuerOfferTermProfiles
 from modules.documents.domain.offer_terms import OfferDetails, OfferTermsPatch, SavedOfferDetails, SavedOfferTerms
 
 
@@ -37,7 +38,7 @@ NATIVE_DOCUMENT_TYPE_PATTERN = (
 )
 
 
-class DocumentLegalEntityRequisites(BaseModel):
+class DocumentLegalEntityRequisites(IssuerOfferTermProfiles):
     model_config = ConfigDict(extra="forbid")
 
     legal_address: str | None = Field(default=None, max_length=500)
@@ -108,7 +109,7 @@ class DocumentLegalEntityUpdatePayload(BaseModel):
     status: str | None = Field(default=None, pattern="^(active|disabled)$")
 
 
-class DocumentLegalEntityRequisitesItem(BaseModel):
+class DocumentLegalEntityRequisitesItem(IssuerOfferTermProfiles):
     """Response shape keeps legacy free-form requisites while typing tax_profile."""
 
     model_config = ConfigDict(extra="allow")

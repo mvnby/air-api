@@ -21,6 +21,39 @@ const mountEditor = async (selected = document) => {
 };
 
 describe('saved draft parameters', () => {
+  it('previews applicable profile blocks, preserves agreed wording and submits explicit overrides against the saved revision', async () => {
+    const base = { mode: 'default' as const, source: 'scenario' as const, text: 'Типовой текст', default_text: 'Типовой текст', default_source: 'scenario' as const };
+    vi.spyOn(ManagerDocumentSystemService, 'getManagerOfferTermProfiles').mockResolvedValue({ profiles: [
+      { key: 'mixed_payment', label: 'Частичная предоплата', blocks: { payment: 'Часть авансом', special: 'Условие из набора', delivery: 'Новое условие' } },
+    ] });
+    vi.mocked(ManagerDocumentSystemService.getManagerManagedDocumentDraftParameters).mockResolvedValue({
+      issue_date: '2026-10-09', revision: 'a'.repeat(64), has_editable_copy: false, template_version_id: 3,
+      offer_terms: { payment: base, performance: base, special: base, introduction: base,
+        delivery: { ...base, text: 'Срок согласован', default_text: 'Срок согласован', source: 'saved_commercial_terms' } },
+    });
+    const wrapper = await mountEditor({ ...document, doc_type: 'offer', legal_entity_id: 5 });
+    await wrapper.get('[data-testid="offer-term-profile"]').setValue('mixed_payment');
+    expect(wrapper.text()).toContain('Часть авансом');
+    const paymentMode = wrapper.get('[data-testid="offer-mode-payment"]');
+    await paymentMode.setValue('default');
+    expect(wrapper.text()).not.toContain('Часть авансом');
+    await paymentMode.setValue('hidden');
+    expect(wrapper.find('[data-testid="offer-text-payment"]').exists()).toBe(false);
+    await paymentMode.setValue('profile');
+    expect(wrapper.text()).toContain('Часть авансом');
+    expect(wrapper.text()).toContain('Срок согласован');
+    expect(wrapper.text()).not.toContain('Новое условие');
+    await wrapper.get('[data-testid="offer-mode-special"]').setValue('custom');
+    const wording = wrapper.get<HTMLTextAreaElement>('[data-testid="offer-text-special"]');
+    expect(wording.element.value).toBe('Условие из набора');
+    await wording.setValue('Для этого КП');
+    await wrapper.get('form').trigger('submit');
+    expect(ManagerDocumentSystemService.updateManagerManagedDocumentDraftParameters).toHaveBeenCalledWith(77, {
+      expected_revision: 'a'.repeat(64), reset_editable_copy: false,
+      offer_terms: { profile_key: 'mixed_payment', special: { mode: 'custom', text: 'Для этого КП' } },
+    });
+  });
+
   it('saves a changed date on the existing draft without resetting manual edits', async () => {
     const wrapper = await mountEditor();
     await wrapper.get('[data-testid="draft-issue-date"]').setValue('2026-10-01');

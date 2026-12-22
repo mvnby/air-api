@@ -18749,6 +18749,54 @@
         }
       }
     },
+    "/api/manager/document-system/offer-term-profiles": {
+      "get": {
+        "tags": [
+          "manager-document-system"
+        ],
+        "summary": "Get Manager Offer Term Profiles",
+        "description": "Read built-in and configured offer wording for an active issuer in the current tenant.\nSelecting a profile requires a separate explicit draft operation. Existing manual wording is preserved.",
+        "operationId": "get_manager_offer_term_profiles",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "legal_entity_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Legal Entity Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfferTermProfileCatalog"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/manager/document-system/legal-entities": {
       "get": {
         "tags": [
@@ -60622,6 +60670,49 @@
         ],
         "title": "ConditionPresetPayload"
       },
+      "ConfiguredOfferTermProfile": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^issuer_[a-zA-Z0-9_-]{1,64}$",
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Label"
+          },
+          "blocks": {
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 4000,
+              "minLength": 1
+            },
+            "propertyNames": {
+              "enum": [
+                "payment",
+                "performance",
+                "delivery",
+                "special",
+                "introduction"
+              ]
+            },
+            "type": "object",
+            "maxProperties": 5,
+            "minProperties": 1,
+            "title": "Blocks"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "blocks"
+        ],
+        "title": "ConfiguredOfferTermProfile"
+      },
       "ConnectionStatus": {
         "properties": {
           "configured": {
@@ -64074,6 +64165,14 @@
       },
       "DocumentLegalEntityRequisites": {
         "properties": {
+          "offer_term_profiles": {
+            "items": {
+              "$ref": "#/components/schemas/ConfiguredOfferTermProfile"
+            },
+            "type": "array",
+            "maxItems": 16,
+            "title": "Offer Term Profiles"
+          },
           "legal_address": {
             "anyOf": [
               {
@@ -64328,6 +64427,14 @@
       },
       "DocumentLegalEntityRequisitesItem": {
         "properties": {
+          "offer_term_profiles": {
+            "items": {
+              "$ref": "#/components/schemas/ConfiguredOfferTermProfile"
+            },
+            "type": "array",
+            "maxItems": 16,
+            "title": "Offer Term Profiles"
+          },
           "tax_profile": {
             "anyOf": [
               {
@@ -102684,8 +102791,95 @@
         ],
         "title": "OfferEquipmentFact"
       },
+      "OfferTermProfile": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "maxLength": 110,
+            "minLength": 1,
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Label"
+          },
+          "blocks": {
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 4000,
+              "minLength": 1
+            },
+            "propertyNames": {
+              "enum": [
+                "payment",
+                "performance",
+                "delivery",
+                "special",
+                "introduction"
+              ]
+            },
+            "type": "object",
+            "maxProperties": 5,
+            "minProperties": 1,
+            "title": "Blocks"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "blocks"
+        ],
+        "title": "OfferTermProfile"
+      },
+      "OfferTermProfileCatalog": {
+        "properties": {
+          "profiles": {
+            "items": {
+              "$ref": "#/components/schemas/OfferTermProfile"
+            },
+            "type": "array",
+            "title": "Profiles"
+          }
+        },
+        "type": "object",
+        "required": [
+          "profiles"
+        ],
+        "title": "OfferTermProfileCatalog"
+      },
       "OfferTermsPatch": {
         "properties": {
+          "inherit_document_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inherit Document Id",
+            "description": "For a new standalone offer: explicitly selected compatible void offer supplying manual or hidden blocks"
+          },
+          "profile_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 110,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Key",
+            "description": "Explicit selection from the current issuer offer term catalog"
+          },
           "payment": {
             "anyOf": [
               {
@@ -113855,6 +114049,39 @@
             ],
             "title": "Default Text"
           },
+          "profile_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Key"
+          },
+          "profile_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Label"
+          },
+          "inherited_document_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inherited Document Id"
+          },
           "source": {
             "anyOf": [
               {
@@ -113863,7 +114090,8 @@
                   "scenario",
                   "saved_commercial_terms",
                   "saved_snapshot",
-                  "operator"
+                  "operator",
+                  "profile"
                 ]
               },
               {

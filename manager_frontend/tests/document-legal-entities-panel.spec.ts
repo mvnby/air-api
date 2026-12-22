@@ -95,6 +95,19 @@ afterEach(() => {
 });
 
 describe('DocumentLegalEntitiesPanel', () => {
+  it('edits only this issuer’s profile and preserves untouched settings on a later requisites save', async () => {
+    const saved = { key: 'issuer_test', label: 'Свой набор', blocks: { payment: 'По счёту' } };
+    const item = entity({ requisites: { offer_term_profiles: [saved] } });
+    const wrapper = mountPanel(item);
+    const form = wrapper.findAll('form').at(-1)!;
+    await form.trigger('submit');
+    expect(wrapper.emitted('update')?.[0]?.[1].requisites).not.toHaveProperty('offer_term_profiles');
+    await wrapper.get('details textarea').setValue('Аванс 20%');
+    await form.trigger('submit');
+    expect(wrapper.emitted('update')?.[1]?.[1].requisites.offer_term_profiles).toEqual([{ ...saved, blocks: { payment: 'Аванс 20%' } }]);
+    expect(item.requisites.offer_term_profiles[0].blocks.payment).toBe('По счёту');
+  });
+
   it('loads and saves envelope branding with issuer requisites without changing the source object', async () => {
     const saved = { name: 'Торговая марка', logo_data_url: 'data:image/png;base64,dGVzdA==' };
     const item = entity({ envelope_branding: saved });

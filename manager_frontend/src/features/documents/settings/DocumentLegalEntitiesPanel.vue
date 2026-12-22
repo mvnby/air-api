@@ -2,6 +2,8 @@
 import { LoaderCircle, ToggleLeft, ToggleRight } from 'lucide-vue-next';
 import { computed, ref, watch } from 'vue';
 import './documents-settings.css';
+import OfferProfileFields from './OfferProfileFields.vue';
+import type { OfferTermProfile } from '../../../client';
 import RegistrationCertificatePanel from './RegistrationCertificatePanel.vue';
 import { OpenAPI, type DocumentLegalEntityItem, type DocumentLegalEntityUpdatePayload, type EnvelopeBranding } from '../../../client';
 import EnvelopeBrandingFields from '../../../components/envelopes/EnvelopeBrandingFields.vue';
@@ -43,6 +45,7 @@ const signingMode = ref<SigningMode>('statutory_body');
 const signerPosition = ref('');
 const signerName = ref('');
 const actingBasis = ref('');
+const offerProfiles = ref<OfferTermProfile[]>([]);
 const offerUrl = ref('');
 const offerVersion = ref('');
 const offerPublishedOn = ref('');
@@ -116,6 +119,7 @@ const syncForm = () => {
   signerPosition.value = entity?.requisites.signer_position || entity?.requisites.director_title || '';
   signerName.value = entity?.requisites.signer_name || entity?.requisites.director_name || '';
   actingBasis.value = entity?.requisites.acting_basis || entity?.requisites.acts_on_basis || '';
+  offerProfiles.value = (entity?.requisites.offer_term_profiles || []).map((item: OfferTermProfile) => ({ ...item, blocks: { ...item.blocks } }));
   offerUrl.value = entity?.requisites.offer_url || '';
   offerVersion.value = entity?.requisites.offer_version || '';
   offerPublishedOn.value = entity?.requisites.offer_published_on || '';
@@ -194,6 +198,8 @@ const save = () => {
   const requisites = {
     phone: phone.value.trim() || null,
     email: email.value.trim() || null,
+    ...(JSON.stringify(offerProfiles.value) !== JSON.stringify(props.items.find(item => item.id === props.selectedId)?.requisites.offer_term_profiles || [])
+      ? { offer_term_profiles: offerProfiles.value } : {}),
     offer_url: offerUrl.value.trim() || null,
     offer_version: offerVersion.value.trim() || null,
     offer_published_on: offerPublishedOn.value.trim() || null,
@@ -339,6 +345,7 @@ const uploadFacsimile = async (kind: 'signature' | 'seal', event: Event) => {
           <span>E-mail для связи</span>
           <input v-model="email" data-testid="seller-email" class="settings-input" type="email" autocomplete="email" maxlength="254" placeholder="mail@example.by" />
         </label>
+        <OfferProfileFields v-model="offerProfiles" />
         <div class="settings-field rounded-xl border border-brand-100 bg-brand-50/60 p-4 sm:col-span-2 dark:border-brand-900/60 dark:bg-brand-950/20">
           <span class="text-sm font-bold text-brand-950 dark:text-brand-100">Документы для физлиц</span>
           <span class="font-normal text-slate-500">Оферта и гарантия подставляются в заказ-акты. В документе всегда сохраняется значение на дату создания черновика.</span>

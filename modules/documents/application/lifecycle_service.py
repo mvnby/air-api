@@ -271,7 +271,12 @@ class ManagedDocumentService:
         ):
             if expected_document_revision is None:
                 raise ManagedDocumentConflictError("Укажите версию исходного КП")
-            snapshot = replacement_offer_snapshot(replacement_source, selection, version)
+            profile = None
+            if selection.offer_terms and selection.offer_terms.profile_key:
+                from .offer_term_profiles import issuer_offer_term_catalog, selected_profile
+                catalog = await issuer_offer_term_catalog(session, tenant_scope, selection.legal_entity_id)
+                profile = selected_profile(catalog, selection.offer_terms.profile_key)
+            snapshot = replacement_offer_snapshot(replacement_source, selection, version, profile=profile)
         elif selection.document_type == "contract_amendment" and replaces_document_id is not None:
             from .contract_amendments import build_snapshot
             snapshot = await build_snapshot(session, scope=tenant_scope, selection=selection, replacing=replacement_source)

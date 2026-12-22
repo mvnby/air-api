@@ -46,6 +46,8 @@ class OfferTermsPatch(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    inherit_document_id: int | None = Field(default=None, gt=0, description="For a new standalone offer: explicitly selected compatible void offer supplying manual or hidden blocks")
+    profile_key: str | None = Field(default=None, min_length=1, max_length=110, description="Explicit selection from the current issuer offer term catalog")
     payment: OfferBlockEdit | None = None
     performance: OfferBlockEdit | None = None
     delivery: OfferBlockEdit | None = None
@@ -64,7 +66,10 @@ class SavedOfferBlock(BaseModel):
     mode: OfferMode
     text: str | None
     default_text: str | None
-    source: Literal["scenario", "saved_commercial_terms", "saved_snapshot", "operator"] | None
+    profile_key: str | None = None
+    profile_label: str | None = None
+    inherited_document_id: int | None = None
+    source: Literal["scenario", "saved_commercial_terms", "saved_snapshot", "operator", "profile"] | None
     default_source: Literal["scenario", "saved_commercial_terms", "saved_snapshot"] | None
 
 

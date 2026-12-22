@@ -238,7 +238,12 @@ class ManagedDocumentDraftMutationService:
         }
         snapshot = deepcopy(document.render_snapshot)
         if offer_edit is not None:
-            save_offer_terms(snapshot, patch=offer_edit)
+            profile = None
+            if offer_edit.profile_key:
+                from .offer_term_profiles import issuer_offer_term_catalog, selected_profile
+                catalog = await issuer_offer_term_catalog(session, tenant_scope, document.legal_entity_id)
+                profile = selected_profile(catalog, offer_edit.profile_key)
+            save_offer_terms(snapshot, patch=offer_edit, profile=profile)
             if snapshot == document.render_snapshot:
                 changed.pop("offer_terms", None)
         if "waybill_cargo" in changed:

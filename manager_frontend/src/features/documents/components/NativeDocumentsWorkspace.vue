@@ -979,7 +979,20 @@ defineExpose({
             @update-terms="workspace.updateConsumerTerms"
           />
           <template v-if="workspace.usesOfferBlocks.value">
-            <OfferTermsPanel v-model="workspace.offerEdits.value" :saved="workspace.offerDefaults.value" :loading="workspace.offerDefaultsLoading.value" />
+            <label v-if="workspace.inheritableOffers.value.length" class="native-field">
+              <span>Условия для нового КП</span>
+              <select v-model="workspace.inheritOfferId.value" class="native-input" data-testid="offer-inherit-source">
+                <option :value="null">С нуля</option>
+                <option v-for="doc in workspace.inheritableOffers.value" :key="doc.id" :value="doc.id">
+                  Из аннулированного КП {{ doc.display_number }} · {{ doc.official_date || doc.date.slice(0, 10) }} · ID {{ doc.id }}
+                </option>
+              </select>
+            </label>
+            <p v-if="workspace.inheritOfferId.value" class="mt-2 text-sm" role="status">
+              Проверьте даты и суммы в перенесённых формулировках. Состав и цены нового КП берутся из выбранного предложения.
+            </p>
+            <OfferTermsPanel v-model="workspace.offerEdits.value" v-model:profile="workspace.offerProfile.value"
+              :issuer-id="workspace.replacesDocumentId.value ? null : workspace.selectedLegalEntityId.value" :saved="workspace.offerDefaults.value" :loading="workspace.offerDefaultsLoading.value" />
             <div v-if="!workspace.replacesDocumentId.value" class="grid gap-3 sm:grid-cols-2">
               <label class="native-field"><span>Оборудование</span><input v-model="workspace.offerEquipment.value" class="native-input" maxlength="2000" /></label>
               <label class="native-field"><span>Источник требований</span><input v-model="workspace.offerRequirementsSource.value" class="native-input" maxlength="2000" /></label>

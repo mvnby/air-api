@@ -76,7 +76,9 @@ from schemas_connector_service_order_document import (
 )
 from services.connector_service_order_document import list_order_consumer_documents
 from services.connector_service_order_commands import execute_service_order_tool
+from modules.documents.domain.offer_term_profiles import OfferTermProfileCatalog
 from schemas_connector_service_order_offer import (
+    OfferTermProfilesInput,
     OrderOfferPrepareInput, ServiceOfferFileInput, ServiceOfferFileResult, ServiceOfferPrepareInput, ServiceOfferReadInput,
     ServiceOfferRefreshInput, ServiceOfferRefreshPreview, ServiceOfferRefreshPreviewInput,
     ServiceOfferResult, ServiceOfferUpdateInput,
@@ -501,6 +503,7 @@ TEMPLATE_AUDIT_TOOLS = frozenset(tool.name for tool in _TEMPLATE_AUDIT_TOOLS)
 TOOLS = {tool.name: tool for tool in (
     *_TEMPLATE_AUDIT_TOOLS, *_TOOLS, *_MAINTENANCE_TOOLS, *_CATALOG_TOOLS, *_SERVICE_ORDER_TOOLS,
     *_ORDER_PROPOSAL_TOOLS,
+    ConnectorTool("list_offer_term_profiles", "List current selectable wording for one issuer. Pass a returned key as offer_terms.profile_key on prepare_order_offer or update_order_offer. Read the applied or preserved wording per block before using the draft.", OfferTermProfilesInput, OfferTermProfileCatalog, CONTRACT_SCOPE, read_only=True),
     *_ORDER_OFFER_TOOLS, *_SERVICE_OFFER_TOOLS, *_OFFER_LIFECYCLE_TOOLS, *_CUSTOMER_CHANGE_TOOLS,
     *_ORDER_SITE_TOOLS, *_ORDER_DOCUMENT_WORKFLOW_TOOLS, _ORDER_DOCUMENT_READ_TOOL, _WAYBILL_SOURCE_TOOL, *_EQUIPMENT_DOCUMENT_TOOLS,
     *_ORDER_DOCUMENT_UPLOAD_TOOLS, *_MAIL_TOOLS, *_SALES_TOOLS, *_AMENDMENT_TOOLS,
@@ -572,6 +575,10 @@ async def execute_tool(
     if name in ORDER_PROPOSAL_TOOLS:
         result = await execute_order_proposal_tool(session, actor, name, inputs)
         return tool.output_model.model_validate(result).model_dump(mode="json")
+    if name == "list_offer_term_profiles":
+        from modules.documents.application.offer_term_profiles import issuer_offer_term_catalog
+        result = await issuer_offer_term_catalog(session, actor.tenant_scope, inputs.legal_entity_id)
+        return result.model_dump(mode="json")
     if name in ORDER_OFFER_TOOLS:
         result = await execute_service_offer_tool(session, actor, name, inputs)
         if isinstance(result, CallToolResult):
