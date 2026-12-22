@@ -159,7 +159,7 @@ async def freeze_offer_details(session, *, tenant_scope, order, details):
     return facts
 
 
-def replacement_offer_snapshot(source, selection, version, *, profile=None):
+async def replacement_offer_snapshot(session, scope, source, selection, version):
     if not source.render_snapshot or source.legal_entity_id != selection.legal_entity_id:
         raise ManagedDocumentConflictError("Исправление КП требует сохранённого снимка и того же продавца")
     if selection.proposal_id is not None and selection.proposal_id != source.proposal_id:
@@ -176,5 +176,10 @@ def replacement_offer_snapshot(source, selection, version, *, profile=None):
     if selection.offer_terms is not None or snapshot["meta"].get("offer_terms") is not None:
         require_offer_blocks(version)
     if supports_offer_blocks(version):
+        profile = None
+        if selection.offer_terms and selection.offer_terms.profile_key:
+            from .offer_term_profiles import issuer_offer_term_catalog, selected_profile
+            catalog = await issuer_offer_term_catalog(session, scope, source.legal_entity_id)
+            profile = selected_profile(catalog, selection.offer_terms.profile_key)
         save_offer_terms(snapshot, patch=selection.offer_terms, legacy=True, profile=profile)
     return snapshot

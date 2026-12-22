@@ -54,7 +54,7 @@ async def test_mcp_profile_selection_and_price_refresh(db_engine, tmp_path, monk
 @pytest.mark.asyncio
 async def test_manager_reviewed_profile_and_individual_override(async_client, db, tmp_path, monkeypatch):
     _configure_storage(monkeypatch, tmp_path)
-    _, inputs, _, _, _ = await seed_repair_offer(db, tmp_path)
+    scope, inputs, storage, artifacts, _ = await seed_repair_offer(db, tmp_path)
     headers = await _legacy_owner_headers(async_client)
     issuer_id = await db.scalar(select(DocumentLegalEntity.id))
     listing = await async_client.get(f"{BASE}/offer-term-profiles", params={"legal_entity_id": issuer_id}, headers=headers)
@@ -77,6 +77,25 @@ async def test_manager_reviewed_profile_and_individual_override(async_client, db
     docx = await async_client.get(f"{draft}/preview?format=docx", headers=headers)
     rendered = [p.text for p in Document(BytesIO(docx.content)).paragraphs]
     assert blocks["special"]["text"] in rendered and blocks["payment"]["text"] in rendered
+
+    from modules.documents.application import ManagedDocumentService
+    from tests.integration.test_managed_document_lifecycle import FakePdfConverter
+
+    source_id = saved.json()["id"]
+    await ManagedDocumentService.issue(db, tenant_scope=scope, document_id=source_id,
+        template_storage=storage, artifact_storage=artifacts, pdf_converter=FakePdfConverter())
+    url = f"{BASE}/orders/{inputs['order_id']}/documents"
+    listing = await async_client.get(url, headers=headers)
+    current = next(item for item in listing.json()["items"] if item["id"] == source_id)
+    replacement = {"legal_entity_id": issuer_id, "document_type": "offer", "issue_date": inputs["issue_date"],
+        "proposal_id": inputs["proposal_id"], "replaces_document_id": source_id,
+        "expected_document_revision": current["revision"],
+        "expected_proposal_version": inputs["expected_version"], "offer_terms": {"profile_key": "prepayment"}}
+    reviewed = await async_client.post(f"{url}/readiness", headers=headers, json=replacement)
+    assert reviewed.status_code == 200, reviewed.text
+    corrected = await async_client.post(f"{url}/drafts", headers=headers, json=replacement)
+    assert corrected.status_code == 200, corrected.text
+    assert corrected.json()["offer_terms"] == reviewed.json()["offer_terms"] == blocks
 
 
 @pytest.mark.asyncio
