@@ -12,7 +12,7 @@ export type OfferTermsPatch = {
      */
     inherit_document_id?: (number | null);
     /**
-     * Explicit selection from the current issuer offer term catalog
+     * Select a current issuer profile, pass null to remove directly applied profile wording, or omit to keep it. Manual, hidden and inherited wording is preserved.
      */
     profile_key?: (string | null);
     payment?: (OfferBlockEdit | null);

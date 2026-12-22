@@ -122,7 +122,7 @@ export const useManagedDocumentWorkspace = (input: ManagedWorkspaceInput) => {
   const consumerProposalTotalCents = computed(() => replacesDocumentId.value && replacementTotalCents.value !== null
     ? replacementTotalCents.value : input.proposalTotalCents(documentType.value));
   const businessTerms = ref<BusinessDocumentTerms>(createDefaultBusinessDocumentTerms());
-  const offerProfile = ref('');
+  const offerProfile = ref<string | null>('');
   const inheritOfferId = ref<number | null>(null);
   const activeTemplateVersionId = computed(() => templateVersions.value.find(item => item.status === 'active')?.id || null);
   const inheritableOffers = computed(() => {
@@ -750,7 +750,7 @@ export const useManagedDocumentWorkspace = (input: ManagedWorkspaceInput) => {
       : undefined,
     offer_terms: usesOfferBlocks.value ? {
       ...offerEdits.value, ...(inheritOfferId.value ? { inherit_document_id: inheritOfferId.value } : {}),
-      ...(offerProfile.value ? { profile_key: offerProfile.value } : {}),
+      ...(offerProfile.value !== '' ? { profile_key: offerProfile.value } : {}),
     } : undefined,
     offer_details: usesOfferBlocks.value && !replacesDocumentId.value && (offerEquipment.value.trim() || offerRequirementsSource.value.trim()) ? {
       equipment_description: offerEquipment.value.trim() || undefined,

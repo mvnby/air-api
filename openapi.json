@@ -102878,7 +102878,7 @@
               }
             ],
             "title": "Profile Key",
-            "description": "Explicit selection from the current issuer offer term catalog"
+            "description": "Select a current issuer profile, pass null to remove directly applied profile wording, or omit to keep it. Manual, hidden and inherited wording is preserved."
           },
           "payment": {
             "anyOf": [

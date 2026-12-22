@@ -52,6 +52,51 @@ async def test_mcp_profile_selection_and_price_refresh(db_engine, tmp_path, monk
 
 
 @pytest.mark.asyncio
+async def test_mcp_switches_saved_profiles_and_removes_only_owned_wording(db_engine, tmp_path, monkeypatch):
+    _configure_storage(monkeypatch, tmp_path)
+    async with AsyncSession(db_engine, expire_on_commit=False) as db:
+        _, prepare, _, _, _ = await seed_repair_offer(db, tmp_path)
+        token, *_ = await grant(db, scopes=OFFER_SCOPES)
+        async with client_for(db, token) as client:
+            prepare["offer_terms"] = {"profile_key": "prepayment", "introduction": {"mode": "hidden"},
+                "performance": {"mode": "custom", "text": "Условия обследования согласуют стороны."}}
+            first = success(await call(client, "prepare_order_offer", prepare))["result"]
+            args = {"document_id": first["document_id"]}
+
+            async def update(current, key, terms):
+                edit = {**args, "expected_document_revision": current["document_revision"],
+                    "idempotency_key": key, "offer_terms": terms}
+                saved = success(await call(client, "update_order_offer", edit))["result"]
+                assert success(await call(client, "get_order_offer", args))["offer_terms"] == saved["offer_terms"]
+                return saved
+
+            base = first["offer_terms"]
+            assert base["payment"]["profile_key"] == "prepayment"
+            budget = await update(first, "select-budget-for-offer", {"profile_key": "budget_postpayment"})
+            budget_blocks = budget["offer_terms"]
+            assert budget_blocks["payment"]["text"] == "Условия оплаты: постоплата."
+            assert budget_blocks["special"]["profile_key"] == "budget_postpayment"
+            prepay = await update(budget, "restore-prepay-for-offer", {"profile_key": "prepayment"})
+            assert prepay["offer_terms"] == base
+
+            budget = await update(prepay, "reselect-budget-for-offer", {"profile_key": "budget_postpayment"})
+            edited = await update(budget, "manual-payment-for-offer", {
+                "payment": {"mode": "custom", "text": "Оплата по согласованному графику."}})
+            assert edited["offer_terms"]["special"] == budget_blocks["special"]  # omitted key
+            cleared = await update(edited, "remove-profile-from-offer", {"profile_key": None})
+            final = cleared["offer_terms"]
+            assert final["special"] == base["special"]
+            assert final["payment"] == edited["offer_terms"]["payment"]
+            assert final["performance"] == base["performance"] and final["introduction"] == base["introduction"]
+            cleared = await update(cleared, "select-then-reset-default", {"profile_key": "prepayment", "payment": {"mode": "default"}})
+            selected = await update(cleared, "select-budget-after-reset", {"profile_key": "budget_postpayment"})
+            removed = await update(selected, "remove-all-profile-wording", {"profile_key": None})
+            payment = removed["offer_terms"]["payment"]
+            assert payment["source"] == payment["default_source"] and payment["text"] == payment["default_text"]
+            assert payment["mode"] == "default" and payment["profile_key"] is None
+
+
+@pytest.mark.asyncio
 async def test_manager_reviewed_profile_and_individual_override(async_client, db, tmp_path, monkeypatch):
     _configure_storage(monkeypatch, tmp_path)
     scope, inputs, storage, artifacts, _ = await seed_repair_offer(db, tmp_path)
@@ -95,7 +140,17 @@ async def test_manager_reviewed_profile_and_individual_override(async_client, db
     assert reviewed.status_code == 200, reviewed.text
     corrected = await async_client.post(f"{url}/drafts", headers=headers, json=replacement)
     assert corrected.status_code == 200, corrected.text
-    assert corrected.json()["offer_terms"] == reviewed.json()["offer_terms"] == blocks
+    inherited = reviewed.json()["offer_terms"]
+    assert corrected.json()["offer_terms"] == inherited
+    assert inherited["special"] == {**blocks["special"], "inherited_document_id": source_id}
+    assert inherited["payment"] == blocks["payment"]
+    new_params = f"{BASE}/documents/{corrected.json()['id']}/draft/parameters"
+    for profile_key in ("mixed_payment", None):
+        revision = (await async_client.get(new_params, headers=headers)).json()["revision"]
+        edited = await async_client.patch(new_params, headers=headers, json={
+            "expected_revision": revision, "offer_terms": {"profile_key": profile_key}})
+        assert edited.status_code == 200, edited.text
+        assert edited.json()["offer_terms"] == inherited
 
 
 @pytest.mark.asyncio

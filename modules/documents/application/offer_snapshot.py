@@ -88,10 +88,19 @@ def save_offer_terms(snapshot, *, patch=None, inherited=None, legacy=False, scen
             terms[name].update(mode=block["mode"], text=block["text"], source=block["source"],
                 profile_key=block.get("profile_key"), profile_label=block.get("profile_label"),
                 inherited_document_id=patch.inherit_document_id)
+    if patch is not None and "profile_key" in patch.model_fields_set:
+        # Start a new selection from the draft's frozen defaults. Preserve edits and
+        # inherited wording even when its original source was another offer's profile.
+        for block in terms.values():
+            if block["mode"] == "custom" and block["source"] == "profile" and block.get("inherited_document_id") is None:
+                block.update(mode="default", text=block["default_text"], source=block["default_source"])
+                block.pop("profile_key", None)
+                block.pop("profile_label", None)
     if profile is not None:
         for name, text in profile.blocks.items():
             block = terms[name]
-            if block["mode"] == "default" and block["source"] in {None, "scenario"}:
+            if (block["mode"] == "default" and block["source"] in {None, "scenario"}
+                    and block.get("inherited_document_id") is None):
                 block.update(mode="custom", text=text, source="profile",
                     profile_key=profile.key, profile_label=profile.label)
     if patch is not None:
@@ -165,6 +174,9 @@ async def replacement_offer_snapshot(session, scope, source, selection, version)
     if selection.proposal_id is not None and selection.proposal_id != source.proposal_id:
         raise ManagedDocumentConflictError("Исправление КП наследует предложение исходной редакции")
     snapshot = deepcopy(source.render_snapshot)
+    for block in (snapshot["meta"].get("offer_terms") or {}).values():
+        if block["source"] == "profile" and block.get("inherited_document_id") is None:
+            block["inherited_document_id"] = source.id
     values = snapshot["values"]
     for key in ("internal_reference", "official_series", "official_number", "official_full_number"):
         values[f"document.{key}"] = ""

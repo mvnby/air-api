@@ -35,7 +35,7 @@ const saving = ref(false);
 const refreshing = ref(false);
 const refreshDefaultTerms = ref(false);
 const error = ref('');
-const offerProfile = ref('');
+const offerProfile = ref<string | null>('');
 const offerEdits = ref<OfferTermsPatch>({});
 const offerError = computed(() => offerTermsError(offerEdits.value));
 let active = true;
@@ -48,8 +48,8 @@ const changes = computed(() => {
     const value = name === 'issue_city' ? form.value.issue_city?.trim() || null : form.value[name];
     if (JSON.stringify(value) !== JSON.stringify(baseline.value[name])) result[name] = value;
   }
-  if (form.value.offer_terms && (offerProfile.value || Object.keys(offerEdits.value).length)) {
-    result.offer_terms = { ...offerEdits.value, ...(offerProfile.value ? { profile_key: offerProfile.value } : {}) };
+  if (form.value.offer_terms && (offerProfile.value !== '' || Object.keys(offerEdits.value).length)) {
+    result.offer_terms = { ...offerEdits.value, ...(offerProfile.value !== '' ? { profile_key: offerProfile.value } : {}) };
   }
   return result;
 });

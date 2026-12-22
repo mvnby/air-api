@@ -992,7 +992,7 @@ defineExpose({
               Проверьте даты и суммы в перенесённых формулировках. Состав и цены нового КП берутся из выбранного предложения.
             </p>
             <OfferTermsPanel v-model="workspace.offerEdits.value" v-model:profile="workspace.offerProfile.value"
-              :issuer-id="workspace.replacesDocumentId.value ? null : workspace.selectedLegalEntityId.value" :saved="workspace.offerDefaults.value" :loading="workspace.offerDefaultsLoading.value" />
+              :issuer-id="workspace.selectedLegalEntityId.value" :saved="workspace.offerDefaults.value" :loading="workspace.offerDefaultsLoading.value" />
             <div v-if="!workspace.replacesDocumentId.value" class="grid gap-3 sm:grid-cols-2">
               <label class="native-field"><span>Оборудование</span><input v-model="workspace.offerEquipment.value" class="native-input" maxlength="2000" /></label>
               <label class="native-field"><span>Источник требований</span><input v-model="workspace.offerRequirementsSource.value" class="native-input" maxlength="2000" /></label>

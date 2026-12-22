@@ -47,7 +47,7 @@ class OfferTermsPatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     inherit_document_id: int | None = Field(default=None, gt=0, description="For a new standalone offer: explicitly selected compatible void offer supplying manual or hidden blocks")
-    profile_key: str | None = Field(default=None, min_length=1, max_length=110, description="Explicit selection from the current issuer offer term catalog")
+    profile_key: str | None = Field(default=None, min_length=1, max_length=110, description="Select a current issuer profile, pass null to remove directly applied profile wording, or omit to keep it. Manual, hidden and inherited wording is preserved.")
     payment: OfferBlockEdit | None = None
     performance: OfferBlockEdit | None = None
     delivery: OfferBlockEdit | None = None

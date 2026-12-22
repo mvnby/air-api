@@ -1,7 +1,7 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DraftParametersEditor from '../src/features/documents/components/DraftParametersEditor.vue';
-import { ManagerDocumentSystemService, type ManagedDocumentItem } from '../src/client';
+import { ManagerDocumentSystemService, type ManagedDocumentItem, type SavedOfferBlock } from '../src/client';
 
 const { confirmDialog } = vi.hoisted(() => ({ confirmDialog: vi.fn() }));
 vi.mock('../src/services/ui-feedback', () => ({ confirmDialog }));
@@ -52,6 +52,50 @@ describe('saved draft parameters', () => {
       expected_revision: 'a'.repeat(64), reset_editable_copy: false,
       offer_terms: { profile_key: 'mixed_payment', special: { mode: 'custom', text: 'Для этого КП' } },
     });
+  });
+
+  it('distinguishes keeping, switching and removing saved profiles across draft revisions', async () => {
+    const base: SavedOfferBlock = { mode: 'default', source: 'scenario', text: 'Типовая оплата', default_text: 'Типовая оплата', default_source: 'scenario' };
+    const profileBlock = (label: string, text: string): SavedOfferBlock => ({
+      ...base, mode: 'custom', source: 'profile', text, profile_label: label,
+    });
+    const protectedTerms = {
+      delivery: { ...base, mode: 'custom' as const, source: 'operator' as const, text: 'Вручную' },
+      performance: { ...base, mode: 'hidden' as const, source: 'operator' as const, text: null },
+      introduction: { ...profileBlock('Архив', 'Из аннулированного КП'), inherited_document_id: 8 },
+    };
+    const special: SavedOfferBlock = { ...base, text: null, default_text: null, source: null, default_source: null };
+    const catalogue = [
+      { key: 'one', label: 'Первый', blocks: { payment: 'После поставки', special: 'Бюджет' } },
+      { key: 'two', label: 'Второй', blocks: { payment: 'Аванс', introduction: 'Подмена' } },
+      { key: 'three', label: 'Третий', blocks: { payment: 'Два платежа' } },
+    ];
+    vi.spyOn(ManagerDocumentSystemService, 'getManagerOfferTermProfiles').mockResolvedValue({ profiles: catalogue });
+    for (const [index, nextKey] of ['two', 'three', null].entries()) {
+      const previous = catalogue[index]!;
+      const revision = String(index + 1).repeat(64);
+      vi.mocked(ManagerDocumentSystemService.getManagerManagedDocumentDraftParameters).mockResolvedValue({
+        issue_date: '2026-10-09', revision, has_editable_copy: false, template_version_id: 3,
+        offer_terms: { ...protectedTerms, payment: profileBlock(previous.label, previous.blocks.payment),
+          special: index === 0 ? { ...profileBlock(previous.label, 'Бюджет'), default_text: null, default_source: null } : special },
+      });
+      const wrapper = await mountEditor({ ...document, doc_type: 'offer', legal_entity_id: 5 });
+      expect(wrapper.get('[data-testid="save-draft-parameters"]').attributes('disabled')).toBeDefined();
+      const selector = wrapper.get<HTMLSelectElement>('[data-testid="offer-term-profile"]');
+      const choice = [...selector.element.options].find(option => nextKey ? option.value === nextKey : option.text === 'Снять текущий набор')!;
+      selector.element.selectedIndex = choice.index;
+      await selector.trigger('change');
+      expect(wrapper.get('[data-testid="offer-before-payment"]').text()).toContain(previous.blocks.payment);
+      expect(wrapper.get('[data-testid="offer-mode-payment"]').element).toHaveProperty('value', nextKey ? 'profile' : 'default');
+      expect(wrapper.get('[data-testid="offer-mode-special"]').element).toHaveProperty('value', 'default');
+      expect(wrapper.get('[data-testid="offer-mode-performance"]').element).toHaveProperty('value', 'hidden');
+      expect(wrapper.get('[data-testid="offer-text-introduction"]').element).toHaveProperty('value', 'Из аннулированного КП');
+      expect(wrapper.get('[data-testid="offer-text-delivery"]').element).toHaveProperty('value', 'Вручную');
+      await wrapper.get('form').trigger('submit');
+      expect(ManagerDocumentSystemService.updateManagerManagedDocumentDraftParameters).toHaveBeenLastCalledWith(77, {
+        expected_revision: revision, reset_editable_copy: false, offer_terms: { profile_key: nextKey },
+      });
+    }
   });
 
   it('saves a changed date on the existing draft without resetting manual edits', async () => {
