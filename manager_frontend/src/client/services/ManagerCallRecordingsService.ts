@@ -51,25 +51,38 @@ export class ManagerCallRecordingsService {
     }
     /**
      * Authorization Url
-     * Start a separate personal Google Drive readonly OAuth grant for the live staff
-     * actor/current tenant/storefront. State is one-use, expires after 10 minutes, and
+     * Start personal Google Drive OAuth for the live staff actor/current tenant/storefront.
+     * Default read-only. Explicit trash=true also requests drive.metadata, permitting
+     * metadata changes across the user's Drive. Cleanup remains off until explicitly
+     * enabled for the selected folder. State is one-use, expires after 10 minutes, and
      * callback rechecks live role, membership and auth version. Existing document drive.file
      * grants cannot read Samsung uploads. No Shared Drive is required. Does not choose a
      * folder or enable polling; missing server OAuth configuration returns 503/502.
      * [Call contract](https://github.com/mvnby/air-api/blob/main/docs/call-recordings.md).
+     * @param trash
      * @returns DocumentDriveAuthorizationUrlResponse Successful Response
      * @throws ApiError
      */
-    public static getManagerCallDriveAuthorizationUrl(): CancelablePromise<DocumentDriveAuthorizationUrlResponse> {
+    public static getManagerCallDriveAuthorizationUrl(
+        trash: boolean = false,
+    ): CancelablePromise<DocumentDriveAuthorizationUrlResponse> {
         return __request(OpenAPI, {
             method: 'GET',
             url: '/api/manager/call-recordings/authorization-url',
+            query: {
+                'trash': trash,
+            },
+            errors: {
+                422: `Validation Error`,
+            },
         });
     }
     /**
      * Configure Folder
-     * Select an existing accessible folder for this staff user's separate readonly
-     * Drive grant. Live Manager access and writable tenant required. Personal Drive is
+     * Select an existing accessible folder for this staff user's personal
+     * Drive grant. Wrong-number cleanup requires the additional metadata grant,
+     * a previously saved folder and auto-polling. Changing folders, reconnecting,
+     * or stopping auto-polling disables cleanup. Live Manager access and writable tenant required. Personal Drive is
      * supported. Verifies folder metadata, never creates a folder or reads audio. Explicit
      * auto_poll_enabled opt-in also requires server CALL_RECORDINGS_ENABLED before jobs run;
      * default false. Folder changes reset scan cursor and retain existing review material.
@@ -209,6 +222,8 @@ export class ManagerCallRecordingsService {
     /**
      * Update Metadata
      * Explicitly correct/clear source call time and phone for this user's recording.
+     * Alternatively keep_recording=true clears a wrong-number flag, scheduled
+     * cleanup and its live count while leaving phone, time and transcript unchanged.
      * Requires live writable Manager access and expected_version; busy/stale version 409,
      * missing 404, invalid phone/date 422. Sets time_source=manual (or unknown on null).
      * Existing extraction/transcript is preserved; proposal rebuilding needs explicit retry

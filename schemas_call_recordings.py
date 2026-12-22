@@ -9,6 +9,12 @@ from schemas_incoming import IncomingFields
 from schemas_personal_tasks import PersonalTaskCreatePayload
 
 
+class WrongCallDay(BaseModel):
+    day: date
+    direct: int
+    similar: int
+
+
 class CallDriveStatus(BaseModel):
     connected: bool
     pipeline_enabled: bool
@@ -22,6 +28,9 @@ class CallDriveStatus(BaseModel):
     folder_id: str | None = None
     folder_name: str | None = None
     folder_url: str | None = None
+    wrong_calls_enabled: bool = False
+    trash_authorized: bool = False
+    wrong_call_days: list[WrongCallDay] = Field(default_factory=list)
     auto_poll_enabled: bool = False
     last_error_code: str | None = None
     max_bytes: int = 10 * 1024 * 1024
@@ -35,6 +44,7 @@ class CallDriveStatus(BaseModel):
 
 class CallFolderPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    wrong_calls_enabled: bool | None = None
     folder_id: str = Field(pattern=r"^[A-Za-z0-9_-]{10,160}$")
     auto_poll_enabled: bool = False
     transcription_provider: Literal["groq", "google_batch", "soniox", "openai"] | None = None
@@ -67,6 +77,7 @@ class CallDriveFileListResponse(BaseModel):
 
 
 class CallRecordingMetadataPayload(BaseModel):
+    keep_recording: bool = False
     model_config = ConfigDict(extra="forbid")
     expected_version: int = Field(ge=1)
     call_occurred_at: AwareDatetime | None = None
@@ -99,6 +110,8 @@ class CallProposalResponse(BaseModel):
 
 
 class CallRecordingResponse(BaseModel):
+    wrong_call_kind: Literal["direct", "similar"] | None = None
+    wrong_call_due_at: datetime | None = None
     id: int
     version: int
     file_id: str

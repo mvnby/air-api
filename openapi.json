@@ -17366,8 +17366,25 @@
           "manager-call-recordings"
         ],
         "summary": "Authorization Url",
-        "description": "Start a separate personal Google Drive readonly OAuth grant for the live staff\nactor/current tenant/storefront. State is one-use, expires after 10 minutes, and\ncallback rechecks live role, membership and auth version. Existing document drive.file\ngrants cannot read Samsung uploads. No Shared Drive is required. Does not choose a\nfolder or enable polling; missing server OAuth configuration returns 503/502.\n[Call contract](https://github.com/mvnby/air-api/blob/main/docs/call-recordings.md).",
+        "description": "Start personal Google Drive OAuth for the live staff actor/current tenant/storefront.\nDefault read-only. Explicit trash=true also requests drive.metadata, permitting\nmetadata changes across the user's Drive. Cleanup remains off until explicitly\nenabled for the selected folder. State is one-use, expires after 10 minutes, and\ncallback rechecks live role, membership and auth version. Existing document drive.file\ngrants cannot read Samsung uploads. No Shared Drive is required. Does not choose a\nfolder or enable polling; missing server OAuth configuration returns 503/502.\n[Call contract](https://github.com/mvnby/air-api/blob/main/docs/call-recordings.md).",
         "operationId": "get_manager_call_drive_authorization_url",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "trash",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Trash"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -17378,13 +17395,18 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
-        },
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
-          }
-        ]
+        }
       }
     },
     "/api/manager/call-recordings/connection/folder": {
@@ -17393,7 +17415,7 @@
           "manager-call-recordings"
         ],
         "summary": "Configure Folder",
-        "description": "Select an existing accessible folder for this staff user's separate readonly\nDrive grant. Live Manager access and writable tenant required. Personal Drive is\nsupported. Verifies folder metadata, never creates a folder or reads audio. Explicit\nauto_poll_enabled opt-in also requires server CALL_RECORDINGS_ENABLED before jobs run;\ndefault false. Folder changes reset scan cursor and retain existing review material.\nSame payload is safe to repeat. Invalid/unavailable folder returns 422/409/502.",
+        "description": "Select an existing accessible folder for this staff user's personal\nDrive grant. Wrong-number cleanup requires the additional metadata grant,\na previously saved folder and auto-polling. Changing folders, reconnecting,\nor stopping auto-polling disables cleanup. Live Manager access and writable tenant required. Personal Drive is\nsupported. Verifies folder metadata, never creates a folder or reads audio. Explicit\nauto_poll_enabled opt-in also requires server CALL_RECORDINGS_ENABLED before jobs run;\ndefault false. Folder changes reset scan cursor and retain existing review material.\nSame payload is safe to repeat. Invalid/unavailable folder returns 422/409/502.",
         "operationId": "configure_manager_call_drive_folder",
         "requestBody": {
           "content": {
@@ -17699,7 +17721,7 @@
           "manager-call-recordings"
         ],
         "summary": "Update Metadata",
-        "description": "Explicitly correct/clear source call time and phone for this user's recording.\nRequires live writable Manager access and expected_version; busy/stale version 409,\nmissing 404, invalid phone/date 422. Sets time_source=manual (or unknown on null).\nExisting extraction/transcript is preserved; proposal rebuilding needs explicit retry\nand reuses successful paid checkpoints. Retrying a successful write with an old version\nreturns 409; read the current version. Never infers time from processing/sync date.",
+        "description": "Explicitly correct/clear source call time and phone for this user's recording.\nAlternatively keep_recording=true clears a wrong-number flag, scheduled\ncleanup and its live count while leaving phone, time and transcript unchanged.\nRequires live writable Manager access and expected_version; busy/stale version 409,\nmissing 404, invalid phone/date 422. Sets time_source=manual (or unknown on null).\nExisting extraction/transcript is preserved; proposal rebuilding needs explicit retry\nand reuses successful paid checkpoints. Retrying a successful write with an old version\nreturns 409; read the current version. Never infers time from processing/sync date.",
         "operationId": "update_manager_call_recording_metadata",
         "security": [
           {
@@ -57821,6 +57843,23 @@
             ],
             "title": "Folder Url"
           },
+          "wrong_calls_enabled": {
+            "type": "boolean",
+            "title": "Wrong Calls Enabled",
+            "default": false
+          },
+          "trash_authorized": {
+            "type": "boolean",
+            "title": "Trash Authorized",
+            "default": false
+          },
+          "wrong_call_days": {
+            "items": {
+              "$ref": "#/components/schemas/WrongCallDay"
+            },
+            "type": "array",
+            "title": "Wrong Call Days"
+          },
           "auto_poll_enabled": {
             "type": "boolean",
             "title": "Auto Poll Enabled",
@@ -57883,6 +57922,17 @@
       },
       "CallFolderPayload": {
         "properties": {
+          "wrong_calls_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wrong Calls Enabled"
+          },
           "folder_id": {
             "type": "string",
             "pattern": "^[A-Za-z0-9_-]{10,160}$",
@@ -58087,6 +58137,11 @@
       },
       "CallRecordingMetadataPayload": {
         "properties": {
+          "keep_recording": {
+            "type": "boolean",
+            "title": "Keep Recording",
+            "default": false
+          },
           "expected_version": {
             "type": "integer",
             "minimum": 1.0,
@@ -58125,6 +58180,33 @@
       },
       "CallRecordingResponse": {
         "properties": {
+          "wrong_call_kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "direct",
+                  "similar"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wrong Call Kind"
+          },
+          "wrong_call_due_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wrong Call Due At"
+          },
           "id": {
             "type": "integer",
             "title": "Id"
@@ -124220,6 +124302,30 @@
           "display_name"
         ],
         "title": "WorkerPerson"
+      },
+      "WrongCallDay": {
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date",
+            "title": "Day"
+          },
+          "direct": {
+            "type": "integer",
+            "title": "Direct"
+          },
+          "similar": {
+            "type": "integer",
+            "title": "Similar"
+          }
+        },
+        "type": "object",
+        "required": [
+          "day",
+          "direct",
+          "similar"
+        ],
+        "title": "WrongCallDay"
       },
       "YandexBusinessCollectionConflict": {
         "properties": {

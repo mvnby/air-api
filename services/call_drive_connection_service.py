@@ -3,6 +3,7 @@
 import asyncio
 from datetime import datetime, timezone
 
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
@@ -10,10 +11,10 @@ from core.command_actor import CommandActor
 from core.call_recording_access import has_call_recording_pilot_access
 from core.config import settings
 from models import StaffUser, Storefront, Tenant, TenantMembership
-from models.call_recording import CallDriveConnection
+from models.call_recording import CallDriveConnection, CallRecording
 from schemas_call_recordings import CallDriveStatus, CallFolderPayload
 from services import call_openai_transcription as openai
-from services.call_drive_provider import CallDriveError, get_call_drive_provider
+from services.call_drive_provider import CallDriveError, get_call_drive_provider, has_trash_scope
 from services.document_drive_contracts import DocumentDriveCredentialCipher, DocumentDriveConnectionError
 
 
@@ -61,6 +62,28 @@ class CallDriveConnectionService:
     def cipher_provider(row: CallDriveConnection) -> str:
         return f"call-drive:{row.staff_user_id}:{row.storefront_id}"
 
+    @classmethod
+    def trash_authorized(cls, row: CallDriveConnection) -> bool:
+        if not row.encrypted_credentials:
+            return False
+        credentials = CallDriveCredentialCipher.decrypt(
+            row.encrypted_credentials, tenant_id=row.tenant_id, provider=cls.cipher_provider(row)
+        )
+        return has_trash_scope(credentials)
+
+    @staticmethod
+    async def _set_cleanup(session, row: CallDriveConnection, enabled: bool) -> None:
+        if not enabled:
+            row.wrong_calls_since = None
+            await session.execute(
+                update(CallRecording)
+                .where(CallRecording.connection_id == row.id, CallRecording.wrong_call_due_at.is_not(None))
+                .values(wrong_call_due_at=None, wrong_call_retry_at=None)
+            )
+        elif not row.wrong_calls_enabled or row.wrong_calls_since is None:
+            row.wrong_calls_since = datetime.now(timezone.utc)
+        row.wrong_calls_enabled = enabled
+
     @staticmethod
     async def get(session, actor, *, for_update=False, create=False):
         await require_live_call_actor(session, actor, write=create)
@@ -79,15 +102,31 @@ class CallDriveConnectionService:
         row = await cls.get(session, actor)
         connected = bool(row and row.encrypted_credentials and row.last_error_code != "google_drive_access_denied")
         error = row.last_error_code if row else None
+        trash_authorized = False
         if connected:
             try:
-                CallDriveCredentialCipher.decrypt(row.encrypted_credentials, tenant_id=row.tenant_id, provider=cls.cipher_provider(row))
+                trash_authorized = cls.trash_authorized(row)
             except DocumentDriveConnectionError as exc:
                 error, connected = exc.code, False
         provider = row.transcription_provider if row else "groq"
         readiness = await call_speech_readiness(row.id if row else None)
         model = call_speech_model(provider)
-        return CallDriveStatus(connected=connected, pipeline_enabled=settings.CALL_RECORDINGS_ENABLED, transcription_configured=readiness[provider], transcription_provider=provider, openai_configured=readiness["openai"], google_batch_configured=readiness["google_batch"], groq_configured=readiness["groq"], soniox_configured=readiness["soniox"], account_label=row.account_label if row else None, folder_id=row.folder_id if row else None, folder_name=row.folder_name if row else None, folder_url=f"https://drive.google.com/drive/folders/{row.folder_id}" if row and row.folder_id else None, auto_poll_enabled=row.auto_poll_enabled if row else False, last_error_code=error, transcription_model=model, structure_model=settings.DEEPSEEK_MODEL)
+        from services.call_wrong_numbers import wrong_call_days
+
+        return CallDriveStatus(
+            connected=connected, pipeline_enabled=settings.CALL_RECORDINGS_ENABLED,
+            transcription_configured=readiness[provider], transcription_provider=provider,
+            openai_configured=readiness["openai"], google_batch_configured=readiness["google_batch"],
+            groq_configured=readiness["groq"], soniox_configured=readiness["soniox"],
+            account_label=row.account_label if row else None, folder_id=row.folder_id if row else None,
+            folder_name=row.folder_name if row else None,
+            folder_url=f"https://drive.google.com/drive/folders/{row.folder_id}" if row and row.folder_id else None,
+            auto_poll_enabled=row.auto_poll_enabled if row else False, last_error_code=error,
+            transcription_model=model, structure_model=settings.DEEPSEEK_MODEL,
+            trash_authorized=trash_authorized,
+            wrong_calls_enabled=bool(row and row.wrong_calls_enabled),
+            wrong_call_days=await wrong_call_days(session, row.id) if row else [],
+        )
 
     @classmethod
     async def authorize(cls, session, actor, credentials, *, provider=None):
@@ -99,6 +138,7 @@ class CallDriveConnectionService:
         if row.account_label != label:
             row.folder_id, row.folder_name, row.page_token = None, None, None
         row.auto_poll_enabled = False
+        await cls._set_cleanup(session, row, False)
         row.account_label = label
         row.encrypted_credentials = CallDriveCredentialCipher.encrypt(credentials, tenant_id=row.tenant_id, provider=cls.cipher_provider(row))
         row.credentials_fingerprint = CallDriveCredentialCipher.fingerprint(credentials)
@@ -133,15 +173,38 @@ class CallDriveConnectionService:
     @classmethod
     async def configure(cls, session, actor, payload: CallFolderPayload, *, provider=None):
         await require_live_call_actor(session, actor, write=True)
+        if payload.wrong_calls_enabled is False:
+            # Stopping cleanup must remain available if Drive or speech is down.
+            row = await cls.get(session, actor, for_update=True)
+            if (row and row.folder_id == payload.folder_id
+                    and payload.transcription_provider in (None, row.transcription_provider)
+                    and payload.auto_poll_enabled == row.auto_poll_enabled):
+                await cls._set_cleanup(session, row, False)
+                await session.commit()
+                return await cls.status(session, actor)
         adapter = await cls.adapter(session, actor, provider=provider)
         folder = await adapter.folder(payload.folder_id)
         row = await cls.get(session, actor, for_update=True)
+        if not row or not row.encrypted_credentials or folder.get("id") != payload.folder_id:
+            raise CallDriveError("call_folder_unavailable", "Проверьте папку записей", status_code=409)
+        if payload.wrong_calls_enabled is True:
+            await require_live_call_actor(session, actor, write=True)
+            if row.folder_id != payload.folder_id or not payload.auto_poll_enabled or not cls.trash_authorized(row):
+                raise CallDriveError(
+                    "call_trash_not_ready",
+                    "Сохраните папку, подключите права для корзины и включите автопроверку",
+                    status_code=409,
+                )
         if (payload.transcription_provider or row.transcription_provider) == "openai" and (
             row.transcription_provider != "openai" or payload.auto_poll_enabled or row.folder_id != payload.folder_id
         ):
             openai.require_access(row.id)
         if row.folder_id != payload.folder_id:
             row.page_token = None
+        if not payload.auto_poll_enabled or row.folder_id != payload.folder_id:
+            await cls._set_cleanup(session, row, False)
+        elif payload.wrong_calls_enabled is not None:
+            await cls._set_cleanup(session, row, payload.wrong_calls_enabled)
         row.folder_id, row.folder_name = payload.folder_id, str(folder.get("name") or "Папка записей")[:300]
         row.auto_poll_enabled = payload.auto_poll_enabled
         if payload.transcription_provider is not None:
@@ -158,6 +221,7 @@ class CallDriveConnectionService:
             row.encrypted_credentials = None
             row.credentials_fingerprint = ""
             row.auto_poll_enabled = False
+            await cls._set_cleanup(session, row, False)
             session.add(row)
             await session.commit()
         return await cls.status(session, actor)

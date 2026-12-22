@@ -10,12 +10,13 @@ from sqlmodel import select
 
 from core.command_actor import CommandActor
 from core.config import settings
-from models.call_recording import CallAdoption, CallDriveConnection, CallProposal, CallRecording
+from models.call_recording import CallAdoption, CallDriveConnection, CallProposal, CallRecording, CallWrongCount
 from schemas_call_recordings import CallAdoptionResponse, CallRecordingResponse, CallProposalResponse, CallRecordingListResponse, CallPollResponse
 from schemas_incoming import IncomingCreatePayload
 from services import call_openai_transcription as openai
 from services.call_drive_connection_service import CallDriveConnectionService, require_live_call_actor
 from services.call_drive_provider import CallDriveError, MAX_CALL_BYTES
+from services.call_wrong_numbers import receipt_key
 from services.call_recording_structure import call_requested_time, samsung_call_time
 from services.command_transaction import command_transaction
 from services.incoming_command_service import IncomingCommandService
@@ -77,6 +78,10 @@ class CallRecordingService:
             raise CallDriveError("call_folder_changed", "Папка изменилась, повторите проверку", status_code=409)
         now = now or datetime.now(timezone.utc)
         daily = await session.scalar(select(func.count()).select_from(CallRecording).where(CallRecording.connection_id == connection.id, CallRecording.created_at >= now - timedelta(days=1)))
+        # Late uploads can reach the retention cutoff on their first day.
+        daily += await session.scalar(select(func.count()).select_from(CallWrongCount).where(
+            CallWrongCount.connection_id == connection.id, CallWrongCount.imported_at >= now - timedelta(days=1)
+        ))
         queued, observed = 0, 0
         for metadata in files[:5]:
             try:
@@ -84,6 +89,11 @@ class CallRecordingService:
             except CallDriveError:
                 if file_id:
                     raise
+                continue
+            # A poll may have fetched this page before a concurrent cleanup.
+            if await session.get(CallWrongCount, (connection.id, receipt_key(connection.id, metadata["id"]))):
+                if file_id:
+                    raise CallDriveError("call_already_cleaned", "Запись уже учтена и удалена", status_code=409)
                 continue
             modified = datetime.fromisoformat(metadata["modifiedTime"].replace("Z", "+00:00"))
             version = source_version(metadata)
@@ -196,6 +206,17 @@ class CallRecordingService:
         row = await cls.get_row(session, actor, recording_id, for_update=True)
         if row.version != payload.expected_version or row.state in {"processing", "queued"}:
             raise CallDriveError("call_version_conflict", "Запись изменилась или обрабатывается", status_code=409)
+        if payload.keep_recording:
+            if not row.wrong_call_kind:
+                raise CallDriveError("call_version_conflict", "Отметка уже снята", status_code=409)
+            row.wrong_call_kind = row.wrong_call_due_at = row.wrong_call_retry_at = None
+            if row.last_error_code == "call_trash_failed":
+                row.last_error_code = None
+            row.version += 1
+            await session.commit()
+            return await cls.get(session, actor, recording_id)
+        if row.wrong_call_kind:
+            raise CallDriveError("call_keep_required", "Сначала оставьте запись", status_code=409)
         row.phone = validate_optional_phone(payload.phone)
         row.call_occurred_at = payload.call_occurred_at
         row.time_source = "manual" if payload.call_occurred_at else "unknown"
@@ -214,7 +235,7 @@ class CallRecordingService:
         CallDriveConnectionService.require_enabled()
         await require_live_call_actor(session, actor, write=True)
         row = await cls.get_row(session, actor, recording_id, for_update=True)
-        if row.version != payload.expected_version or row.state not in {"failed", "reconnect_required", "manual_review"}:
+        if row.wrong_call_kind or row.version != payload.expected_version or row.state not in {"failed", "reconnect_required", "manual_review"}:
             raise CallDriveError("call_retry_conflict", "Повтор недоступен для текущей версии", status_code=409)
         if row.transcription_provider == "openai" and row.transcript is None:
             if row.transcription_submitted_at is not None:

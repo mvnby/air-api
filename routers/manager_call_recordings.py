@@ -58,9 +58,11 @@ async def connection_status(actor: CommandActor = Depends(caller), session: Asyn
 
 
 @router.get("/authorization-url", response_model=DocumentDriveAuthorizationUrlResponse, operation_id=operation_ids.GET_MANAGER_CALL_DRIVE_AUTHORIZATION_URL)
-async def authorization_url(request: Request, auth: AuthenticatedUser = Depends(require_manager_access), session: AsyncSession = Depends(get_session)):
-    """Start a separate personal Google Drive readonly OAuth grant for the live staff
-    actor/current tenant/storefront. State is one-use, expires after 10 minutes, and
+async def authorization_url(request: Request, trash: bool = False, auth: AuthenticatedUser = Depends(require_manager_access), session: AsyncSession = Depends(get_session)):
+    """Start personal Google Drive OAuth for the live staff actor/current tenant/storefront.
+    Default read-only. Explicit trash=true also requests drive.metadata, permitting
+    metadata changes across the user's Drive. Cleanup remains off until explicitly
+    enabled for the selected folder. State is one-use, expires after 10 minutes, and
     callback rechecks live role, membership and auth version. Existing document drive.file
     grants cannot read Samsung uploads. No Shared Drive is required. Does not choose a
     folder or enable polling; missing server OAuth configuration returns 503/502.
@@ -70,8 +72,8 @@ async def authorization_url(request: Request, auth: AuthenticatedUser = Depends(
     await respond(require_live_call_actor(session, actor, write=True))
     try:
         redirect = call_drive_oauth.callback_uri(request)
-        state = call_drive_oauth.start(request, auth, redirect)
-        url = await run_in_threadpool(lambda: get_call_drive_provider().authorization_url(redirect_uri=redirect, state=state))
+        state = call_drive_oauth.start(request, auth, redirect, trash=trash)
+        url = await run_in_threadpool(lambda: get_call_drive_provider().authorization_url(redirect_uri=redirect, state=state, trash=trash))
         return DocumentDriveAuthorizationUrlResponse(url=url)
     except DocumentDriveConnectionError as exc:
         request.session.pop(call_drive_oauth.SESSION_KEY, None)
@@ -88,19 +90,21 @@ async def oauth_callback(request: Request, code: str = "", state: str = "", erro
             if call_drive_oauth.callback_uri(request) != pending["redirect_uri"]:
                 raise PermissionError("Адрес подключения изменился")
             provider = get_call_drive_provider()
-            credentials = await run_in_threadpool(lambda: provider.exchange_code(redirect_uri=pending["redirect_uri"], code=code))
+            credentials = await run_in_threadpool(lambda: provider.exchange_code(redirect_uri=pending["redirect_uri"], code=code, trash=pending.get("trash") is True))
             await CallDriveConnectionService.authorize(session, actor, credentials, provider=provider)
             success = True
         except (DocumentDriveConnectionError, PermissionError):
             await session.rollback()
-    message = "Личный Google Диск подключён. Выберите папку записей." if success else "Подключение не завершено. Вернитесь в записи звонков и попробуйте снова."
+    message = "Личный Google Диск подключён. Проверьте папку и включите нужные автоматические действия." if success else "Подключение не завершено. Вернитесь в записи звонков и попробуйте снова."
     return HTMLResponse(f'<!doctype html><html lang="ru"><body><p>{message}</p><a href="/manager/settings/calls">Записи звонков</a></body></html>', status_code=200 if success else 400)
 
 
 @router.put("/connection/folder", response_model=CallDriveStatus, operation_id=operation_ids.CONFIGURE_MANAGER_CALL_DRIVE_FOLDER)
 async def configure_folder(payload: CallFolderPayload, actor: CommandActor = Depends(caller), session: AsyncSession = Depends(get_session)):
-    """Select an existing accessible folder for this staff user's separate readonly
-    Drive grant. Live Manager access and writable tenant required. Personal Drive is
+    """Select an existing accessible folder for this staff user's personal
+    Drive grant. Wrong-number cleanup requires the additional metadata grant,
+    a previously saved folder and auto-polling. Changing folders, reconnecting,
+    or stopping auto-polling disables cleanup. Live Manager access and writable tenant required. Personal Drive is
     supported. Verifies folder metadata, never creates a folder or reads audio. Explicit
     auto_poll_enabled opt-in also requires server CALL_RECORDINGS_ENABLED before jobs run;
     default false. Folder changes reset scan cursor and retain existing review material.
@@ -176,6 +180,8 @@ async def get_recording(recording_id: int, actor: CommandActor = Depends(caller)
 @router.patch("/{recording_id}/metadata", response_model=CallRecordingResponse, operation_id=operation_ids.UPDATE_MANAGER_CALL_RECORDING_METADATA)
 async def update_metadata(recording_id: int, payload: CallRecordingMetadataPayload, actor: CommandActor = Depends(caller), session: AsyncSession = Depends(get_session)):
     """Explicitly correct/clear source call time and phone for this user's recording.
+    Alternatively keep_recording=true clears a wrong-number flag, scheduled
+    cleanup and its live count while leaving phone, time and transcript unchanged.
     Requires live writable Manager access and expected_version; busy/stale version 409,
     missing 404, invalid phone/date 422. Sets time_source=manual (or unknown on null).
     Existing extraction/transcript is preserved; proposal rebuilding needs explicit retry

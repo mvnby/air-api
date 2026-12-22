@@ -3,6 +3,7 @@
 /* tslint:disable */
 /* eslint-disable */
 export type CallRecordingMetadataPayload = {
+    keep_recording?: boolean;
     expected_version: number;
     call_occurred_at?: (string | null);
     phone?: (string | null);

@@ -2,7 +2,7 @@ import { DOMWrapper, flushPromises, mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CallDriveStatus, CallRecordingResponse } from '../src/client';
 
-const mocks = vi.hoisted(() => ({ status: vi.fn(), list: vi.fn(), get: vi.fn(), authorize: vi.fn(), folder: vi.fn(), disconnect: vi.fn(), poll: vi.fn(), retry: vi.fn(), metadata: vi.fn(), adopt: vi.fn(), driveFiles: vi.fn() }));
+const mocks = vi.hoisted(() => ({ status: vi.fn(), list: vi.fn(), get: vi.fn(), authorize: vi.fn(), folder: vi.fn(), disconnect: vi.fn(), poll: vi.fn(), retry: vi.fn(), metadata: vi.fn(), keep: vi.fn(), adopt: vi.fn(), driveFiles: vi.fn() }));
 vi.mock('../src/services/call-recordings-api', async (original) => ({ ...(await original<typeof import('../src/services/call-recordings-api')>()), callRecordingsApi: mocks }));
 import CallRecordingsView from '../src/views/CallRecordingsView.vue';
 import CallRecordingPicker from '../src/components/calls/CallRecordingPicker.vue';
@@ -365,4 +365,154 @@ it('only accepts direct Drive ids and Google Drive links', () => {
 it.each(['call_openai_not_configured', 'call_openai_submission_uncertain', 'call_openai_quota_exceeded', 'call_openai_access_denied', 'call_google_not_configured', 'call_google_access_denied', 'call_google_provider_error', 'call_google_invalid_audio', 'call_google_operation_failed', 'call_google_wait_expired'])('shows a safe explanation for %s', (code) => {
   expect(callErrorLabel(code)).not.toBe('Провайдер временно недоступен или вернул некорректный результат');
   expect(callErrorLabel(code)).not.toContain(code);
+});
+
+describe('wrong-number calls', () => {
+  const withGrant = () => ({ ...connection(), auto_poll_enabled: true, trash_authorized: true });
+  const marked = () => ({
+    ...recording(), state: 'manual_review', stage: 'structure', proposals: [],
+    wrong_call_kind: 'direct', wrong_call_due_at: '2027-01-03T22:01:00Z',
+  });
+
+  it('only asks Google for the trash grant via the dedicated button and never turns on cleanup during consent', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    mocks.authorize.mockResolvedValue({ url: 'https://accounts.google.com/' });
+    const wrapper = mount(CallRecordingsView);
+    try {
+      await flushPromises();
+      expect(wrapper.find('[data-testid="wrong-call-toggle"]').exists()).toBe(false);
+      expect(wrapper.text()).toContain('на всём личном Диске');
+      await wrapper.findAll('button').find(button => button.text() === 'Переподключить Google')!.trigger('click');
+      await flushPromises();
+      expect(mocks.authorize).toHaveBeenLastCalledWith(false);
+      await wrapper.get('[data-testid="authorize-trash"]').trigger('click');
+      await flushPromises();
+      expect(mocks.authorize).toHaveBeenLastCalledWith(true);
+      expect(mocks.folder).not.toHaveBeenCalled();
+      expect(open).toHaveBeenCalledTimes(2);
+    } finally { wrapper.unmount(); open.mockRestore(); }
+  });
+
+  it('requires automatic polling before a separate opt-in and rolls back an unsuccessful change', async () => {
+    mocks.status.mockResolvedValue({ ...withGrant(), auto_poll_enabled: false });
+    mocks.folder.mockResolvedValueOnce(withGrant())
+      .mockRejectedValueOnce(new Error('Нет доступа'))
+      .mockResolvedValueOnce({ ...withGrant(), wrong_calls_enabled: true })
+      .mockResolvedValueOnce(withGrant());
+    const wrapper = mount(CallRecordingsView);
+    await flushPromises();
+    const toggle = wrapper.get<HTMLInputElement>('[data-testid="wrong-call-toggle"]');
+    expect(toggle.element.disabled).toBe(true);
+    await wrapper.get('[data-testid="call-setup"] input[type="checkbox"]').setValue(true);
+    await flushPromises();
+    expect(toggle.element.disabled).toBe(false);
+    expect(toggle.element.checked).toBe(false);
+    await wrapper.get('[aria-label="Провайдер распознавания"]').setValue('soniox');
+    await toggle.setValue(true);
+    await flushPromises();
+    expect(mocks.folder).toHaveBeenLastCalledWith('chosen-folder-000001', true, undefined, true);
+    expect(toggle.element.checked).toBe(false);
+    expect(wrapper.get('[role="alert"]').text()).toContain('Нет доступа');
+    await toggle.setValue(true);
+    await flushPromises();
+    expect(toggle.element.checked).toBe(true);
+    await toggle.setValue(false);
+    await flushPromises();
+    expect(mocks.folder).toHaveBeenLastCalledWith('chosen-folder-000001', true, undefined, false);
+    expect(toggle.element.checked).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('allows stopping cleanup even when processing and Google are unavailable', async () => {
+    const offline = { ...connection(false), connected: false, auto_poll_enabled: true, wrong_calls_enabled: true };
+    mocks.status.mockResolvedValue(offline);
+    mocks.folder.mockResolvedValue({ ...offline, wrong_calls_enabled: false });
+    const wrapper = mount(CallRecordingsView);
+    await flushPromises();
+    await wrapper.get('[data-testid="wrong-call-toggle"]').setValue(false);
+    await flushPromises();
+    expect(mocks.folder).toHaveBeenLastCalledWith('chosen-folder-000001', true, undefined, false);
+    expect(wrapper.text()).toContain('Автоочистка выключена');
+    wrapper.unmount();
+  });
+
+  it('shows retained Minsk day counts grouped by month and year without requiring live cards', async () => {
+    mocks.status.mockResolvedValue({ ...connection(), wrong_call_days: [
+      { day: '2026-12-31', direct: 3, similar: 1 }, { day: '2027-01-01', direct: 1, similar: 0 },
+      { day: '2026-12-01', direct: 2, similar: 1 }, { day: '2026-11-09', direct: 0, similar: 2 },
+    ] });
+    mocks.list.mockResolvedValue({ items: [], total: 0 });
+    const wrapper = mount(CallRecordingsView);
+    await flushPromises();
+    const report = wrapper.get('[data-testid="wrong-call-report"]');
+    expect(report.text()).toContain('Всего за период наблюдения — 10');
+    expect(report.get('summary').text()).toContain('Назвали сеть — 6 · Похожие — 4');
+    expect(report.get('tfoot').text()).toContain('2027');
+    await report.get('select').setValue('2026');
+    expect(report.findAll('tfoot td').map(td => td.text())).toEqual(['5', '4', '9']);
+    expect(report.get('tbody').findAll('td').map(td => td.text())).toEqual(['5', '2', '7']);
+    await report.get('tbody button').trigger('click');
+    expect(report.findAll('time').map(time => time.text())).toEqual(['31.12', '01.12']);
+    expect(mocks.folder).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it.each([null, 'call_trash_failed'])('keeps the original and refreshes statistics on a false positive, error=%s', async error => {
+    const item = { ...marked(), last_error_code: error };
+    mocks.status.mockResolvedValue({ ...withGrant(), wrong_calls_enabled: true, wrong_call_days: [{ day: '2027-01-01', direct: 1, similar: 0 }] });
+    mocks.list.mockResolvedValue({ items: [item], total: 1 });
+    mocks.get.mockResolvedValueOnce(item);
+    mocks.keep.mockResolvedValue(recording());
+    const wrapper = mount(CallRecordingsView);
+    await flushPromises();
+    await wrapper.get('[aria-label="Список записей"] button').trigger('click');
+    await flushPromises();
+    const review = wrapper.get('[data-testid="call-review"]');
+    expect(review.text()).toContain('Ошиблись номером · «Пятый элемент»');
+    expect(review.text()).toContain(error ? 'Карточка сохранена' : '2027-01-04 01:01');
+    expect(review.text()).not.toContain('Повторить незавершённый этап');
+    mocks.status.mockResolvedValue({ ...withGrant(), wrong_calls_enabled: true, wrong_call_days: [] });
+    mocks.list.mockResolvedValue({ items: [recording()], total: 1 });
+    await review.get('[data-testid="keep-recording"]').trigger('click');
+    await flushPromises();
+    expect(mocks.keep).toHaveBeenCalledWith(4, 7);
+    expect(mocks.retry).not.toHaveBeenCalled();
+    expect(wrapper.find('[data-testid="keep-recording"]').exists()).toBe(false);
+    expect(wrapper.text()).toContain('Пока нет ошибочных звонков');
+    wrapper.unmount();
+  });
+
+  it('drops stale details if the selected recording was cleaned up before refresh', async () => {
+    const wrapper = mount(CallRecordingsView);
+    await flushPromises();
+    await wrapper.get('[aria-label="Список записей"] button').trigger('click');
+    await flushPromises();
+    mocks.get.mockRejectedValueOnce({ status: 404 });
+    mocks.list.mockResolvedValue({ items: [], total: 0 });
+    await wrapper.get('header button').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="call-review"]').exists()).toBe(false);
+    expect(wrapper.text()).toContain('Запись больше недоступна');
+    wrapper.unmount();
+  });
+
+  it('sends explicit trash, cleanup and keep commands separately from ordinary settings', async () => {
+    const core = await import('../src/client/core/request');
+    const request = vi.spyOn(core, 'request').mockImplementation(vi.fn());
+    try {
+      const { callRecordingsApi: api } = await vi.importActual<typeof import('../src/services/call-recordings-api')>('../src/services/call-recordings-api');
+      api.authorize();
+      api.authorize(true);
+      api.folder('folder', true, 'openai');
+      api.folder('folder', true, undefined, false);
+      api.keep(42, 3);
+      const calls = request.mock.calls.map(([, options]) => options);
+      expect(calls[0]?.query).toBeUndefined();
+      expect(calls[1]?.query).toEqual({ trash: true });
+      expect(calls[2]?.body).not.toHaveProperty('wrong_calls_enabled');
+      expect(calls[3]?.body).toEqual({ folder_id: 'folder', auto_poll_enabled: true, wrong_calls_enabled: false });
+      expect(calls[4]).toMatchObject({ method: 'PATCH', url: '/api/manager/call-recordings/42/metadata', body: { expected_version: 3, keep_recording: true } });
+      expect(calls[4]?.body).not.toHaveProperty('phone');
+    } finally { request.mockRestore(); }
+  });
 });

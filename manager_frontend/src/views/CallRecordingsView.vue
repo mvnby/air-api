@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
+import WrongCallReport from '../components/calls/WrongCallReport.vue';
 import CallRecordingPicker from '../components/calls/CallRecordingPicker.vue';
 import CallProposalCard from '../components/calls/CallProposalCard.vue';
 import type { CallAdoptPayload, CallDriveStatus, CallRecordingResponse } from '../client';
@@ -25,6 +26,12 @@ const offset = ref(0);
 const total = ref(0);
 const readOnly = useDemoReadOnly();
 const canProcess = computed(() => status.value?.pipeline_enabled && status.value.connected && status.value.folder_id && !readOnly.value);
+const canChangeCleanup = computed(() => {
+  const connection = status.value;
+  return !!connection?.folder_id && !readOnly.value && (
+    connection.wrong_calls_enabled || (canProcess.value && connection.auto_poll_enabled && connection.trash_authorized)
+  );
+});
 const selectedProviderReady = computed(() => status.value?.[`${transcriptionProvider.value}_configured`]);
 const providerHelp: Record<CallTranscriptionProvider, string> = {
   google_batch: 'Результат может появиться в течение 24 часов.',
@@ -32,7 +39,10 @@ const providerHelp: Record<CallTranscriptionProvider, string> = {
   soniox: 'Запись отправляется в Soniox, а результат появляется после завершения обработки.',
   openai: 'Аудио отправляется в OpenAI для распознавания. Баланс API здесь не проверяется.',
 };
-const canRetry = computed(() => selected.value && !['call_google_wait_expired', 'call_openai_submission_uncertain', 'call_soniox_submission_uncertain', 'call_soniox_wait_expired', 'call_soniox_operation_failed', 'call_soniox_invalid_audio'].includes(selected.value.last_error_code || '') && ['failed', 'reconnect_required', 'manual_review'].includes(selected.value.state));
+function wrongCallLabel(kind: CallRecordingResponse['wrong_call_kind']) {
+  return kind === 'direct' ? 'Ошиблись номером · «Пятый элемент»' : 'Ошиблись номером · похожий звонок';
+}
+const canRetry = computed(() => selected.value && !selected.value.wrong_call_kind && !['call_google_wait_expired', 'call_openai_submission_uncertain', 'call_soniox_submission_uncertain', 'call_soniox_wait_expired', 'call_soniox_operation_failed', 'call_soniox_invalid_audio'].includes(selected.value.last_error_code || '') && ['failed', 'reconnect_required', 'manual_review'].includes(selected.value.state));
 async function action(operation: () => Promise<void>) {
   if (busy.value) return;
   busy.value = true; error.value = ''; notice.value = '';
@@ -44,17 +54,52 @@ async function load() {
   status.value = connection; recordings.value = list.items; total.value = list.total;
   transcriptionProvider.value = connection.transcription_provider || 'groq';
   if (!folder.value) folder.value = connection.folder_url || '';
-  if (selected.value) await openRecording(selected.value.id);
+  if (selected.value) {
+    try { await openRecording(selected.value.id); }
+    catch (caught) {
+      if ((caught as { status?: number })?.status !== 404) throw caught;
+      selected.value = null;
+      notice.value = 'Запись больше недоступна. Список обновлён.';
+    }
+  }
 }
 async function openRecording(id: number) {
   selected.value = await api.get(id);
   sourceTime.value = minskDateTime(selected.value.call_occurred_at);
   sourcePhone.value = selected.value.phone || '';
 }
-async function connect() { await action(async () => { const value = await api.authorize(); window.open(value.url, '_blank', 'noopener'); notice.value = 'Завершите подключение Google и обновите эту страницу.'; }); }
+async function connect(trash = false) {
+  await action(async () => {
+    const value = await api.authorize(trash);
+    window.open(value.url, '_blank', 'noopener');
+    notice.value = trash
+      ? 'Завершите подключение Google и обновите страницу. Затем включите автопроверку папки и автоочистку.'
+      : 'Завершите подключение Google и обновите эту страницу.';
+  });
+}
+async function toggleWrongCalls(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const enabled = input.checked;
+  const current = status.value;
+  // Show only the saved state, including on an unsuccessful request.
+  input.checked = !!current?.wrong_calls_enabled;
+  const folderId = current?.folder_id;
+  if (!current || !folderId || !canChangeCleanup.value) return;
+  await action(async () => {
+    status.value = await api.folder(folderId, !!current.auto_poll_enabled, undefined, enabled);
+    if (selected.value?.wrong_call_kind) await openRecording(selected.value.id);
+  });
+}
 async function saveFolder() { await action(async () => { const id = driveId(folder.value); if (!id) throw new Error('Вставьте ссылку на папку Google Диска'); status.value = await api.folder(id, status.value?.auto_poll_enabled ?? false, transcriptionProvider.value); notice.value = 'Папка и способ распознавания сохранены.'; }); }
 async function toggleAuto(event: Event) { const enabled = (event.target as HTMLInputElement).checked; await action(async () => { status.value = await api.folder(status.value!.folder_id!, enabled, transcriptionProvider.value); }); }
 async function poll(fileId?: string) { await action(async () => { const id = fileId || (pilotFile.value ? driveId(pilotFile.value) : null); if (!fileId && pilotFile.value && !id) throw new Error('Вставьте ссылку на запись Google Диска'); const result = await api.poll(id); await load(); notice.value = `Проверено: ${result.observed}. В очереди: ${result.queued}. Для готовности файла нужны две проверки с интервалом не менее минуты.`; }); }
+async function keepRecording() {
+  await action(async () => {
+    selected.value = await api.keep(selected.value!.id, selected.value!.version);
+    await load();
+    notice.value = 'Запись сохранена и исключена из статистики ошибочных звонков.';
+  });
+}
 async function retry() { await action(async () => { selected.value = await api.retry(selected.value!.id, selected.value!.version); await load(); }); }
 async function saveMetadata() { await action(async () => { selected.value = await api.metadata(selected.value!.id, selected.value!.version, minskIso(sourceTime.value), sourcePhone.value.trim() || null); notice.value = 'Исходные данные сохранены. Повторите незавершённый этап, чтобы обновить предложения.'; }); }
 async function adopt(proposalId: number, payload: CallAdoptPayload) { await action(async () => { await api.adopt(selected.value!.id, proposalId, payload); await load(); notice.value = 'Выбранное действие сохранено.'; }); }
@@ -79,7 +124,7 @@ onMounted(() => action(load));
             <p v-if="!status.pipeline_enabled" class="call-message bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">Обработка записей выключена на сервере. Подключение само по себе не запускает обработку.</p>
             <div class="grid gap-4 lg:grid-cols-2">
               <div class="space-y-3">
-                <div class="flex flex-wrap gap-2"><button class="call-button" :disabled="busy || readOnly" @click="connect">{{ status.connected ? 'Переподключить Google' : 'Подключить Google' }}</button><button v-if="status.connected" class="call-button" :disabled="busy || readOnly" @click="action(async () => { status = await api.disconnect(); })">Отключить</button></div>
+                <div class="flex flex-wrap gap-2"><button class="call-button" :disabled="busy || readOnly" @click="connect()">{{ status.connected ? 'Переподключить Google' : 'Подключить Google' }}</button><button v-if="status.connected" class="call-button" :disabled="busy || readOnly" @click="action(async () => { status = await api.disconnect(); })">Отключить</button></div>
                 <form v-if="status.connected" class="space-y-2" @submit.prevent="saveFolder"><label class="call-label">Папка записей<input v-model="folder" class="call-input" aria-label="Папка записей" placeholder="Ссылка на папку Google Диска" /></label><div class="flex flex-wrap items-center gap-3"><button :disabled="busy || readOnly" class="call-button">Сохранить папку</button><a v-if="status.folder_url" :href="status.folder_url" target="_blank" rel="noopener" class="call-link">{{ status.folder_name || 'Открыть папку' }} ↗</a></div></form>
               </div>
               <div class="kitlane-field content-start">
@@ -103,6 +148,31 @@ onMounted(() => action(load));
           </div>
         </details>
       </section>
+      <WrongCallReport class="call-panel !p-0" :status="status">
+        <div class="space-y-2 text-sm">
+          <p id="wrong-call-rules" class="kitlane-hint">
+            При автопроверке Kitlane учитывает звонки до 45 секунд с явной ошибкой номера. Например, когда у вас спрашивают магазин и вы советуете набрать номер с кодом.
+            Автоочистка касается только записей, добавленных в Kitlane после её включения. Через 72 часа с момента звонка Kitlane отправит проверенный оригинал из выбранной папки в корзину Google Диска и удалит карточку с текстом. Если звонок старше трёх дней, это может произойти сразу. Счётчики сохранятся.
+          </p>
+          <template v-if="!status.trash_authorized && !status.wrong_calls_enabled">
+            <p id="wrong-call-access" class="kitlane-hint">
+              Для корзины Google запросит разрешение менять метаданные файлов на всём личном Диске.
+              Переподключение выключит автопроверку папки. Включите её снова перед автоочисткой.
+            </p>
+            <button type="button" class="kitlane-button" aria-describedby="wrong-call-access" data-testid="authorize-trash" :disabled="busy || readOnly" @click="connect(true)">Подключить Google для корзины</button>
+          </template>
+          <template v-else>
+            <label class="flex min-h-11 items-center gap-3 font-medium">
+              <input type="checkbox" class="h-4 w-4 shrink-0 accent-brand-600" data-testid="wrong-call-toggle" aria-describedby="wrong-call-rules"
+                :checked="!!status.wrong_calls_enabled" :disabled="busy || !canChangeCleanup" @change="toggleWrongCalls" />
+              Автоматически удалять ошибочные звонки через 72 часа
+            </label>
+            <p v-if="readOnly" class="kitlane-hint">Изменения недоступны в режиме просмотра.</p>
+            <p v-else-if="!status.pipeline_enabled" class="kitlane-hint">Обработка звонков выключена на сервере.</p>
+            <p v-else-if="!status.auto_poll_enabled" class="kitlane-hint">Выберите папку и включите автопроверку в разделе «Google Диск и распознавание».</p>
+          </template>
+        </div>
+      </WrongCallReport>
       <section class="call-panel space-y-3">
         <div><h2 class="font-semibold">Ручная проверка</h2><p class="call-help mt-1">Найдите нужный разговор в подключённой папке по дате, имени или номеру.</p></div>
         <div class="flex flex-wrap items-center gap-3"><button class="call-button call-primary" data-testid="choose-drive-recording" :disabled="busy || !status.connected || !status.folder_id" @click="pickerOpen = true">Выбрать запись</button><span v-if="!pickedFile" class="call-help">Просмотр списка не запускает распознавание.</span></div>
@@ -117,18 +187,25 @@ onMounted(() => action(load));
       <section class="call-panel !p-0 overflow-hidden" aria-label="Список записей">
         <div class="flex items-center justify-between border-b border-slate-100 p-4 dark:border-slate-800"><h2 class="font-semibold">Записи</h2><span class="call-badge bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-300">{{ total }}</span></div>
         <div v-if="!recordings.length" class="space-y-2 p-5 text-sm"><p class="font-medium">Пока нет записей для разбора.</p><p class="call-help">Проверьте файл вручную или включите проверку папки в настройках подключения.</p></div>
-        <div v-else class="max-h-[28rem] space-y-2 overflow-y-auto p-2 lg:max-h-[42rem]"><button v-for="item in recordings" :key="item.id" class="w-full rounded-xl border p-3 text-left transition-colors disabled:opacity-60" :class="selected?.id === item.id ? 'border-brand-200 bg-brand-50 dark:border-brand-800 dark:bg-brand-950/60' : 'border-transparent hover:bg-slate-50 dark:hover:bg-slate-800'" :aria-pressed="selected?.id === item.id" :disabled="busy" @click="action(() => openRecording(item.id))"><span class="block break-words text-sm font-medium">{{ item.filename }}</span><span class="mt-2 block text-xs" :class="item.state === 'failed' || item.state === 'reconnect_required' ? 'text-amber-700 dark:text-amber-300' : 'text-slate-500 dark:text-slate-400'">{{ callStateLabel(item.state, item.transcription_provider) }} · {{ callStageLabel(item.stage) }}</span><span class="mt-1 block text-xs text-slate-400">{{ item.call_occurred_at ? minskDateTime(item.call_occurred_at).replace('T', ' ') + ' · Минск' : 'Время не уточнено' }}</span></button></div>
+        <div v-else class="max-h-[28rem] space-y-2 overflow-y-auto p-2 lg:max-h-[42rem]"><button v-for="item in recordings" :key="item.id" class="w-full rounded-xl border p-3 text-left transition-colors disabled:opacity-60" :class="selected?.id === item.id ? 'border-brand-200 bg-brand-50 dark:border-brand-800 dark:bg-brand-950/60' : 'border-transparent hover:bg-slate-50 dark:hover:bg-slate-800'" :aria-pressed="selected?.id === item.id" :disabled="busy" @click="action(() => openRecording(item.id))"><span class="block break-words text-sm font-medium">{{ item.filename }}</span><span class="mt-2 block text-xs" :class="item.state === 'failed' || item.state === 'reconnect_required' ? 'text-amber-700 dark:text-amber-300' : 'text-slate-500 dark:text-slate-400'"><template v-if="item.wrong_call_kind">{{ wrongCallLabel(item.wrong_call_kind) }}</template><template v-else>{{ callStateLabel(item.state, item.transcription_provider) }} · {{ callStageLabel(item.stage) }}</template></span><span class="mt-1 block text-xs text-slate-400">{{ item.call_occurred_at ? minskDateTime(item.call_occurred_at).replace('T', ' ') + ' · Минск' : 'Время не уточнено' }}</span></button></div>
         <div v-if="total > 50" class="flex items-center justify-between gap-3 border-t border-slate-100 p-3 dark:border-slate-800"><button class="call-button" :disabled="busy || offset === 0" @click="action(async () => { offset -= 50; await load(); })">Назад</button><span class="text-xs text-slate-500">{{ offset + 1 }}–{{ Math.min(offset + 50, total) }}</span><button class="call-button" :disabled="busy || offset + 50 >= total" @click="action(async () => { offset += 50; await load(); })">Далее</button></div>
       </section>
       <section v-if="selected" class="min-w-0 space-y-4" data-testid="call-review" aria-label="Разбор записи">
         <div class="call-panel space-y-4">
-          <div><p class="mb-2 text-xs font-medium uppercase tracking-wide text-slate-400">Разбор записи</p><h2 class="break-words text-lg font-semibold">{{ selected.filename }}</h2><p class="mt-2 text-sm text-brand-700 dark:text-brand-300">{{ callStateLabel(selected.state, selected.transcription_provider) }} · {{ callStageLabel(selected.stage) }}</p></div>
+          <div><p class="mb-2 text-xs font-medium uppercase tracking-wide text-slate-400">Разбор записи</p><h2 class="break-words text-lg font-semibold">{{ selected.filename }}</h2><p v-if="!selected.wrong_call_kind" class="mt-2 text-sm text-brand-700 dark:text-brand-300">{{ callStateLabel(selected.state, selected.transcription_provider) }} · {{ callStageLabel(selected.stage) }}</p></div>
+          <div v-if="selected.wrong_call_kind" class="call-message space-y-2 bg-brand-50 text-brand-800 dark:bg-brand-950 dark:text-brand-200">
+            <p class="font-semibold">{{ wrongCallLabel(selected.wrong_call_kind) }}</p>
+            <p v-if="selected.last_error_code === 'call_trash_failed'" role="alert">{{ callErrorLabel(selected.last_error_code) }}.</p>
+            <p v-else-if="selected.wrong_call_due_at && status.wrong_calls_enabled">Перенос в корзину и удаление карточки запланированы на {{ minskDateTime(selected.wrong_call_due_at).replace('T', ' ') }} по Минску.</p>
+            <p>Если это нужный звонок, нажмите «Оставить». Kitlane исключит его из статистики и автоочистки.</p>
+            <button type="button" class="kitlane-button" data-testid="keep-recording" :disabled="busy || readOnly" @click="keepRecording">Оставить</button>
+          </div>
           <p v-if="selected.state === 'waiting_transcription'" class="call-message bg-brand-50 text-brand-800 dark:bg-brand-950 dark:text-brand-200">Запись уже отправлена в {{ selected.transcription_provider === 'soniox' ? 'Soniox' : 'Google' }} на распознавание. Обновите список позже; повторная отправка не требуется.</p>
           <dl class="grid gap-3 rounded-xl bg-slate-50 p-3 text-sm sm:grid-cols-2 dark:bg-slate-950/60"><div><dt class="call-help">Время звонка · Минск</dt><dd class="mt-1">{{ selected.call_occurred_at ? minskDateTime(selected.call_occurred_at).replace('T', ' ') : 'Неизвестно — уточните вручную' }}</dd><dd class="call-help mt-1">{{ selected.time_source === 'samsung_filename' ? 'Из имени записи Samsung.' : selected.time_source === 'manual' ? 'Указано вручную.' : '' }}</dd></div><div><dt class="call-help">Телефон</dt><dd class="mt-1">{{ selected.phone || 'Не подтверждён' }}</dd></div></dl>
           <a :href="selected.source_url" target="_blank" rel="noopener" class="call-link inline-flex">Открыть исходную запись ↗</a>
-          <div v-if="selected.last_error_code" class="call-message space-y-3 bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-200"><p>Не завершён этап «{{ callStageLabel(selected.stage) }}»: {{ callErrorLabel(selected.last_error_code) }}. Успешные этапы сохраняются.</p><button v-if="canRetry" :disabled="busy || !canProcess" class="call-button" @click="retry">Повторить незавершённый этап</button></div>
+          <div v-if="selected.last_error_code && selected.last_error_code !== 'call_trash_failed'" class="call-message space-y-3 bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-200"><p>Не завершён этап «{{ callStageLabel(selected.stage) }}»: {{ callErrorLabel(selected.last_error_code) }}. Успешные этапы сохраняются.</p><button v-if="canRetry" :disabled="busy || !canProcess" class="call-button" @click="retry">Повторить незавершённый этап</button></div>
           <button v-else-if="canRetry" :disabled="busy || !canProcess" class="call-button" @click="retry">Повторить незавершённый этап</button>
-          <details class="border-t border-slate-100 pt-3 dark:border-slate-800"><summary class="cursor-pointer text-sm font-medium">Уточнить исходные данные</summary><form class="mt-3 space-y-3" @submit.prevent="saveMetadata"><div class="grid gap-3 sm:grid-cols-2"><label class="call-label">Дата и время звонка (Минск)<input v-model="sourceTime" type="datetime-local" class="call-input" /></label><label class="call-label">Подтверждённый телефон<input v-model="sourcePhone" class="call-input" placeholder="Неизвестен" /></label></div><button class="call-button" :disabled="busy || readOnly || ['queued', 'processing'].includes(selected.state)">Сохранить исходные данные</button></form></details>
+          <details v-if="!selected.wrong_call_kind" class="border-t border-slate-100 pt-3 dark:border-slate-800"><summary class="cursor-pointer text-sm font-medium">Уточнить исходные данные</summary><form class="mt-3 space-y-3" @submit.prevent="saveMetadata"><div class="grid gap-3 sm:grid-cols-2"><label class="call-label">Дата и время звонка (Минск)<input v-model="sourceTime" type="datetime-local" class="call-input" /></label><label class="call-label">Подтверждённый телефон<input v-model="sourcePhone" class="call-input" placeholder="Неизвестен" /></label></div><button class="call-button" :disabled="busy || readOnly || ['queued', 'processing'].includes(selected.state)">Сохранить исходные данные</button></form></details>
           <details v-if="selected.transcription_provider || selected.transcription_model" class="text-xs text-slate-500 dark:text-slate-400"><summary class="cursor-pointer">Сведения о распознавании</summary><p class="mt-2">Распознавание этой записи: {{ callProviderLabel(selected.transcription_provider) }}<span v-if="selected.transcription_model"> · {{ selected.transcription_model }}</span></p></details>
         </div>
         <div v-if="selected.structure" class="call-panel space-y-3"><h3 class="font-semibold">Предварительный разбор</h3><p class="whitespace-pre-wrap break-words text-sm leading-6">{{ selected.structure.summary }}</p><ul v-if="Array.isArray(selected.structure.conditions)" class="list-disc space-y-1 pl-5 text-sm leading-6"><li v-for="condition in selected.structure.conditions" :key="String(condition)">{{ condition }}</li></ul></div>

@@ -16,6 +16,7 @@ from services.call_drive_connection_service import CallDriveConnectionService, c
 from services.call_drive_provider import CallDriveError
 from services.call_recording_audio import normalize_call_audio
 from services.call_recording_service import source_version, validate_source
+from services.call_wrong_numbers import mark_wrong_call
 from services.call_recording_structure import ExtractedCall, action_proposals, extract_call
 
 
@@ -65,6 +66,12 @@ class CallRecordingPipeline:
             async with session_factory() as session:
                 row = await fenced_recording(session, claim)
                 await require_live_call_actor(session, actor, write=True)
+                if row.wrong_call_due_at:
+                    # No structured actions for a confirmed wrong-number dialogue.
+                    row.state = "manual_review"
+                    row.version += 1
+                    await session.commit()
+                    return
                 if row.structure is not None:
                     row.stage = "proposals"
                 elif row.transcript is not None:
@@ -175,6 +182,7 @@ class CallRecordingPipeline:
                     # The successful paid checkpoint makes audio redownload and
                     # subsequent STT unnecessary; retain only the Drive link.
                     row.downloaded_audio = None
+                    await mark_wrong_call(session, row, connection)
                 elif stage == "structure":
                     row.structure, row.stage = result.model_dump(mode="json"), "proposals"
                 else:
