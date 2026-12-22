@@ -23,23 +23,17 @@ def source_bytes(document):
 @pytest.mark.parametrize('role_type', list(ROLE_FORMS))
 def test_roles_inflect_and_preserve_formatting_without_replacing_customer_data(role_type):
     d = Document()
-    p = d.add_paragraph('«')
-    p.add_run('Про').bold = True
-    p.add_run('давец').bold = True
-    p.add_run('» и ПОКУПАТЕЛЬ. Продавца, продавцу, продавцом, продавце. ')
-    p.add_run('{{ customer.full_name }}')
-    d.add_table(rows=1, cols=1).cell(0, 0).text = 'Покупателя покупателю покупателем покупателе'
-    d.sections[0].header.paragraphs[0].text = 'Исполнитель и Заказчик, субподрядчик'
-    template = DocumentTemplateVersion(template_key='act', version=1, source=source_bytes(d), field_catalog=frozenset({'customer.full_name'}))
-    output = NativeDocxRenderer().render(template, RenderContext(values={'customer.full_name': 'ООО «Продавец Покупатель»'}, document_role_type=role_type))
+    p = d.add_paragraph('Третье лицо: продавец. ')
+    p.add_run('{{ seller.').bold = True
+    p.add_run('role_nom }}').bold = True
+    p.add_run(' {{ customer.full_name }}')
+    from modules.documents.domain.roles import party_role_values
+    template = DocumentTemplateVersion(template_key='act', version=1, source=source_bytes(d),
+                                      field_catalog=frozenset({'seller.role_nom', 'customer.full_name'}))
+    values = {'seller.role_nom': party_role_values(role_type)['seller.role_nom'], 'customer.full_name': 'ООО «Покупатель»'}
+    output = NativeDocxRenderer().render(template, RenderContext(values=values, document_role_type=role_type))
     result = Document(BytesIO(output.content))
-    seller, buyer = ROLE_FORMS[role_type]
-    assert result.paragraphs[0].text == (
-        f'«{seller.nom.capitalize()}» и {buyer.nom.upper()}. {seller.gen.capitalize()}, {seller.dat}, {seller.ins}, {seller.prep}. ООО «Продавец Покупатель»'
-    )
-    assert ''.join(r.text for r in result.paragraphs[0].runs if r.bold) == seller.nom.capitalize()
-    assert result.tables[0].cell(0, 0).text == f'{buyer.gen.capitalize()} {buyer.dat} {buyer.ins} {buyer.prep}'
-    assert result.sections[0].header.paragraphs[0].text == f'{seller.nom.capitalize()} и {buyer.nom.capitalize()}, субподрядчик'
+    assert result.paragraphs[0].text == f'Третье лицо: продавец. {ROLE_FORMS[role_type][0].nom.capitalize()} ООО «Покупатель»'
 
 
 def test_existing_snapshots_without_role_leave_template_literals_unchanged():

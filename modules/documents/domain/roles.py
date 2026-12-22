@@ -47,15 +47,9 @@ ROLE_LABELS: dict[str, str] = {
 }
 
 
-
-def role_word_replacements(role_type: str) -> dict[str, str]:
-    """Map whole role words from any supported pair; do not touch party data."""
-    if role_type not in ROLE_FORMS:
-        raise ValueError("Некорректный тип ролей сторон")
-    replacements: dict[str, str] = {}
-    for source_pair in ROLE_FORMS.values():
-        for source, target in zip(source_pair, ROLE_FORMS[role_type]):
-            for old, new in zip(source.values(), target.values()):
-                for before, after in ((old, new), (old.capitalize(), new.capitalize()), (old.upper(), new.upper())):
-                    replacements[before] = after
-    return replacements
+def party_role_values(role_type: str) -> dict[str, str]:
+    return {
+        f"{party}.role_{case}": getattr(forms, case).capitalize()
+        for party, forms in zip(("seller", "customer"), ROLE_FORMS[role_type])
+        for case in ("nom", "gen", "dat", "acc", "ins", "prep")
+    }

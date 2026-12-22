@@ -136,6 +136,7 @@ class CustomerContractService:
         )
         client_name = customer.full_legal_name if is_business and customer.full_legal_name else customer.name
         return {
+            **DocumentRoleService.marker_replacements(contract.document_role_type),
             "{{client_name}}": client_name or "Клиент",
             "{{phone}}": f"Тел: {customer.phone or ''}",
             "{{email}}": f"email: {customer.email or '-'}",
