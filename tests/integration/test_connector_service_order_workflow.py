@@ -86,7 +86,11 @@ async def test_repair_chat_to_manager_draft_retries_edits_and_partial_recovery(
             assert rejected["structuredContent"]["next_step"] == "get_service_order_proposal"
             draft = await retry_concurrently(client, "prepare_service_order_contract", prepare)
             assert not draft["readiness"]["can_issue"] and not draft["stale"]
-            assert "warranty.repair.standard" in draft["readiness"]["issue_blocked_reason"]
+            assert not draft["customer_ready_and_current"]
+            reason = draft["readiness"]["issue_blocked_reason"]
+            assert "выберите проверенную редакцию" in reason and "warranty.repair.standard" in reason
+            reread = success(await call(client, "get_service_order_contract", {"document_id": draft["document_id"]}))
+            assert not reread["readiness"]["can_issue"] and reread["readiness"]["issue_blocked_reason"] == reason
             assert draft["legal_entity_id"] == issuer.id and draft["status"] == "draft"
             assert (
                 Decimal(draft["total_byn"]) == 1030

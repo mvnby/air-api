@@ -19,11 +19,7 @@ async def db(db_engine):
         yield session
 
 
-@pytest.mark.asyncio
-async def test_manager_repair_contract_defaults_and_manual_revision_preview(db, async_client, tmp_path, monkeypatch):
-    monkeypatch.setattr(settings, "SERVICE_ATTACHMENT_STORAGE_PROVIDER", "local")
-    monkeypatch.setattr(settings, "SERVICE_ATTACHMENT_LOCAL_DIR", str(tmp_path / "private-documents"))
-    scope, order, issuer, storage, _ = await _seed(db, tmp_path)
+async def create_repair_template(db, scope, issuer, storage):
     template = await NativeTemplateVersionService.create_template(
         db, tenant_scope=scope, legal_entity_id=issuer.id, doc_type="contract",
         name="Диагностика и ремонт", contract_scenario="repair",
@@ -44,6 +40,15 @@ async def test_manager_repair_contract_defaults_and_manual_revision_preview(db, 
     await NativeTemplateVersionService.activate_version(
         db, tenant_scope=scope, legal_entity_id=issuer.id, template_id=template.id, version_id=version.id,
     )
+    return template
+
+
+@pytest.mark.asyncio
+async def test_manager_repair_contract_defaults_and_manual_revision_preview(db, async_client, tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "SERVICE_ATTACHMENT_STORAGE_PROVIDER", "local")
+    monkeypatch.setattr(settings, "SERVICE_ATTACHMENT_LOCAL_DIR", str(tmp_path / "private-documents"))
+    scope, order, issuer, storage, _ = await _seed(db, tmp_path)
+    template = await create_repair_template(db, scope, issuer, storage)
     headers = await _legacy_owner_headers(async_client)
     response = await async_client.post(f"{BASE}/orders/{order.id}/documents/drafts", headers=headers, json={
         "legal_entity_id": issuer.id, "template_id": template.id, "document_type": "contract", "issue_date": "2026-06-02",
