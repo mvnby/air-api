@@ -130,6 +130,9 @@ async def test_repair_chat_to_manager_draft_retries_edits_and_partial_recovery(
         saved_order = await db.get(Order, order["order_id"])
         assert saved_order.installation_date is None and saved_order.status == "negotiation"
         saved_doc = await db.get(OrderDocument, draft["document_id"])
+        assert saved_doc.render_snapshot["values"]["warranty.work.months"] == "12"
+        assert saved_doc.render_snapshot["conditions"]["warranty.work.present"]
+        assert "установленные исполнителем" in saved_doc.render_snapshot["values"]["warranty.work.terms"]
         assert saved_doc.official_number is None and saved_doc.google_file_id is None
         rows = saved_doc.render_snapshot["table_rows"]["lines"]
         assert len(rows) == 1 and description in rows[0]["line.title"]

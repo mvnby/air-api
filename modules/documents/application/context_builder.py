@@ -46,6 +46,7 @@ from .business_context import (
     BusinessDocumentContextError,
     build_business_document_context,
     with_default_goods_warranty,
+    with_repair_contract_warranty,
 )
 
 from .consumer_context import (
@@ -147,6 +148,7 @@ class DocumentContextBuilder:
         template: DocumentTemplate | None = None,
         template_version: DocumentTemplateVersion | None = None,
         template_storage: TemplateSourceStorage | None = None,
+        replacement_source=None,
     ) -> dict[str, Any]:
         document_type = str(selection.document_type or "").strip().lower()
         if selection.completion_act_scope is not None and document_type != "act":
@@ -335,7 +337,9 @@ class DocumentContextBuilder:
             )
         except ConsumerDocumentContextError as exc:
             raise DocumentContextError(str(exc)) from exc
-        business_terms = selection.business_terms
+        business_terms = with_repair_contract_warranty(
+            selection.business_terms, document_type=document_type, source=replacement_source,
+        )
         if document_type == "offer" and supports_offer_blocks(template_version) and business_terms is None:
             from services.order_commercial_terms_service import commercial_terms_response
             from .draft_mutations import domain_terms

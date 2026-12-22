@@ -9,7 +9,7 @@ from schemas_connector_mcp import ConnectorInput, WriteInput
 
 
 class EquipmentContractTerms(BusinessDocumentTermsPayload):
-    contract_scenario: Literal["supply", "supply_installation", "services", "installation"]
+    contract_scenario: Literal["supply", "supply_installation", "services", "installation", "repair"]
     subject: str = Field(
         min_length=1, max_length=2000, pattern=r"\S",
         description="Agreed contract subject, including how installation or equipment is included in the price.",

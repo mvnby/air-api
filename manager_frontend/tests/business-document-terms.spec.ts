@@ -3,9 +3,20 @@ import {
   businessTermsValidationError,
   createDefaultBusinessDocumentTerms,
   serializeBusinessTerms,
+  withContractScenario,
 } from '../src/features/documents/model/business-document-terms';
 
 describe('business document terms', () => {
+  it('defaults repair warranty and retains an agreed override', () => {
+    const base = createDefaultBusinessDocumentTerms('service_work');
+    const repair = withContractScenario(base, 'repair', 36);
+    expect(repair.work_warranty_months).toBe(12);
+    expect(repair.work_warranty_terms).toContain('подписания акта');
+    expect(withContractScenario(repair, 'installation', 36).work_warranty_months).toBeNull();
+    const manual = { ...repair, work_warranty_months: 18, work_warranty_terms: 'Согласованный текст' };
+    expect(withContractScenario(manual, 'repair', 36)).toMatchObject(manual);
+  });
+
   it('keeps the contract scenario on a contract snapshot', () => {
     const terms = {
       ...createDefaultBusinessDocumentTerms(),

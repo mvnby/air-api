@@ -41,6 +41,7 @@ import {
   businessTermsValidationError,
   isBusinessTermsDocumentType,
   serializeBusinessTerms,
+  repairWarrantyFields,
   type BusinessDocumentTerms,
 } from '../model/business-document-terms';
 import {
@@ -378,9 +379,12 @@ export const useManagedDocumentWorkspace = (input: ManagedWorkspaceInput) => {
       }
     }
   };
-  const resetBusinessTerms = () => {
+  const resetBusinessTerms = (applyDefaults = true) => {
     commercialDefaultsRequestId += 1;
     businessTerms.value = createDefaultBusinessDocumentTerms(input.workflowType());
+    if (applyDefaults && documentType.value === 'contract' && businessTerms.value.contract_scenario === 'repair') {
+      businessTerms.value = { ...businessTerms.value, ...repairWarrantyFields(businessTerms.value, true) };
+    }
     commercialDefaultsBaseline = JSON.parse(JSON.stringify(businessTerms.value)) as BusinessDocumentTerms;
   };
   const resetActTerms = () => {
@@ -609,7 +613,10 @@ export const useManagedDocumentWorkspace = (input: ManagedWorkspaceInput) => {
     commercialDefaultsRequestId += 1;
     if (loadedWorkspaceOrderId === input.orderId()) void loadCommercialDefaults();
   }, { flush: 'sync' });
-  watch(documentType, (type) => {
+  watch(documentType, (type, previous) => {
+    if (!replacesDocumentId.value && (type === 'contract' || previous === 'contract') && businessTerms.value.contract_scenario === 'repair') {
+      businessTerms.value = { ...businessTerms.value, ...repairWarrantyFields(businessTerms.value, type === 'contract') };
+    }
     documentRoleType.value = ['contract', 'offer', 'invoice'].includes(type) ? suggestedDocumentRole() : null;
   }, { flush: 'sync' });
   watch(documentType, (nextType, previousType) => {
@@ -1063,7 +1070,6 @@ export const useManagedDocumentWorkspace = (input: ManagedWorkspaceInput) => {
       && documentType.value === document.doc_type
     );
     if (!preservesConsumerTerms) resetConsumerTerms();
-    resetBusinessTerms();
     resetActTerms();
     resetTransportTerms();
     if (document.doc_type === 'participant_statement' && document.participant_statement) {
@@ -1083,6 +1089,7 @@ export const useManagedDocumentWorkspace = (input: ManagedWorkspaceInput) => {
     issueCity.value = isConsumerDocumentType(document.doc_type) ? document.issue_city || '' : document.issue_city
       || String(legalEntities.value.find((item) => item.id === selectedLegalEntityId.value)?.requisites.city || '').trim();
     replacesDocumentId.value = document.id;
+    resetBusinessTerms(false);
     replacementProposalId.value = document.proposal_id || null;
     replacementTotalCents.value = document.snapshot_total_amount == null ? null : Math.round(Number(document.snapshot_total_amount) * 100);
     if (isConsumerDocumentType(document.doc_type) && document.consumer_terms) {

@@ -188,6 +188,14 @@ async def check_selection_readiness(
     if order is None:
         raise ManagedDocumentNotFoundError("Заказ не найден")
     replacement_snapshot = None
+    repair_source = None
+    if (selection.document_type == "contract" and selection.business_terms
+            and selection.business_terms.contract_scenario == "repair" and replaces_document_id is not None):
+        repair_source = await ManagedDocumentService.get_document(
+            session, tenant_scope=tenant_scope, document_id=replaces_document_id,
+        )
+        if repair_source.order_id != selection.order_id or repair_source.doc_type != "contract":
+            raise ManagedDocumentNotFoundError("Заменяемый договор не найден в заказе")
     if selection.document_type == "contract_amendment" and replaces_document_id is not None:
         from .contract_amendments import build_snapshot
         target = await ManagedDocumentService.get_document(
@@ -241,7 +249,7 @@ async def check_selection_readiness(
                 raise ManagedDocumentNotFoundError("Заменяемое КП не найдено в заказе")
             replacement_snapshot = replacement_offer_snapshot(target, selection, version)
     snapshot = replacement_snapshot or await DocumentContextBuilder.build(
-        session,
+        session, replacement_source=repair_source,
         tenant_scope=tenant_scope,
         selection=selection,
         template=template,

@@ -67,6 +67,20 @@ export const createDefaultBusinessDocumentTerms = (workflow?: string | null): Bu
   work_warranty_terms: null,
 });
 
+export const REPAIR_WARRANTY_TERMS = 'С даты подписания акта выполненных работ при соблюдении заказчиком правил эксплуатации оборудования. Гарантия распространяется на выполненные работы и комплектующие, предоставленные и установленные исполнителем при ремонте. Гарантия не распространяется на неисправности оборудования, не связанные с этими работами и комплектующими.';
+
+export const repairWarrantyFields = (terms: BusinessDocumentTerms, enabled: boolean) => {
+  if (enabled) return {
+    work_warranty_months: terms.work_warranty_months ?? 12,
+    work_warranty_terms: terms.work_warranty_months === 0 ? terms.work_warranty_terms : terms.work_warranty_terms ?? REPAIR_WARRANTY_TERMS,
+  };
+  if (terms.contract_scenario === 'repair' && terms.work_warranty_terms === REPAIR_WARRANTY_TERMS) return {
+    work_warranty_months: terms.work_warranty_months === 12 ? null : terms.work_warranty_months,
+    work_warranty_terms: null,
+  };
+  return {};
+};
+
 export const withContractScenario = (
   terms: BusinessDocumentTerms,
   scenario: ContractScenario,
@@ -79,6 +93,7 @@ export const withContractScenario = (
   return {
     ...terms,
     contract_scenario: scenario,
+    ...repairWarrantyFields(terms, scenario === 'repair'),
     goods_warranty_months: suppliesEquipment
       ? terms.goods_warranty_months ?? defaultGoodsWarrantyMonths
       : terms.goods_warranty_months === defaultGoodsWarrantyMonths && !terms.goods_warranty_terms

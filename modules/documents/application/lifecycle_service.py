@@ -277,7 +277,7 @@ class ManagedDocumentService:
             snapshot = await build_snapshot(session, scope=tenant_scope, selection=selection, replacing=replacement_source)
         else:
             snapshot = await DocumentContextBuilder.build(
-                session,
+                session, replacement_source=replacement_source,
                 tenant_scope=tenant_scope,
                 selection=selection,
                 template=template,

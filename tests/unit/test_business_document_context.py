@@ -8,6 +8,7 @@ from modules.documents.api.schemas import ManagedDocumentDraftPayload
 from modules.documents.application.business_context import (
     BusinessDocumentContextError,
     build_business_document_context,
+    with_repair_contract_warranty,
 )
 from modules.documents.domain import (
     ActTerms,
@@ -268,3 +269,28 @@ def test_contract_payload_requires_scenario_and_a_complete_payment_schedule():
                 "payment_schedule": [{"share_percent": 80, "due_event": "before_work"}],
             },
         )
+
+@pytest.mark.parametrize("months, wording, expected", [
+    (None, None, 12), (24, "Согласованный текст", 24), (0, None, 0),
+])
+def test_repair_warranty_defaults_only_for_new_repair_contract(months, wording, expected):
+    terms = _terms(contract_scenario="repair", work_warranty_months=months, work_warranty_terms=wording)
+    result = with_repair_contract_warranty(terms, document_type="contract")
+    assert result.work_warranty_months == expected
+    if wording:
+        assert result.work_warranty_terms == wording
+    assert with_repair_contract_warranty(terms, document_type="act") is terms
+    installation = _terms(contract_scenario="installation")
+    assert with_repair_contract_warranty(installation, document_type="contract") is installation
+
+
+@pytest.mark.parametrize("previous", ["", "18"])
+def test_repair_replacement_uses_legacy_snapshot_including_absent_warranty(previous):
+    from types import SimpleNamespace
+    from datetime import datetime
+
+    source = SimpleNamespace(doc_type="contract", date=datetime(2026, 1, 1),
+                             render_snapshot={"values": {"warranty.work.months": previous}})
+    terms = with_repair_contract_warranty(_terms(contract_scenario="repair"), document_type="contract", source=source)
+    assert terms.work_warranty_months == (int(previous) if previous else None)
+    assert terms.work_warranty_terms is None
