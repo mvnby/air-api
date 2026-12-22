@@ -223,6 +223,9 @@ SCALAR_PLACEHOLDERS: tuple[PlaceholderDescriptor, ...] = (
     PlaceholderDescriptor(
         "warranty.work.terms", "Условия гарантии на работы", "Гарантия"
     ),
+    PlaceholderDescriptor(
+        "warranty.repair.standard", "Типовые условия гарантии на ремонтные работы", "Гарантия"
+    ),
     PlaceholderDescriptor("route.length_meters", "Длина трассы, м", "Трасса"),
     PlaceholderDescriptor(
         "route.liquid_pipe_diameter_mm", "Диаметр жидкостной трубы, мм", "Трасса"

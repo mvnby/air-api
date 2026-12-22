@@ -14,6 +14,7 @@ from modules.documents.domain.party import INDIVIDUAL, INDIVIDUAL_ENTREPRENEUR, 
 from modules.documents.domain.placeholder_catalog import SCALAR_PLACEHOLDERS
 from modules.documents.domain.roles import PARTY_ROLE_DOCUMENT_TYPES
 from modules.documents.infrastructure.renderers import NativeDocxRenderer
+from .repair_contract_warranty import CHECK_TEMPLATE, has_repair_warranty, repair_warranty_projection
 from .context_builder import DocumentContextBuilder
 from .waybill_paper import check_waybill_tax_profile
 from .errors import ManagedDocumentConflictError, ManagedDocumentNotFoundError
@@ -128,6 +129,8 @@ def snapshot_customer_readiness(
                 continue
             if not customer_fact_present(values.get(field)):
                 missing.append({"field": field, "label": LABELS[field], "critical": field.startswith("basis.")})
+    if has_repair_warranty(snapshot) and repair_warranty_projection(source) is None:
+        return {"checked": True, "missing_fields": missing, "can_issue": False, "issue_blocked_reason": CHECK_TEMPLATE}
     return {
         "checked": True,
         "missing_fields": missing,
@@ -200,6 +203,14 @@ async def check_selection_readiness(
     if order is None:
         raise ManagedDocumentNotFoundError("Заказ не найден")
     replacement_snapshot = None
+    repair_source = None
+    if (selection.document_type == "contract" and selection.business_terms
+            and selection.business_terms.contract_scenario == "repair" and replaces_document_id is not None):
+        repair_source = await ManagedDocumentService.get_document(
+            session, tenant_scope=tenant_scope, document_id=replaces_document_id,
+        )
+        if repair_source.order_id != selection.order_id or repair_source.doc_type != "contract":
+            raise ManagedDocumentNotFoundError("Заменяемый договор не найден в заказе")
     if selection.document_type == "contract_amendment" and replaces_document_id is not None:
         from .contract_amendments import build_snapshot
         target = await ManagedDocumentService.get_document(
@@ -253,7 +264,7 @@ async def check_selection_readiness(
                 raise ManagedDocumentNotFoundError("Заменяемое КП не найдено в заказе")
             replacement_snapshot = replacement_offer_snapshot(target, selection, version)
     snapshot = replacement_snapshot or await DocumentContextBuilder.build(
-        session,
+        session, replacement_source=repair_source,
         tenant_scope=tenant_scope,
         selection=selection,
         template=template,

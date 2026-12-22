@@ -19,6 +19,7 @@ from schemas_connector_service_order_document import (
 )
 from services.connector_service_order_document import get_service_order_contract, prepare_service_order_contract
 from services.order_proposal_version import proposal_version
+from tests.integration.test_manager_repair_contract_warranty import create_repair_template
 from tests.integration.test_managed_document_lifecycle import FakePdfConverter, _seed
 
 
@@ -30,6 +31,8 @@ async def document_db(db_engine):
 
 async def _setup(db, tmp_path, document_type="contract"):
     scope, order, issuer, storage, artifacts = await _seed(db, tmp_path, document_type=document_type)
+    if document_type == "contract":
+        await create_repair_template(db, scope, issuer, storage)
     proposal = (
         (await db.execute(select(OrderProposal).where(OrderProposal.order_id == order.id))).scalars().one()
     )

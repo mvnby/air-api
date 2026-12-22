@@ -49,7 +49,7 @@ async def _equipment_template(db, scope, issuer, storage, scenario):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("stage", [OrderStatus.NEGOTIATION, OrderStatus.EXECUTION])
-@pytest.mark.parametrize("scenario", ["supply_installation", "installation"])
+@pytest.mark.parametrize("scenario", ["supply_installation", "installation", "repair"])
 async def test_exact_equipment_contract_mcp_to_manager_docx(db, async_client, tmp_path, monkeypatch, stage, scenario):
     monkeypatch.setattr(settings, "SERVICE_ATTACHMENT_STORAGE_PROVIDER", "local")
     monkeypatch.setattr(settings, "SERVICE_ATTACHMENT_LOCAL_DIR", str(tmp_path / "private-documents"))
@@ -57,7 +57,7 @@ async def test_exact_equipment_contract_mcp_to_manager_docx(db, async_client, tm
     template_id = await _equipment_template(db, scope, issuer, storage, scenario)
     proposal = await db.scalar(select(OrderProposal).where(OrderProposal.order_id == order.id))
     product = await db.scalar(select(OrderProductLink).where(OrderProductLink.proposal_id == proposal.id))
-    if scenario == "installation":
+    if scenario in {"installation", "repair"}:
         subject = "Установка с отдельно оценённым материалом подрядчика"
         db.add(OrderServiceLink(order_id=order.id, proposal_id=proposal.id, title="Монтаж",
                                 quantity=1, price=275))
@@ -74,7 +74,7 @@ async def test_exact_equipment_contract_mcp_to_manager_docx(db, async_client, tm
     order.status = stage
     if stage == OrderStatus.EXECUTION:
         proposal.status = "approved"
-    order.total_amount = 1775 if scenario == "installation" else 3100
+    order.total_amount = 1775 if scenario in {"installation", "repair"} else 3100
     await db.commit()
     original_order = order.model_dump(warnings=False)
     original_product = product.model_dump()
@@ -88,6 +88,8 @@ async def test_exact_equipment_contract_mcp_to_manager_docx(db, async_client, tm
             "payment_schedule": [{"share_percent": 100, "due_event": "after_acceptance"}],
         },
     }
+    if scenario == "repair":
+        args["equipment_contract_terms"].update(work_warranty_months=6, work_warranty_terms="Условие ремонта")
     async with client_for(db, token) as client:
         details = success(await call(client, "get_order_proposals", {"order_id": order.id, "proposal_id": proposal.id}))
         args["expected_version"] = details["proposal"]["proposal_version"]
@@ -124,13 +126,16 @@ async def test_exact_equipment_contract_mcp_to_manager_docx(db, async_client, tm
         assert different["structuredContent"]["error"]["code"] == "idempotency_conflict"
 
     document = await db.scalar(select(OrderDocument).where(OrderDocument.order_id == order.id))
+    if scenario == "repair":
+        assert document.render_snapshot["values"]["warranty.work.months"] == "6"
+        assert document.render_snapshot["values"]["warranty.work.terms"] == "Условие ремонта"
     assert document.id == saved["document_id"]
     assert document.status == "draft" and document.official_number is None and document.google_file_id is None
     assert document.proposal_id == proposal.id and document.legal_entity_id == issuer.id
     assert document.document_template_id == template_id
     rows = document.render_snapshot["table_rows"]["lines"]
-    assert [row["line.kind"] for row in rows] == (["product", "service"] if scenario == "installation" else ["product"])
-    assert saved["total_byn"] == ("1775.00" if scenario == "installation" else "3100.00")
+    assert [row["line.kind"] for row in rows] == (["product", "service"] if scenario in {"installation", "repair"} else ["product"])
+    assert saved["total_byn"] == ("1775.00" if scenario in {"installation", "repair"} else "3100.00")
     headers = await _legacy_owner_headers(async_client)
     preview = await async_client.get(f"{BASE}/documents/{document.id}/preview?format=docx", headers=headers)
     assert preview.status_code == 200, preview.text

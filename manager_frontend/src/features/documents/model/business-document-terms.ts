@@ -67,6 +67,14 @@ export const createDefaultBusinessDocumentTerms = (workflow?: string | null): Bu
   work_warranty_terms: null,
 });
 
+export const repairWarrantyFields = (terms: BusinessDocumentTerms, enabled: boolean) => {
+  if (enabled) return { work_warranty_months: terms.work_warranty_months ?? 12 };
+  if (terms.contract_scenario === 'repair' && terms.work_warranty_months === 12 && !terms.work_warranty_terms) {
+    return { work_warranty_months: null };
+  }
+  return {};
+};
+
 export const withContractScenario = (
   terms: BusinessDocumentTerms,
   scenario: ContractScenario,
@@ -79,6 +87,7 @@ export const withContractScenario = (
   return {
     ...terms,
     contract_scenario: scenario,
+    ...repairWarrantyFields(terms, scenario === 'repair'),
     goods_warranty_months: suppliesEquipment
       ? terms.goods_warranty_months ?? defaultGoodsWarrantyMonths
       : terms.goods_warranty_months === defaultGoodsWarrantyMonths && !terms.goods_warranty_terms

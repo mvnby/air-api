@@ -16,10 +16,10 @@ const deferred = () => {
 };
 const accepted = { order_id: 42, revision: 1, business_terms: { payment_schedule: [{ share_percent: 100, due_event: 'after_work' as const, due_days: 50, due_day_kind: 'working' as const, note: null }] } };
 const scopes: ReturnType<typeof effectScope>[] = [];
-const create = () => {
+const create = (workflow = 'service_work') => {
   const scope = effectScope(); scopes.push(scope);
   const proposal = ref<number | null>(7);
-  const workspace = scope.run(() => useManagedDocumentWorkspace({orderId:() => 42, workflowType:() => 'service_work', proposalId:() => proposal.value, proposalTotalCents:() => 10000, notify:vi.fn(), refresh:vi.fn()}))!;
+  const workspace = scope.run(() => useManagedDocumentWorkspace({orderId:() => 42, workflowType:() => workflow, proposalId:() => proposal.value, proposalTotalCents:() => 10000, notify:vi.fn(), refresh:vi.fn()}))!;
   return { workspace, proposal };
 };
 beforeEach(() => {
@@ -31,6 +31,19 @@ beforeEach(() => {
 afterEach(() => { scopes.splice(0).forEach((scope) => scope.stop()); vi.restoreAllMocks(); });
 
 describe('commercial document defaults integration', () => {
+  it.each([[null, null, 12], [null, 0, 0], [0, null, 0], [18, null, 18]])('merges manual %s and confirmed %s repair warranty', async (manual, confirmed, expected) => {
+    const request = deferred();
+    vi.mocked(commercialTermsApi.defaults).mockReturnValue(request.promise as never);
+    const {workspace} = create('repair');
+    workspace.documentType.value = 'contract';
+    await workspace.loadWorkspace(); await flushPromises();
+    expect(workspace.businessTerms.value.work_warranty_months).toBe(12);
+    if (manual !== null) workspace.businessTerms.value.work_warranty_months = manual;
+    request.resolve({...accepted, business_terms:{...accepted.business_terms, work_warranty_months:confirmed}});
+    await flushPromises();
+    expect(workspace.businessTerms.value.work_warranty_months).toBe(expected);
+    expect(workspace.businessTerms.value.payment_schedule[0]?.due_days).toBe(50);
+  });
   it('preserves manual edits made before a repeated workspace load', async () => {
     vi.mocked(commercialTermsApi.defaults).mockResolvedValue(accepted);
     const {workspace} = create();
