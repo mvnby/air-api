@@ -20,6 +20,25 @@ class BusinessDocumentContextError(ValueError):
     pass
 
 
+def adopt_edited_repair_warranty(saved, terms):
+    """An unchanged legacy warranty remains frozen, including its manually entered text."""
+    changed = (
+        saved.get("work_warranty_months") != terms.work_warranty_months
+        or (saved.get("work_warranty_terms") or "") != (terms.work_warranty_terms or "")
+    )
+    if changed and terms.work_warranty_months and terms.work_warranty_terms:
+        from .errors import ManagedDocumentConflictError
+        from .repair_contract_warranty import FULL_STANDARD, PARTS_AND_OPERATION
+
+        if any(text in terms.work_warranty_terms for text in (FULL_STANDARD, PARTS_AND_OPERATION)):
+            raise ManagedDocumentConflictError(
+                "В дополнительных условиях сохранён полный типовой текст гарантии. "
+                "Новая редакция печатает его автоматически. Проверьте текст и оставьте в поле "
+                "только согласованные дополнения, затем повторите предпросмотр."
+            )
+    return changed
+
+
 def with_repair_contract_warranty(terms, *, document_type, source=None):
     if document_type != "contract" or terms is None or terms.contract_scenario != "repair":
         return terms

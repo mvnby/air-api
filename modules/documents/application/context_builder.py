@@ -45,6 +45,7 @@ from modules.documents.domain.participant_statement import ParticipantStatement
 from .business_context import (
     BusinessDocumentContextError,
     build_business_document_context,
+    adopt_edited_repair_warranty,
     with_default_goods_warranty,
     with_repair_contract_warranty,
 )
@@ -65,7 +66,7 @@ from modules.documents.domain.waybill_composition import WaybillComposition
 from .logistics_rows import build_logistics_rows, waybill_composition_source
 from .transport_context import build_transport_document_context
 from .value_formatters import amount_in_words, money, number_in_words, quantity
-from .draft_parameters import json_terms
+from .draft_parameters import json_terms, read_draft_parameters
 from .order_technical_act_snapshot import OrderTechnicalActScope, extend_technical_act_snapshot
 from .order_completion_coverage import COVERAGE_KEY, CompletionActScope, require_scope_in_template, selected_coverage
 from modules.documents.domain.contract_amendment import ContractAmendmentTerms
@@ -609,7 +610,10 @@ class DocumentContextBuilder:
             values.update(dict.fromkeys(("totals.seats", "totals.seats_in_words",
                                          "totals.weight", "totals.weight_in_words"), ""))
         if (document_type == "contract" and resolved_business_terms and resolved_business_terms.contract_scenario == "repair"
-                and (replacement_source is None or (replacement_source.render_snapshot or {}).get("meta", {}).get("repair_warranty_standard") == 1)):
+                and (replacement_source is None
+                     or (replacement_source.render_snapshot or {}).get("meta", {}).get("repair_warranty_standard") == 1
+                     or adopt_edited_repair_warranty(read_draft_parameters(replacement_source)["business_terms"] or {},
+                                               resolved_business_terms))):
             snapshot["meta"]["repair_warranty_standard"] = 1
         if selection.waybill_composition is not None:
             snapshot["meta"]["waybill_composition"] = selection.waybill_composition.model_dump(mode="json")

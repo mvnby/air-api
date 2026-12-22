@@ -94,3 +94,63 @@ async def test_manager_repair_contract_defaults_and_manual_revision_preview(db, 
     historical_preview = await preview()
     assert "Гарантия 18 мес. Согласованное условие" in " ".join(historical_preview.split())
     assert "С даты подписания" not in historical_preview
+
+    saved = (await async_client.get(parameters_url, headers=headers)).json()
+    saved["business_terms"]["work_warranty_months"] = 21
+    edited = await async_client.patch(parameters_url, headers=headers, json={
+        "expected_revision": saved["revision"], "business_terms": saved["business_terms"],
+    })
+    assert edited.status_code == 200, edited.text
+    text = await preview()
+    assert "Гарантия 21 мес. С даты подписания" in text
+    assert text.count("Согласованное условие") == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("on_create", [True, False])
+async def test_legacy_repair_replacement_opts_in_on_warranty_edit(db, async_client, tmp_path, monkeypatch, on_create):
+    monkeypatch.setattr(settings, "SERVICE_ATTACHMENT_STORAGE_PROVIDER", "local")
+    monkeypatch.setattr(settings, "SERVICE_ATTACHMENT_LOCAL_DIR", str(tmp_path / "private-documents"))
+    scope, order, issuer, storage, _ = await _seed(db, tmp_path)
+    template = await create_repair_template(db, scope, issuer, storage)
+    headers = await _legacy_owner_headers(async_client)
+    create_url = f"{BASE}/orders/{order.id}/documents/drafts"
+    terms = {"contract_scenario": "repair", "payment_schedule": [{"share_percent": 100, "due_event": "before_work"}]}
+    payload = {"legal_entity_id": issuer.id, "template_id": template.id, "document_type": "contract",
+               "issue_date": "2026-06-02", "business_terms": terms}
+    result = await async_client.post(create_url, headers=headers, json=payload)
+    assert result.status_code == 200, result.text
+    original = await db.get(OrderDocument, result.json()["id"])
+    frozen = deepcopy(original.render_snapshot)
+    del frozen["meta"]["repair_warranty_standard"]
+    frozen["meta"]["draft_parameters"]["business_terms"]["work_warranty_months"] = None
+    frozen["values"]["warranty.work.months"] = ""
+    frozen["conditions"]["warranty.work.present"] = False
+    original.render_snapshot = frozen
+    original.status = "issued"
+    await db.commit()
+
+    edits = {"work_warranty_months": 18 if on_create else 12, "work_warranty_terms": "Ручное дополнение."}
+    result = await async_client.post(create_url, headers=headers, json={
+        **payload, "replaces_document_id": original.id, "business_terms": {**terms, **(edits if on_create else {})},
+    })
+    assert result.status_code == 200, result.text
+    url = f"{BASE}/documents/{result.json()['id']}"
+    if not on_create:
+        preview = await async_client.get(f"{url}/preview?format=docx", headers=headers)
+        assert preview.status_code == 200, preview.text
+        assert all("Гарантия" not in p.text for p in Document(BytesIO(preview.content)).paragraphs)
+        params = (await async_client.get(f"{url}/draft/parameters", headers=headers)).json()
+        assert params["business_terms"]["work_warranty_months"] is None
+        edited = await async_client.patch(f"{url}/draft/parameters", headers=headers, json={
+            "expected_revision": params["revision"], "business_terms": {**params["business_terms"], **edits},
+        })
+        assert edited.status_code == 200, edited.text
+    preview = await async_client.get(f"{url}/preview?format=docx", headers=headers)
+    assert preview.status_code == 200, preview.text
+    text = "\n".join(p.text for p in Document(BytesIO(preview.content)).paragraphs)
+    assert f"Гарантия {edits['work_warranty_months']} мес." in text
+    for wording in ("правил эксплуатации", "предоставленные и установленные", edits["work_warranty_terms"]):
+        assert text.count(wording) == 1
+    await db.refresh(original)
+    assert original.render_snapshot == frozen

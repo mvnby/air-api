@@ -27,7 +27,7 @@ from modules.documents.domain import (
 from modules.documents.domain.repair_defect import RepairDefect
 from modules.documents.domain.participant_statement import ParticipantStatement
 from modules.documents.domain.offer_terms import OfferTermsPatch
-from .business_context import build_business_document_context
+from .business_context import build_business_document_context, adopt_edited_repair_warranty
 from .consumer_context import build_consumer_document_context
 from .waybill_cargo import apply_cargo_measures, cargo_lines
 from .draft_parameters import (
@@ -278,6 +278,11 @@ class ManagedDocumentDraftMutationService:
                 raise ManagedDocumentConflictError(
                     "Для другого сценария договора создайте черновик с подходящим шаблоном"
                 )
+            business = terms["business_terms"]
+            if (document.doc_type == "contract" and business and business.contract_scenario == "repair"
+                    and meta.get("repair_warranty_standard") != 1
+                    and adopt_edited_repair_warranty(current.get("business_terms") or {}, business)):
+                meta["repair_warranty_standard"] = 1
             context = build_business_document_context(
                 document_type=document.doc_type,
                 terms=terms["business_terms"],

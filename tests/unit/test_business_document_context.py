@@ -294,3 +294,16 @@ def test_repair_replacement_uses_legacy_snapshot_including_absent_warranty(previ
     terms = with_repair_contract_warranty(_terms(contract_scenario="repair"), document_type="contract", source=source)
     assert terms.work_warranty_months == (int(previous) if previous else None)
     assert terms.work_warranty_terms is None
+
+
+def test_legacy_warranty_edit_requires_review_of_existing_standard_text():
+    from modules.documents.application.business_context import adopt_edited_repair_warranty
+    from modules.documents.application.errors import ManagedDocumentConflictError
+    from modules.documents.application.repair_contract_warranty import FULL_STANDARD
+
+    text = FULL_STANDARD + " Согласованное дополнение."
+    saved = {"work_warranty_months": 12, "work_warranty_terms": text}
+    original = _terms(contract_scenario="repair", work_warranty_months=12, work_warranty_terms=text)
+    assert not adopt_edited_repair_warranty(saved, original)
+    with pytest.raises(ManagedDocumentConflictError, match="только согласованные дополнения"):
+        adopt_edited_repair_warranty(saved, _terms(contract_scenario="repair", work_warranty_months=18, work_warranty_terms=text))

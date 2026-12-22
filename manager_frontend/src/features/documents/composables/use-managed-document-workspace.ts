@@ -372,7 +372,11 @@ export const useManagedDocumentWorkspace = (input: ManagedWorkspaceInput) => {
       if (currentRequest !== commercialDefaultsRequestId || input.orderId() !== orderId
         || input.proposalId() !== proposalId || documentType.value !== type
         || replacesDocumentId.value !== replacementId || !response.business_terms) return;
-      businessTerms.value = mergeCommercialDocumentDefaults(businessTerms.value, baseline, response.business_terms);
+      const merged = mergeCommercialDocumentDefaults(businessTerms.value, baseline, response.business_terms);
+      businessTerms.value = type === 'contract' && merged.contract_scenario === 'repair'
+        && businessTerms.value.work_warranty_months === baseline.work_warranty_months
+        ? { ...merged, ...repairWarrantyFields(merged, true) }
+        : merged;
     } catch (error) {
       if (currentRequest === commercialDefaultsRequestId && input.orderId() === orderId) {
         input.notify(`Не удалось подставить согласованные условия: ${getApiErrorMessage(error)}`, 'error');
