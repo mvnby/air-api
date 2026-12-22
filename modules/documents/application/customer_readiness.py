@@ -10,6 +10,7 @@ from modules.documents.domain.customer_facts import customer_fact_present
 from modules.documents.domain.party import INDIVIDUAL, INDIVIDUAL_ENTREPRENEUR, SELF
 from modules.documents.domain.placeholder_catalog import SCALAR_PLACEHOLDERS
 from modules.documents.infrastructure.renderers import NativeDocxRenderer
+from .repair_contract_warranty import CHECK_TEMPLATE, has_repair_warranty, repair_warranty_projection
 from .context_builder import DocumentContextBuilder
 from .waybill_paper import check_waybill_tax_profile
 from .errors import ManagedDocumentConflictError, ManagedDocumentNotFoundError
@@ -124,6 +125,8 @@ def snapshot_customer_readiness(
                 continue
             if not customer_fact_present(values.get(field)):
                 missing.append({"field": field, "label": LABELS[field], "critical": field.startswith("basis.")})
+    if has_repair_warranty(snapshot) and repair_warranty_projection(source) is None:
+        return {"checked": True, "missing_fields": missing, "can_issue": False, "issue_blocked_reason": CHECK_TEMPLATE}
     return {
         "checked": True,
         "missing_fields": missing,

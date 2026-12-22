@@ -827,6 +827,7 @@ def _cached_customer_readiness(document):
         # A historical snapshot may cache the retired issue veto. Return today's
         # advisory policy without modifying frozen facts or stored artifacts.
         if (getattr(document, "doc_type", None) not in B2C_NATIVE_DOCUMENT_TYPES
+                and not readiness.issue_blocked_reason and not readiness.replacement_conflict
                 and readiness.checked and readiness.missing_fields
                 and all(item.field in CHECKED_CUSTOMER_FIELDS for item in readiness.missing_fields)):
             readiness.can_issue = True

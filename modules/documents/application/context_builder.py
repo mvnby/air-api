@@ -608,6 +608,9 @@ class DocumentContextBuilder:
             # A product count is not a package count. Unmeasured cargo has no weight total.
             values.update(dict.fromkeys(("totals.seats", "totals.seats_in_words",
                                          "totals.weight", "totals.weight_in_words"), ""))
+        if (document_type == "contract" and resolved_business_terms and resolved_business_terms.contract_scenario == "repair"
+                and (replacement_source is None or (replacement_source.render_snapshot or {}).get("meta", {}).get("repair_warranty_standard") == 1)):
+            snapshot["meta"]["repair_warranty_standard"] = 1
         if selection.waybill_composition is not None:
             snapshot["meta"]["waybill_composition"] = selection.waybill_composition.model_dump(mode="json")
         if selection.repair_defect is not None:

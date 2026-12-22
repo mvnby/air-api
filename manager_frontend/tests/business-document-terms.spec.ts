@@ -11,7 +11,7 @@ describe('business document terms', () => {
     const base = createDefaultBusinessDocumentTerms('service_work');
     const repair = withContractScenario(base, 'repair', 36);
     expect(repair.work_warranty_months).toBe(12);
-    expect(repair.work_warranty_terms).toContain('подписания акта');
+    expect(repair.work_warranty_terms).toBeNull();
     expect(withContractScenario(repair, 'installation', 36).work_warranty_months).toBeNull();
     const manual = { ...repair, work_warranty_months: 18, work_warranty_terms: 'Согласованный текст' };
     expect(withContractScenario(manual, 'repair', 36)).toMatchObject(manual);

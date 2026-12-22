@@ -20,17 +20,13 @@ class BusinessDocumentContextError(ValueError):
     pass
 
 
-REPAIR_WARRANTY_TERMS = "С даты подписания акта выполненных работ при соблюдении заказчиком правил эксплуатации оборудования. Гарантия распространяется на выполненные работы и комплектующие, предоставленные и установленные исполнителем при ремонте. Гарантия не распространяется на неисправности оборудования, не связанные с этими работами и комплектующими."
-
-
 def with_repair_contract_warranty(terms, *, document_type, source=None):
     if document_type != "contract" or terms is None or terms.contract_scenario != "repair":
         return terms
     months = terms.work_warranty_months
     wording = terms.work_warranty_terms
     if source is None:
-        return replace(terms, work_warranty_months=12 if months is None else months,
-                       work_warranty_terms=REPAIR_WARRANTY_TERMS if wording is None and months != 0 else wording)
+        return replace(terms, work_warranty_months=12 if months is None else months)
 
     from .draft_parameters import read_draft_parameters
 
