@@ -1083,9 +1083,9 @@ async def test_manager_document_roles_from_template_contract_and_order_override(
 
     act_resp = await async_client.post(f"/api/manager/orders/{one_time_order.id}/documents/act", headers=headers)
     assert act_resp.status_code == 200
-    assert captured_replacements[-2]["{{object_address}}"] == "Витебск, объект"
-    assert captured_replacements[-1]["продавцом"] == "исполнителем"
-    assert captured_replacements[-1]["покупателя"] == "заказчика"
+    assert captured_replacements[-1]["{{object_address}}"] == "Витебск, объект"
+    assert captured_replacements[-1]["{{seller.role_ins}}"] == "Исполнителем"
+    assert captured_replacements[-1]["{{customer.role_gen}}"] == "Заказчика"
 
     contract = CustomerContract(
         customer_id=customer.id,
@@ -1116,7 +1116,7 @@ async def test_manager_document_roles_from_template_contract_and_order_override(
 
     invoice_resp = await async_client.post(f"/api/manager/orders/{override_order.id}/documents/invoice", headers=headers)
     assert invoice_resp.status_code == 200, invoice_resp.text
-    assert captured_replacements[-1]["продавцом"] == "подрядчиком"
+    assert captured_replacements[-1]["{{seller.role_ins}}"] == "Подрядчиком"
 
     offer_resp = await async_client.post(f"/api/manager/orders/{override_order.id}/documents/offer", headers=headers)
     assert offer_resp.status_code == 200
