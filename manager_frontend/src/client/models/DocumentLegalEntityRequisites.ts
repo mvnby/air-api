@@ -2,8 +2,10 @@
 /* istanbul ignore file */
 /* tslint:disable */
 /* eslint-disable */
+import type { ConfiguredOfferTermProfile } from './ConfiguredOfferTermProfile';
 import type { IssuerTaxProfile } from './IssuerTaxProfile';
 export type DocumentLegalEntityRequisites = {
+    offer_term_profiles?: Array<ConfiguredOfferTermProfile>;
     legal_address?: (string | null);
     postal_address?: (string | null);
     city?: (string | null);

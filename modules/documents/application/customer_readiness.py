@@ -262,7 +262,7 @@ async def check_selection_readiness(
                 document_id=replaces_document_id)
             if target.order_id != selection.order_id or target.doc_type != "offer":
                 raise ManagedDocumentNotFoundError("Заменяемое КП не найдено в заказе")
-            replacement_snapshot = replacement_offer_snapshot(target, selection, version)
+            replacement_snapshot = await replacement_offer_snapshot(session, tenant_scope, target, selection, version)
     snapshot = replacement_snapshot or await DocumentContextBuilder.build(
         session, replacement_source=repair_source,
         tenant_scope=tenant_scope,

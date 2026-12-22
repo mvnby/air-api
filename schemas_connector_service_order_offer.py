@@ -13,6 +13,10 @@ from schemas_connector_mcp import ConnectorInput, WriteInput
 REVISION = "^[a-f0-9]{64}$"
 
 
+class OfferTermProfilesInput(ConnectorInput):
+    legal_entity_id: int = Field(gt=0)
+
+
 class ServiceOfferReadInput(ConnectorInput):
     document_id: int = Field(gt=0)
 

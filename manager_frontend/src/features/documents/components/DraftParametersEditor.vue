@@ -35,6 +35,7 @@ const saving = ref(false);
 const refreshing = ref(false);
 const refreshDefaultTerms = ref(false);
 const error = ref('');
+const offerProfile = ref<string | null>('');
 const offerEdits = ref<OfferTermsPatch>({});
 const offerError = computed(() => offerTermsError(offerEdits.value));
 let active = true;
@@ -47,7 +48,9 @@ const changes = computed(() => {
     const value = name === 'issue_city' ? form.value.issue_city?.trim() || null : form.value[name];
     if (JSON.stringify(value) !== JSON.stringify(baseline.value[name])) result[name] = value;
   }
-  if (form.value.offer_terms && Object.keys(offerEdits.value).length) result.offer_terms = offerEdits.value;
+  if (form.value.offer_terms && (offerProfile.value !== '' || Object.keys(offerEdits.value).length)) {
+    result.offer_terms = { ...offerEdits.value, ...(offerProfile.value !== '' ? { profile_key: offerProfile.value } : {}) };
+  }
   return result;
 });
 const rebuilds = computed(() => Object.keys(changes.value).some((name) => name !== 'issue_date'));
@@ -185,7 +188,7 @@ const save = async () => {
         <label class="native-field"><span>Город документа</span><input v-model="form.issue_city" class="native-input" data-testid="draft-issue-city" maxlength="160" /></label>
       </div>
       <ContractAmendmentFields v-if="form.amendment_terms" v-model="form.amendment_terms" />
-      <OfferTermsPanel v-if="form.offer_terms" v-model="offerEdits" :saved="form.offer_terms" />
+      <OfferTermsPanel v-if="form.offer_terms" v-model="offerEdits" v-model:profile="offerProfile" :issuer-id="document.legal_entity_id" :saved="form.offer_terms" />
       <B2BContractTermsPanel v-else-if="form.business_terms" :document-type="document.doc_type" :terms="form.business_terms" :order-conditions="form.order_conditions" @update-terms="form.business_terms = $event" />
       <ConsumerDocumentTermsPanel v-if="form.consumer_terms" :order-id="document.order_id" :source-document-id="document.id" :document-type="document.doc_type" :terms="form.consumer_terms" :proposal-total-cents="Math.round(Number(form.total_amount) * 100)" @update-terms="form.consumer_terms = $event" />
       <RepairDefectFields v-if="form.repair_defect" :terms="form.repair_defect" @update-terms="form.repair_defect = $event" />

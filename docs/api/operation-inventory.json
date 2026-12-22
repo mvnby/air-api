@@ -240,6 +240,7 @@
       ["PUT /api/manager/document-system/templates/{template_id}/versions/{version_id}/facsimile-placement", "upsert_manager_document_facsimile_placement", false, 2]
     ],
     "modules/documents/api/legal_entities_number_policies.py": [
+      ["GET /api/manager/document-system/offer-term-profiles", "get_manager_offer_term_profiles", false, 2],
       ["GET /api/manager/document-system/legal-entities", "list_manager_document_legal_entities", false, 2],
       ["GET /api/manager/document-system/legal-entities/{legal_entity_id}/number-policies", "list_manager_document_number_policies", false, 2],
       ["PATCH /api/manager/document-system/legal-entities/{legal_entity_id}", "patch_manager_document_legal_entity", false, 2],

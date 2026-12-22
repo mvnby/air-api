@@ -18,7 +18,11 @@ from modules.documents.application.number_policies import (
     DocumentNumberPolicyNotFoundError,
     DocumentNumberPolicyService,
 )
+from modules.documents.application.offer_term_profiles import issuer_offer_term_catalog
+from modules.documents.application.errors import ManagedDocumentNotFoundError
+from modules.documents.domain.offer_term_profiles import OfferTermProfileCatalog
 from routers.manager_operation_ids import (
+    GET_MANAGER_OFFER_TERM_PROFILES,
     CREATE_MANAGER_DOCUMENT_LEGAL_ENTITY,
     LIST_MANAGER_DOCUMENT_LEGAL_ENTITIES,
     LIST_MANAGER_DOCUMENT_NUMBER_POLICIES,
@@ -44,6 +48,22 @@ router = APIRouter(
     dependencies=[Depends(require_manager_access)],
     route_class=ManagerPermissionRoute,
 )
+
+
+@router.get("/offer-term-profiles", response_model=OfferTermProfileCatalog, operation_id=GET_MANAGER_OFFER_TERM_PROFILES)
+async def get_manager_offer_term_profiles(
+    legal_entity_id: int,
+    session: AsyncSession = Depends(get_session),
+    auth: AuthenticatedUser = Depends(require_manager_access),
+):
+    """Read built-in and configured offer wording for an active issuer in the current tenant.
+    Selecting a profile requires a separate explicit draft operation. Existing manual wording is preserved.
+    """
+    try:
+        return await issuer_offer_term_catalog(session, auth.tenant_scope(), legal_entity_id)
+    except ManagedDocumentNotFoundError as exc:
+        raise manager_http_error(status_code=404, endpoint=GET_MANAGER_OFFER_TERM_PROFILES,
+            error_code="document_legal_entity_not_found", message=str(exc)) from exc
 
 
 @router.get(

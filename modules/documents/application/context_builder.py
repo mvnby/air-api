@@ -316,7 +316,7 @@ class DocumentContextBuilder:
         seller_requisites = {
             str(key or "").strip().lower(): _requisite_text(value)
             for key, value in (legal_entity.requisites or {}).items()
-            if str(key or "").strip()
+            if str(key or "").strip() and key != "offer_term_profiles"
         }
         consumer_terms = selection.consumer_terms
         if consumer_terms is not None and consumer_terms.equipment_id is not None:
@@ -600,7 +600,16 @@ class DocumentContextBuilder:
                     snapshot["meta"]["offer_details"] = await freeze_offer_details(
                         session, tenant_scope=tenant_scope, order=order, details=selection.offer_details,
                     )
-                save_offer_terms(snapshot, patch=selection.offer_terms,
+                profile = None
+                if selection.offer_terms and selection.offer_terms.profile_key:
+                    from modules.documents.domain.offer_term_profiles import offer_term_catalog
+                    from .offer_term_profiles import selected_profile
+                    profile = selected_profile(offer_term_catalog(legal_entity.requisites), selection.offer_terms.profile_key)
+                reused = None
+                if selection.offer_terms and selection.offer_terms.inherit_document_id:
+                    from .offer_term_profiles import cancelled_offer_blocks
+                    reused = await cancelled_offer_blocks(session, tenant_scope, selection, template_version, snapshot)
+                save_offer_terms(snapshot, patch=selection.offer_terms, profile=profile, reused_blocks=reused,
                     scenario_defaults=resolved_business_terms is None)
 
         if document_type in WAYBILL_DOCUMENT_TYPES:

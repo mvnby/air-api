@@ -76,14 +76,41 @@ def initial_offer_terms(snapshot, *, legacy=False, scenario_defaults=True):
     } for name, body in texts.items()}
 
 
-def save_offer_terms(snapshot, *, patch=None, inherited=None, legacy=False, scenario_defaults=True):
+def save_offer_terms(snapshot, *, patch=None, inherited=None, legacy=False, scenario_defaults=True, profile=None, reused_blocks=None):
     meta = snapshot["meta"]
     terms = deepcopy(inherited or meta.get("offer_terms"))
     if terms is None:
         terms = initial_offer_terms(snapshot, legacy=legacy, scenario_defaults=scenario_defaults)
-    if patch is not None:
-        for name, edit in patch.model_dump(exclude_unset=True).items():
+    if patch and patch.inherit_document_id:
+        if reused_blocks is None:
+            raise ManagedDocumentConflictError("Источник условий можно выбрать только при создании самостоятельного КП")
+        for name, block in reused_blocks.items():
+            terms[name].update(mode=block["mode"], text=block["text"], source=block["source"],
+                profile_key=block.get("profile_key"), profile_label=block.get("profile_label"),
+                inherited_document_id=patch.inherit_document_id)
+    if patch is not None and "profile_key" in patch.model_fields_set:
+        # Start a new selection from the draft's frozen defaults. Preserve edits and
+        # inherited wording even when its original source was another offer's profile.
+        for block in terms.values():
+            if block["mode"] == "custom" and block["source"] == "profile" and block.get("inherited_document_id") is None:
+                block.update(mode="default", text=block["default_text"], source=block["default_source"])
+                block.pop("profile_key", None)
+                block.pop("profile_label", None)
+    if profile is not None:
+        for name, text in profile.blocks.items():
             block = terms[name]
+            if (block["mode"] == "default" and block["source"] in {None, "scenario"}
+                    and block.get("inherited_document_id") is None):
+                block.update(mode="custom", text=text, source="profile",
+                    profile_key=profile.key, profile_label=profile.label)
+    if patch is not None:
+        if patch.profile_key and profile is None:
+            raise ValueError("Не удалось проверить выбранный набор условий")
+        for name, edit in patch.model_dump(exclude_unset=True, exclude={"profile_key", "inherit_document_id"}).items():
+            block = terms[name]
+            block.pop("inherited_document_id", None)
+            block.pop("profile_key", None)
+            block.pop("profile_label", None)
             mode = edit["mode"]
             block.update(mode=mode, text=edit.get("text"), source="operator")
             if mode == "default":
@@ -141,12 +168,15 @@ async def freeze_offer_details(session, *, tenant_scope, order, details):
     return facts
 
 
-def replacement_offer_snapshot(source, selection, version):
+async def replacement_offer_snapshot(session, scope, source, selection, version):
     if not source.render_snapshot or source.legal_entity_id != selection.legal_entity_id:
         raise ManagedDocumentConflictError("Исправление КП требует сохранённого снимка и того же продавца")
     if selection.proposal_id is not None and selection.proposal_id != source.proposal_id:
         raise ManagedDocumentConflictError("Исправление КП наследует предложение исходной редакции")
     snapshot = deepcopy(source.render_snapshot)
+    for block in (snapshot["meta"].get("offer_terms") or {}).values():
+        if block["source"] == "profile" and block.get("inherited_document_id") is None:
+            block["inherited_document_id"] = source.id
     values = snapshot["values"]
     for key in ("internal_reference", "official_series", "official_number", "official_full_number"):
         values[f"document.{key}"] = ""
@@ -158,5 +188,10 @@ def replacement_offer_snapshot(source, selection, version):
     if selection.offer_terms is not None or snapshot["meta"].get("offer_terms") is not None:
         require_offer_blocks(version)
     if supports_offer_blocks(version):
-        save_offer_terms(snapshot, patch=selection.offer_terms, legacy=True)
+        profile = None
+        if selection.offer_terms and selection.offer_terms.profile_key:
+            from .offer_term_profiles import issuer_offer_term_catalog, selected_profile
+            catalog = await issuer_offer_term_catalog(session, scope, source.legal_entity_id)
+            profile = selected_profile(catalog, selection.offer_terms.profile_key)
+        save_offer_terms(snapshot, patch=selection.offer_terms, legacy=True, profile=profile)
     return snapshot

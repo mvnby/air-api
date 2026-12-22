@@ -216,6 +216,38 @@ const mountWorkspace = async (beforeGenerate?: (type: string) => unknown | Promi
 };
 
 describe('NativeDocumentsWorkspace', () => {
+  it('starts new offers from scratch and copies wording only from the chosen compatible cancelled offer', async () => {
+    const keys = ['payment', 'performance', 'delivery', 'special', 'introduction'];
+    const block = { mode: 'custom', source: 'operator', text: 'Условия из истории', default_text: null, default_source: null };
+    const terms = Object.fromEntries(keys.map(key => [key, block])) as ManagedDocumentItem['offer_terms'];
+    vi.mocked(ManagerDocumentSystemService.listManagerNativeTemplateVersions).mockResolvedValue({ items: [{
+      id: 101, template_id: 100, version: 1, status: 'active', renderer: 'docx', checksum_sha256: 'a'.repeat(64),
+      created_at: NOW, placeholder_schema: {
+        fields: ['line_title', 'equipment', ...keys].map(k => 'offer.' + k),
+        conditions: ['equipment', ...keys].map(k => 'offer.has_' + k),
+      },
+    }] });
+    vi.spyOn(ManagerDocumentSystemService, 'getManagerOfferTermProfiles').mockResolvedValue({ profiles: [] });
+    vi.mocked(ManagerDocumentSystemService.checkManagerManagedDocumentReadiness).mockResolvedValue({
+      checked: true, can_issue: true, missing_fields: [], offer_terms: terms,
+    });
+    const source = { ...revision(81, 'void', null, 'offer'), proposal_id: 7, document_template_id: 100,
+      template_version_id: 101, offer_terms: terms, offer_customer_id: 11 };
+    vi.mocked(ManagerDocumentSystemService.listManagerManagedOrderDocuments).mockResolvedValue({ items: [
+      source, { ...source, id: 82, status: 'signed' }, { ...source, id: 83, template_version_id: 99 },
+    ] });
+    const wrapper = await mountWorkspace();
+    await wrapper.get('[data-testid="native-document-type-offer"]').trigger('click'); await flushPromises();
+    const select = wrapper.get<HTMLSelectElement>('[data-testid="offer-inherit-source"]');
+    expect([...select.element.options].map(option => option.text)).toEqual(['С нуля', expect.stringContaining('81')]);
+    expect(select.element.selectedIndex).toBe(0);
+    await select.setValue('81'); await flushPromises();
+    expect(wrapper.text()).toContain('Проверьте даты и суммы');
+    await wrapper.get('[data-testid="create-native-draft"]').trigger('click'); await flushPromises();
+    expect(ManagerDocumentSystemService.createManagerManagedDocumentDraft).toHaveBeenCalledWith(42,
+      expect.objectContaining({ offer_terms: { inherit_document_id: 81 }, replaces_document_id: null }));
+  });
+
   it('highlights the contract from the Manager link among the saved documents', async () => {
     const previousUrl = window.location.href;
     window.history.replaceState(null, '', '/manager/orders/42?proposalId=7&section=documents&documentId=77');

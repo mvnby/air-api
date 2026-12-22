@@ -44,6 +44,7 @@ import type { NativeDocumentTemplateUpdatePayload } from '../models/NativeDocume
 import type { NativePlaceholderCatalogResponse } from '../models/NativePlaceholderCatalogResponse';
 import type { NativeTemplateVersionItem } from '../models/NativeTemplateVersionItem';
 import type { NativeTemplateVersionListResponse } from '../models/NativeTemplateVersionListResponse';
+import type { OfferTermProfileCatalog } from '../models/OfferTermProfileCatalog';
 import type { OrderEmailComposePayload } from '../models/OrderEmailComposePayload';
 import type { OrderEmailComposeResponse } from '../models/OrderEmailComposeResponse';
 import type { OrderEmailSendPayload } from '../models/OrderEmailSendPayload';
@@ -503,6 +504,28 @@ export class ManagerDocumentSystemService {
             path: {
                 'template_id': templateId,
                 'version_id': versionId,
+            },
+            errors: {
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Get Manager Offer Term Profiles
+     * Read built-in and configured offer wording for an active issuer in the current tenant.
+     * Selecting a profile requires a separate explicit draft operation. Existing manual wording is preserved.
+     * @param legalEntityId
+     * @returns OfferTermProfileCatalog Successful Response
+     * @throws ApiError
+     */
+    public static getManagerOfferTermProfiles(
+        legalEntityId: number,
+    ): CancelablePromise<OfferTermProfileCatalog> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/api/manager/document-system/offer-term-profiles',
+            query: {
+                'legal_entity_id': legalEntityId,
             },
             errors: {
                 422: `Validation Error`,

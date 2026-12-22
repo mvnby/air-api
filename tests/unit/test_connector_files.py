@@ -18,7 +18,7 @@ def file(**changes):
 
 
 def test_file_params_discovery_and_bounded_tools():
-    assert len(TOOLS) == 119
+    assert len(TOOLS) == 120
     assert {
         "list_tender_inbox", "get_tender_source_preview",
         "get_mail_tender_preview", "start_mail_tender_analysis", "get_mail_tender_analysis",
@@ -32,6 +32,9 @@ def test_file_params_discovery_and_bounded_tools():
     assert {"prepare_service_order_offer", "get_service_order_offer", "get_service_order_offer_file",
             "preview_service_order_offer_refresh", "refresh_service_order_offer", "update_service_order_offer",
             "attach_service_order_offer_to_mail", "change_incoming_customer", "change_order_customer"} <= TOOLS.keys()
+    catalog = TOOLS["list_offer_term_profiles"].definition().model_dump(by_alias=True)
+    assert catalog["annotations"]["readOnlyHint"] is True
+    assert catalog["inputSchema"]["required"] == ["legal_entity_id"]
     assert {"prepare_order_offer", "get_order_offer", "get_order_offer_file",
             "preview_order_offer_refresh", "refresh_order_offer", "update_order_offer"} <= TOOLS.keys()
     for name in ("upload_mail_draft_attachment", "replace_mail_draft_attachment"):

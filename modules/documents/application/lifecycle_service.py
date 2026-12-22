@@ -271,7 +271,7 @@ class ManagedDocumentService:
         ):
             if expected_document_revision is None:
                 raise ManagedDocumentConflictError("Укажите версию исходного КП")
-            snapshot = replacement_offer_snapshot(replacement_source, selection, version)
+            snapshot = await replacement_offer_snapshot(session, tenant_scope, replacement_source, selection, version)
         elif selection.document_type == "contract_amendment" and replaces_document_id is not None:
             from .contract_amendments import build_snapshot
             snapshot = await build_snapshot(session, scope=tenant_scope, selection=selection, replacing=replacement_source)

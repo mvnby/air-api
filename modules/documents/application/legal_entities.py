@@ -314,6 +314,11 @@ class DocumentLegalEntityService:
             normalized_key = str(key or "").strip()
             if not normalized_key:
                 continue
+            if normalized_key == "offer_term_profiles":
+                from modules.documents.domain.offer_term_profiles import IssuerOfferTermProfiles
+                profiles = IssuerOfferTermProfiles(offer_term_profiles=raw or [])
+                result[normalized_key] = profiles.model_dump(mode="json")["offer_term_profiles"]
+                continue
             if normalized_key == "tax_profile":
                 if raw is None:
                     continue
