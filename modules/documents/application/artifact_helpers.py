@@ -13,6 +13,7 @@ from models import DocumentArtifact, DocumentTemplate, DocumentTemplateVersion
 from modules.documents.domain.customer_signing import customer_signing_text
 from .customer_readiness import READINESS_DOCUMENT_TYPES, snapshot_customer_readiness
 from modules.documents.infrastructure.renderers.legacy_customer_marker import remove_legacy_customer_marker
+from .repair_contract_warranty import has_repair_warranty, repair_warranty_projection
 from .waybill_paper import EXEMPT_TOTAL, check_waybill_tax_profile, project_paper_waybill_values
 from modules.documents.infrastructure.artifact_storage import StoredDocumentArtifact
 from modules.documents.infrastructure.renderers import (
@@ -53,6 +54,11 @@ def build_render_inputs(
         filename=str(version.source_filename or "template.docx"),
     )
     snapshot_values = dict(snapshot.get("values", {}))
+    if has_repair_warranty(snapshot):
+        projection = repair_warranty_projection(source)
+        if projection:
+            field, standard = projection
+            snapshot_values[field] = " ".join(part for part in (standard, snapshot_values.get(field, "")) if part)
     for item in readiness["missing_fields"]:
         # Older snapshots sometimes contain a dotted/dashed line or a printed
         # hint instead of a fact. Normalize the presentation copy only.
@@ -222,5 +228,6 @@ async def prepare_artifact_download(
         tenant_scope=tenant_scope,
         document=document,
         template_storage=template_storage,
+        check_party_roles=False,
     )
     return await asyncio.to_thread(remove_legacy_customer_marker, content)

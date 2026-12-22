@@ -5,6 +5,7 @@ from __future__ import annotations
 from copy import deepcopy
 from collections import Counter
 from io import BytesIO
+from hashlib import sha256
 import re
 from typing import Iterable, Mapping
 
@@ -23,11 +24,12 @@ from .contracts import (
     TemplateValidationResult,
     make_rendered_docx,
 )
-from .docx_party_roles import replace_party_role_words
 from .docx_conditions import DocxConditionProcessor, iter_section_story_areas
 from .docx_form_fields import flatten_legacy_form_fields
 from .docx_content_controls import iter_story_roots, unwrap_content_controls
 from .line_text import parse_line_text
+from modules.documents.domain.roles import declared_role_edits
+from modules.documents.domain.reviewed_party_references import REVIEWED_DOCX_SOURCES
 from modules.documents.domain.offer_terms import OFFER_BLOCKS
 
 
@@ -308,6 +310,18 @@ class NativeDocxRenderer:
             )
         return TemplateValidationResult(tuple(issues))
 
+    def _party_role_projection(self, document, role_type, source):
+        paragraphs = [paragraph for paragraph, _, _ in self._iter_paragraphs(document)]
+        texts = ["".join(node.text or "" for node in p._p.iter(qn("w:t"))) for p in paragraphs]
+        reviewed_source = sha256(source).hexdigest() in REVIEWED_DOCX_SOURCES
+        edits = declared_role_edits(texts, role_type, reviewed_source=reviewed_source)
+        return zip(paragraphs, edits)
+
+    def check_party_roles(self, source, conditions, role_type):
+        document = _load_document(flatten_legacy_form_fields(source))
+        DocxConditionProcessor().render(document, conditions)
+        self._party_role_projection(document, role_type, source)
+
     def render(self, template: DocumentTemplateVersion, context: RenderContext):
         validation = self.validate(template, context)
         if not validation.is_valid:
@@ -320,11 +334,24 @@ class NativeDocxRenderer:
         document = _load_document(flatten_legacy_form_fields(template.source))
         DocxConditionProcessor().render(document, context.conditions)
         if context.document_role_type is not None:
-            for paragraph, _, _ in self._iter_paragraphs(document):
-                replace_party_role_words(paragraph, context.document_role_type)
+            for paragraph, edits in self._party_role_projection(document, context.document_role_type, template.source):
+                nodes = list(paragraph._p.iter(qn("w:t")))
+                for start, end, value in reversed(edits):
+                    offset = 0
+                    for node in nodes:
+                        text = node.text or ""
+                        stop = offset + len(text)
+                        if start < stop and offset < end:
+                            prefix = text[:max(0, start - offset)]
+                            suffix = text[max(0, end - offset):]
+                            self._set_text(node, prefix + (value if offset <= start else "") + suffix)
+                        offset = stop
+        rendered_rows = set()
         for table, _ in self._iter_tables(document):
-            self._render_table_blocks(table, template.table_blocks, context)
+            rendered_rows.update(self._render_table_blocks(table, template.table_blocks, context))
         for paragraph, _, _ in self._iter_paragraphs(document):
+            if paragraph._p in rendered_rows:
+                continue
             if not self._render_offer_paragraphs(paragraph, context.values):
                 self._replace_placeholders(paragraph, context.values)
 
@@ -486,7 +513,8 @@ class NativeDocxRenderer:
         table: Table,
         blocks: Iterable[TableBlockSpec],
         context: RenderContext,
-    ) -> None:
+    ) -> set:
+        rendered = set()
         for block in blocks:
             template_rows = [
                 row
@@ -506,8 +534,11 @@ class NativeDocxRenderer:
                 fields[block.name] = ""
                 for cell in _Row(cloned_tr, table).cells:
                     for paragraph in cell.paragraphs:
-                        self._replace_placeholders(paragraph, fields)
+                        if paragraph._p not in rendered:
+                            self._replace_placeholders(paragraph, fields)
+                            rendered.add(paragraph._p)
             table._tbl.remove(template_row._tr)
+        return rendered
 
     def _placeholders_in_row(self, row: _Row) -> set[str]:
         return {

@@ -191,6 +191,7 @@ async def _create_native_template(
     *,
     legal_entity_id: int,
     document_type: str = "contract",
+    source: bytes | None = None,
 ) -> tuple[int, int]:
     created = await client.post(
         f"{BASE}/templates",
@@ -208,7 +209,7 @@ async def _create_native_template(
         f"{BASE}/templates/{template_id}/versions",
         headers=headers,
         data={"legal_entity_id": str(legal_entity_id)},
-        files={"file": ("Договор.docx", _template_docx(), DOCX_MIME)},
+        files={"file": ("Договор.docx", source or _template_docx(), DOCX_MIME)},
     )
     assert uploaded.status_code == 200, uploaded.text
     version_id = int(uploaded.json()["id"])
@@ -970,3 +971,83 @@ async def test_selected_customer_readiness_reports_advice_and_existing_draft_can
         f"{BASE}/documents/{doc_id}/readiness", headers=_staff_headers(user)
     )
     assert forbidden.status_code == 404
+
+@pytest.mark.asyncio
+async def test_ambiguous_role_blocks_selection_readiness_and_draft_before_save(async_client, db):
+    from io import BytesIO
+    from docx import Document
+    from models import OrderDocument
+
+    headers = await _legacy_owner_headers(async_client)
+    issuer = await _create_issuer(async_client, headers, name="ООО Проверка ролей")
+    source = Document(BytesIO(_template_docx()))
+    source.add_paragraph('далее — “Исполнитель”, далее — “Заказчик”. Работу принимает Заказчик.')
+    output = BytesIO()
+    source.save(output)
+    template_id, _ = await _create_native_template(async_client, headers, legal_entity_id=issuer, source=output.getvalue())
+    order = await _seed_order(db)
+    payload = {"legal_entity_id": issuer, "template_id": template_id, "document_type": "contract",
+               "issue_date": "2026-08-26", "document_role_type": "seller_payer",
+               "business_terms": {"contract_scenario": "services",
+                                  "payment_schedule": [{"share_percent": 100, "due_event": "before_work"}]}}
+    for action in ("readiness", "drafts"):
+        response = await async_client.post(f"{BASE}/orders/{order.id}/documents/{action}", headers=headers, json=payload)
+        assert response.status_code == 409, response.text
+        assert "Выберите шаблон" in response.text
+    assert not (await db.execute(select(OrderDocument).where(OrderDocument.order_id == order.id))).scalars().all()
+
+
+@pytest.mark.asyncio
+async def test_historical_frozen_role_conflict_only_blocks_template_rendering(
+    async_client, db, _local_document_storage,
+):
+    from models import OrderDocument
+    from modules.documents.application.artifact_helpers import artifact_row
+    from modules.documents.infrastructure.artifact_storage import PrivateDocumentArtifactStorage
+
+    headers = await _legacy_owner_headers(async_client)
+    issuer = await _create_issuer(async_client, headers, name="ООО Исторический договор")
+    source = Document(BytesIO(_template_docx()))
+    source.add_paragraph('далее — “Исполнитель”, далее — “Заказчик”. Работу принимает Заказчик.')
+    output = BytesIO()
+    source.save(output)
+    template_id, _ = await _create_native_template(
+        async_client, headers, legal_entity_id=issuer, source=output.getvalue()
+    )
+    order = await _seed_order(db)
+    response = await async_client.post(f"{BASE}/orders/{order.id}/documents/drafts", headers=headers, json={
+        "legal_entity_id": issuer, "template_id": template_id, "document_type": "contract",
+        "issue_date": "2026-08-26", "document_role_type": "executor_customer",
+        "business_terms": {"contract_scenario": "services",
+                           "payment_schedule": [{"share_percent": 100, "due_event": "before_work"}]},
+    })
+    assert response.status_code == 200, response.text
+    draft = await db.get(OrderDocument, response.json()["id"])
+    # This snapshot predates the creation-time check for conflicting role declarations.
+    draft.render_snapshot = {**draft.render_snapshot, "meta": {
+        **draft.render_snapshot["meta"], "document_role_type": "seller_payer",
+    }}
+    await db.commit()
+    url = f"{BASE}/documents/{draft.id}"
+    for action in ("readiness", "preview?format=docx", "preview?format=pdf"):
+        result = await async_client.get(f"{url}/{action}", headers=headers)
+        assert result.status_code == 409, result.text
+        assert "Выберите шаблон" in result.text
+
+    editable = Document()
+    editable.add_paragraph("Сохранённая редакция № {{ document.official_full_number }}")
+    output = BytesIO()
+    editable.save(output)
+    storage = PrivateDocumentArtifactStorage(_local_document_storage)
+    stored = await storage.save(tenant_id=draft.tenant_id, document_id=draft.id, kind="source_docx",
+                                filename="stored.docx", content_type=DOCX_MIME, content=output.getvalue())
+    artifact = artifact_row(stored)
+    db.add(artifact)
+    await db.commit()
+    preview = await async_client.get(f"{url}/preview?format=docx", headers=headers)
+    assert preview.status_code == 200, preview.text[:200]
+    assert "Сохранённая редакция" in Document(BytesIO(preview.content)).paragraphs[0].text
+    download = await async_client.get(f"{BASE}/artifacts/{artifact.id}/download", headers=headers)
+    assert download.status_code == 200
+    assert download.content == await storage.read(stored) == output.getvalue()
+    assert draft.official_number is None

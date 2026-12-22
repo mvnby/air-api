@@ -23,23 +23,17 @@ def source_bytes(document):
 @pytest.mark.parametrize('role_type', list(ROLE_FORMS))
 def test_roles_inflect_and_preserve_formatting_without_replacing_customer_data(role_type):
     d = Document()
-    p = d.add_paragraph('«')
-    p.add_run('Про').bold = True
-    p.add_run('давец').bold = True
-    p.add_run('» и ПОКУПАТЕЛЬ. Продавца, продавцу, продавцом, продавце. ')
-    p.add_run('{{ customer.full_name }}')
-    d.add_table(rows=1, cols=1).cell(0, 0).text = 'Покупателя покупателю покупателем покупателе'
-    d.sections[0].header.paragraphs[0].text = 'Исполнитель и Заказчик, субподрядчик'
-    template = DocumentTemplateVersion(template_key='act', version=1, source=source_bytes(d), field_catalog=frozenset({'customer.full_name'}))
-    output = NativeDocxRenderer().render(template, RenderContext(values={'customer.full_name': 'ООО «Продавец Покупатель»'}, document_role_type=role_type))
+    p = d.add_paragraph('“Исполнитель” не является продавцом комплектующих “Заказчика”. Сохраняет гарантию продавца или изготовителя. ')
+    p.add_run('{{ seller.').bold = True
+    p.add_run('role_nom }}').bold = True
+    p.add_run(' {{ customer.full_name }}')
+    from modules.documents.domain.roles import party_role_values
+    template = DocumentTemplateVersion(template_key='act', version=1, source=source_bytes(d),
+                                      field_catalog=frozenset({'seller.role_nom', 'customer.full_name'}))
+    values = {'seller.role_nom': party_role_values(role_type)['seller.role_nom'], 'customer.full_name': 'ООО «Покупатель»'}
+    output = NativeDocxRenderer().render(template, RenderContext(values=values, document_role_type=role_type))
     result = Document(BytesIO(output.content))
-    seller, buyer = ROLE_FORMS[role_type]
-    assert result.paragraphs[0].text == (
-        f'«{seller.nom.capitalize()}» и {buyer.nom.upper()}. {seller.gen.capitalize()}, {seller.dat}, {seller.ins}, {seller.prep}. ООО «Продавец Покупатель»'
-    )
-    assert ''.join(r.text for r in result.paragraphs[0].runs if r.bold) == seller.nom.capitalize()
-    assert result.tables[0].cell(0, 0).text == f'{buyer.gen.capitalize()} {buyer.dat} {buyer.ins} {buyer.prep}'
-    assert result.sections[0].header.paragraphs[0].text == f'{seller.nom.capitalize()} и {buyer.nom.capitalize()}, субподрядчик'
+    assert result.paragraphs[0].text == f'“Исполнитель” не является продавцом комплектующих “Заказчика”. Сохраняет гарантию продавца или изготовителя. {ROLE_FORMS[role_type][0].nom.capitalize()} ООО «Покупатель»'
 
 
 def test_existing_snapshots_without_role_leave_template_literals_unchanged():
@@ -124,3 +118,129 @@ async def test_current_template_source_uses_order_tenant_with_real_version_model
         base_document=None, base_contract=None, version=version, template_storage=storage,
     ) == ('executor_customer', 'template')
     assert storage.read_persisted.call_args.kwargs['tenant_id'] == 1
+
+
+@pytest.mark.parametrize("prefix,suffix", [("", ":"), ("именуемый в дальнейшем «", "»")])
+def test_old_party_heading_requires_migration_when_role_changes(prefix, suffix):
+    source = Document()
+    paragraph = source.add_heading(level=2)
+    paragraph.add_run(prefix + "Про").bold = True
+    paragraph.add_run("давец" + suffix)
+    template = DocumentTemplateVersion(template_key="contract", version=1, source=source_bytes(source), field_catalog=frozenset())
+    with pytest.raises(ValueError, match="Обозначение стороны"):
+        NativeDocxRenderer().render(template, RenderContext(values={}, document_role_type="executor_customer"))
+    result = NativeDocxRenderer().render(template, RenderContext(values={}, document_role_type="seller_buyer"))
+    assert Document(BytesIO(result.content)).paragraphs[0].text == prefix + "Продавец" + suffix
+
+
+def test_native_skips_hidden_heading_and_preserves_marker_like_table_data():
+    from modules.documents.infrastructure.renderers import TableBlockSpec
+    d = Document()
+    d.add_paragraph("{{#if seller.hidden}}")
+    d.add_heading("ПРОДАВЕЦ", level=2)
+    d.add_paragraph("{{/if seller.hidden}}")
+    heading = d.add_heading(level=2)
+    heading.add_run("{{ seller.").bold = True
+    heading.add_run("role_nom }}").bold = True
+    d.add_table(rows=1, cols=1).cell(0, 0).text = "{{ lines }}{{ line.title }}"
+    template = DocumentTemplateVersion(template_key="contract", version=1, source=source_bytes(d),
+        field_catalog=frozenset({"seller.role_nom"}), condition_catalog=frozenset({"seller.hidden"}),
+        table_blocks=(TableBlockSpec("lines", frozenset({"line.title"})),))
+    context = RenderContext(values={"seller.role_nom": "Исполнитель"}, document_role_type="executor_customer",
+        conditions={"seller.hidden": False}, table_rows={"lines": [{"line.title": "ООО {{ seller.role_nom }}"}]})
+    rendered = Document(BytesIO(NativeDocxRenderer().render(template, context).content))
+    assert [p.text for p in rendered.paragraphs if p.text] == ["Исполнитель"]
+    assert rendered.paragraphs[0].runs[0].bold and rendered.paragraphs[0].style.name == "Heading 2"
+    assert rendered.tables[0].cell(0, 0).text == "ООО {{ seller.role_nom }}"
+
+
+def test_declared_quoted_references_follow_frozen_basis(monkeypatch):
+    from hashlib import sha256
+    from modules.documents.domain.roles import REVIEWED_PARTY_REFERENCES
+    d = Document()
+    d.add_paragraph('далее — “Исполнитель”, далее — “Заказчик”')
+    clause = '“Исполнителем” выполнены работы “Заказчику”. Сохраняется гарантия продавца.'
+    monkeypatch.setitem(REVIEWED_PARTY_REFERENCES, sha256(clause.encode()).hexdigest(), (0, 1))
+    d.add_paragraph(clause)
+    template = DocumentTemplateVersion(template_key='act', version=1, source=source_bytes(d), field_catalog=frozenset())
+    import modules.documents.infrastructure.renderers.docx_renderer as renderer
+    monkeypatch.setattr(renderer, 'REVIEWED_DOCX_SOURCES', {sha256(template.source).hexdigest()})
+    monkeypatch.setitem(REVIEWED_PARTY_REFERENCES, sha256(d.paragraphs[0].text.encode()).hexdigest(), (0, 1))
+    result = NativeDocxRenderer().render(template, RenderContext(values={}, document_role_type='seller_buyer'))
+    assert Document(BytesIO(result.content)).paragraphs[1].text == '“Продавцом” выполнены работы “Покупателю”. Сохраняется гарантия продавца.'
+
+
+@pytest.mark.parametrize('literal', ['ООО «Исполнитель»', 'товар “Заказчик”'])
+def test_quoted_company_or_product_name_cannot_be_treated_as_a_contractual_reference(literal):
+    from modules.documents.domain.roles import declared_role_edits
+
+    with pytest.raises(ValueError, match='название организации или товара'):
+        declared_role_edits(['далее — “Исполнитель”, далее — “Заказчик”', literal], 'seller_buyer')
+
+
+@pytest.mark.parametrize('literal', [
+    'Общество с ограниченной ответственностью «Исполнитель» обязуется поставить оборудование.',
+    'Датчик «Заказчик» соответствует спецификации.',
+    'На объекте “Заказчика”.',
+    'Гарантия “Исполнителя”.',
+    'Если “Исполнитель” обязан поставить товар.',
+    'Артикул AX-4 «Исполнитель» установлен.',
+])
+def test_quoted_reference_requires_positive_party_context(literal):
+    from modules.documents.domain.roles import declared_role_edits
+    with pytest.raises(ValueError, match=r'seller.role_nom'):
+        declared_role_edits(['далее — “Исполнитель”, далее — “Заказчик”', literal], 'seller_buyer')
+
+
+def test_reviewed_paragraph_only_authorizes_the_reviewed_positions(monkeypatch):
+    from hashlib import sha256
+    from modules.documents.domain.roles import declared_role_edits, REVIEWED_PARTY_REFERENCES
+
+    declaration = 'далее — “Исполнитель”, далее — “Заказчик”'
+    monkeypatch.setitem(REVIEWED_PARTY_REFERENCES, sha256(declaration.encode()).hexdigest(), (0, 1))
+    text = '“Исполнитель” упомянул датчик «Заказчик».'
+    monkeypatch.setitem(REVIEWED_PARTY_REFERENCES, sha256(text.encode()).hexdigest(), (0,))
+    with pytest.raises(ValueError, match='seller.role_nom'):
+        declared_role_edits([declaration, text], 'seller_buyer', reviewed_source=True)
+
+    approved = '“Исполнитель” завершил работы.'
+    monkeypatch.setitem(REVIEWED_PARTY_REFERENCES, sha256(approved.encode()).hexdigest(), (0,))
+    assert declared_role_edits([declaration, approved], 'seller_buyer', reviewed_source=True)[1]
+    with pytest.raises(ValueError, match='seller.role_nom'):
+        declared_role_edits([declaration, approved + ' По гарантии.'], 'seller_buyer', reviewed_source=True)
+
+@pytest.mark.parametrize("name", [
+    'Общество с ограниченной ответственностью «Исполнитель» предоставляет гарантию.',
+    'Открытое акционерное общество “Заказчик”',
+    'Закрытое акционерное общество «Исполнитель»',
+    'Акционерное общество "Заказчик"',
+    'ИП «Исполнитель»',
+    'Индивидуальный предприниматель “Заказчик”',
+    'Государственное учреждение «Исполнитель»',
+    'Комплект поставки содержит датчик, именуемый „Исполнитель“',
+    'Модели оборудования\n„Заказчик“:',
+    'Сертификат изделия «Исполнителю»',
+])
+def test_unreviewed_source_keeps_matching_roles_and_blocks_ambiguous_relabeling(name):
+    from modules.documents.domain.roles import declared_role_edits
+
+    paragraphs = ['далее — “Исполнитель”, далее — “Заказчик”', *name.splitlines()]
+    assert declared_role_edits(paragraphs, 'executor_customer') == [[] for _ in paragraphs]
+    with pytest.raises(ValueError, match='seller.role_nom'):
+        declared_role_edits(paragraphs, 'seller_buyer')
+
+
+def test_reviewed_declaration_and_signature_do_not_authorize_an_unreviewed_docx(monkeypatch):
+    from hashlib import sha256
+    from modules.documents.domain.roles import declared_role_edits, REVIEWED_PARTY_REFERENCES
+
+    declaration = 'далее — “Исполнитель”, далее — “Заказчик”'
+    signature = '“Заказчик”:'
+    for paragraph, positions in ((declaration, (0, 1)), (signature, (0,))):
+        monkeypatch.setitem(REVIEWED_PARTY_REFERENCES, sha256(paragraph.encode()).hexdigest(), positions)
+    assert declared_role_edits([declaration, signature], 'seller_buyer', reviewed_source=True)[1]
+    with pytest.raises(ValueError, match='seller.role_nom'):
+        declared_role_edits([declaration, 'Модели оборудования', signature], 'seller_buyer')
+    with pytest.raises(ValueError, match='seller.role_nom'):
+        declared_role_edits([declaration, 'Комплект поставки содержит датчик, именуемый „Исполнитель“'],
+                            'seller_buyer', reviewed_source=True)

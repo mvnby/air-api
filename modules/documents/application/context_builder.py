@@ -45,7 +45,9 @@ from modules.documents.domain.participant_statement import ParticipantStatement
 from .business_context import (
     BusinessDocumentContextError,
     build_business_document_context,
+    adopt_edited_repair_warranty,
     with_default_goods_warranty,
+    with_repair_contract_warranty,
 )
 
 from .consumer_context import (
@@ -58,13 +60,13 @@ from .errors import ManagedDocumentConflictError
 from .open_contract_basis import resolve_native_basis
 from .party_roles import resolve_party_roles
 from modules.documents.infrastructure.template_source_storage import TemplateSourceStorage
-from modules.documents.domain.roles import PARTY_ROLE_DOCUMENT_TYPES, ROLE_FORMS
+from modules.documents.domain.roles import PARTY_ROLE_DOCUMENT_TYPES, party_role_values
 from .consumer_equipment import resolve_consumer_equipment_defaults
 from modules.documents.domain.waybill_composition import WaybillComposition
 from .logistics_rows import build_logistics_rows, waybill_composition_source
 from .transport_context import build_transport_document_context
 from .value_formatters import amount_in_words, money, number_in_words, quantity
-from .draft_parameters import json_terms
+from .draft_parameters import json_terms, read_draft_parameters
 from .order_technical_act_snapshot import OrderTechnicalActScope, extend_technical_act_snapshot
 from .order_completion_coverage import COVERAGE_KEY, CompletionActScope, require_scope_in_template, selected_coverage
 from modules.documents.domain.contract_amendment import ContractAmendmentTerms
@@ -147,6 +149,7 @@ class DocumentContextBuilder:
         template: DocumentTemplate | None = None,
         template_version: DocumentTemplateVersion | None = None,
         template_storage: TemplateSourceStorage | None = None,
+        replacement_source=None,
     ) -> dict[str, Any]:
         document_type = str(selection.document_type or "").strip().lower()
         if selection.completion_act_scope is not None and document_type != "act":
@@ -335,7 +338,9 @@ class DocumentContextBuilder:
             )
         except ConsumerDocumentContextError as exc:
             raise DocumentContextError(str(exc)) from exc
-        business_terms = selection.business_terms
+        business_terms = with_repair_contract_warranty(
+            selection.business_terms, document_type=document_type, source=replacement_source,
+        )
         if document_type == "offer" and supports_offer_blocks(template_version) and business_terms is None:
             from services.order_commercial_terms_service import commercial_terms_response
             from .draft_mutations import domain_terms
@@ -509,9 +514,7 @@ class DocumentContextBuilder:
 
         if role_type is not None:
             values["document.role_type"] = role_type
-            for prefix, forms in zip(("seller", "customer"), ROLE_FORMS[role_type]):
-                for case in ("nom", "gen", "dat", "acc", "ins", "prep"):
-                    values[f"{prefix}.role_{case}"] = getattr(forms, case).capitalize()
+            values.update(party_role_values(role_type))
 
         conditions = {
             "document.invoice_is_payment_request": (
@@ -613,6 +616,12 @@ class DocumentContextBuilder:
             # A product count is not a package count. Unmeasured cargo has no weight total.
             values.update(dict.fromkeys(("totals.seats", "totals.seats_in_words",
                                          "totals.weight", "totals.weight_in_words"), ""))
+        if (document_type == "contract" and resolved_business_terms and resolved_business_terms.contract_scenario == "repair"
+                and (replacement_source is None
+                     or (replacement_source.render_snapshot or {}).get("meta", {}).get("repair_warranty_standard") == 1
+                     or adopt_edited_repair_warranty(read_draft_parameters(replacement_source)["business_terms"] or {},
+                                               resolved_business_terms))):
+            snapshot["meta"]["repair_warranty_standard"] = 1
         if selection.waybill_composition is not None:
             snapshot["meta"]["waybill_composition"] = selection.waybill_composition.model_dump(mode="json")
         if selection.repair_defect is not None:

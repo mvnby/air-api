@@ -2,6 +2,7 @@ import json
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Any, Optional, List
 from sqlalchemy import func, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 from sqlalchemy.orm import selectinload
@@ -14,7 +15,7 @@ from modules.documents.application.contract_act_numbers import allocate_contract
 from modules.documents.application.framework_contracts import google_framework_basis
 from modules.documents.domain.waybill_composition import WaybillComposition
 from modules.documents.domain.numbering import NATIVE_TYPE_FOR_GOOGLE_SERIES
-from services.google_service import get_google_service
+from services.google_service import confirmed_template_copy_id, get_google_service
 from services.documents.base import TEMPLATES, DOC_NAMES
 from services.documents.factory import DocumentFactory
 from services.document_role_service import DocumentRoleService
@@ -1204,6 +1205,7 @@ class DocumentService:
             strategy._append_placeholder_aliases(replacements)
 
         file_id: Optional[str] = None
+        commit_started = False
         try:
             # 5. Определяем тип документа (Docs или Sheets)
             is_sheet = doc_type in ["tn2", "ttn1"]
@@ -1237,18 +1239,20 @@ class DocumentService:
                 # Google Docs документ
                 # 4. Копируем шаблон в Google Drive
                 google_service = get_google_service()
+                if doc_type in {"contract", "offer", "act", "invoice"} and strategy.order:
+                    role_type = replacements.get("{{document_role_type}}") or DocumentRoleService.effective_role_type(strategy.order)
+                    replacements = {
+                        **DocumentRoleService.marker_replacements(role_type),
+                        **replacements,
+                        "{{document_role_type}}": role_type,
+                    }
+                    google_service.preflight_party_roles(template_id, replacements)
                 file_info = google_service.copy_template(template_id, title)
-                file_id = file_info['file_id']
+                file_id = confirmed_template_copy_id(file_info, template_id)
                 edit_url = file_info['edit_url']
 
                 # 6. Заменяем плейсхолдеры в документе
                 google_service.replace_placeholders(file_id, replacements)
-                if doc_type in {"act", "invoice"} and strategy.order:
-                    role_replacements = DocumentRoleService.build_word_replacements(
-                        replacements.get("{{document_role_type}}") or DocumentRoleService.effective_role_type(strategy.order)
-                    )
-                    if role_replacements:
-                        google_service.replace_placeholders(file_id, role_replacements)
 
                 # 7. Заполняем таблицу (если есть данные)
                 table_data = strategy._prepare_table_data() if hasattr(strategy, '_prepare_table_data') else []
@@ -1292,17 +1296,20 @@ class DocumentService:
                     order.status = OrderStatus.NEGOTIATION
                     session.add(order)
 
+            await session.flush()
+            commit_started = True
             await session.commit()
-            await session.refresh(new_doc)
 
-            return new_doc
-        except Exception:
-            if file_id:
+        except Exception as exc:
+            # A lost COMMIT acknowledgement can leave the new file linked to a committed row.
+            if file_id and file_id != template_id and (not commit_started or isinstance(exc, IntegrityError)):
                 try:
                     get_google_service().delete_file(file_id)
                 except Exception:
                     pass
             raise
+        await session.refresh(new_doc)
+        return new_doc
 
     @staticmethod
     def _apply_proposal_lines(order: Optional[Order], proposal_id: Optional[int]) -> Optional[int]:
