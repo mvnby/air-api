@@ -42,6 +42,13 @@ DEFAULT_OAUTH_REDIRECT_URI = LOCAL_GOOGLE_OAUTH_REDIRECT_URI
 def get_default_oauth_redirect_uri() -> str:
     return resolve_google_oauth_redirect_uri()
 
+def confirmed_template_copy_id(file_info: dict, template_id: str) -> str:
+    file_id = file_info.get("file_id")
+    if not isinstance(file_id, str) or not file_id.strip() or file_id.strip() == template_id.strip():
+        raise ValueError("Google Drive не подтвердил создание отдельной копии шаблона.")
+    return file_id.strip()
+
+
 class GoogleDocsService:
     def __init__(self):
         self.creds = None
@@ -590,7 +597,7 @@ class GoogleDocsService:
             new_doc_id = new_file.get('id')
 
             # 2. Условные блоки и замены
-            self.render_conditional_blocks(docs_service, new_doc_id, replacements)
+            revision = self.render_conditional_blocks(docs_service, new_doc_id, replacements)
             requests = []
             for key, value in replacements.items():
                 requests.append({
@@ -601,7 +608,7 @@ class GoogleDocsService:
                 })
             
             if requests:
-                docs_service.documents().batchUpdate(documentId=new_doc_id, body={'requests': requests}).execute()
+                docs_service.documents().batchUpdate(documentId=new_doc_id, body={'requests': requests, **revision}).execute()
 
             # 3. Таблица
             if table_data and len(table_data) > 0:
@@ -674,7 +681,7 @@ class GoogleDocsService:
         
         try:
             docs_service = build('docs', 'v1', credentials=credentials)
-            self.render_conditional_blocks(docs_service, file_id, replacements)
+            revision = self.render_conditional_blocks(docs_service, file_id, replacements)
             
             # Формируем запросы на замену
             requests = []
@@ -698,9 +705,11 @@ class GoogleDocsService:
 
             if requests:
                 docs_service.documents().batchUpdate(
-                    documentId=file_id, 
-                    body={'requests': requests}
+                    documentId=file_id,
+                    body={'requests': requests, **revision}
                 ).execute()
+        except ValueError:
+            raise
         except Exception as e:
             raise Exception(f"Google Docs API Error: {str(e)}")
 
@@ -846,46 +855,35 @@ class GoogleDocsService:
                 paragraphs.append("".join(run.get("textRun", {}).get("content", "") for run in runs))
         declared_role_edits(paragraphs, replacements["{{document_role_type}}"])
 
-    def render_conditional_blocks(self, docs_service: Any, file_id: str, replacements: Dict[str, Any]) -> None:
+    @staticmethod
+    def _role_write_control(document: dict, check_roles: bool) -> dict:
+        if not check_roles:
+            return {}
+        if not document.get("revisionId"):
+            raise ValueError("Не удалось подтвердить версию Google Docs. Откройте доступ на редактирование копии и повторите.")
+        return {"writeControl": {"requiredRevisionId": document["revisionId"]}}
+
+    def render_conditional_blocks(self, docs_service: Any, file_id: str, replacements: Dict[str, Any]) -> dict:
+        check_roles = "{{seller.role_nom}}" in replacements
         document = docs_service.documents().get(documentId=file_id).execute()
         requests = self._build_conditional_block_requests(document, replacements)
         if requests:
             docs_service.documents().batchUpdate(
                 documentId=file_id,
-                body={"requests": requests},
+                body={"requests": requests, **self._role_write_control(document, check_roles)},
             ).execute()
-    
-        if "{{seller.role_nom}}" in replacements:
+
+        if check_roles:
             if requests:
                 document = docs_service.documents().get(documentId=file_id).execute()
             from modules.documents.domain.roles import declared_role_edits
-            stories = [(None, document.get("body", {}))]
-            for collection in ("headers", "footers", "footnotes"):
-                stories.extend(document.get(collection, {}).items())
-            located = [(segment, runs) for segment, story in stories for runs in self._role_paragraphs(story)]
-            paragraphs = [runs for _, runs in located]
-            texts = ["".join(run.get("textRun", {}).get("content", "") for run in runs) for runs in paragraphs]
-            edits = declared_role_edits(texts, replacements["{{document_role_type}}"])
-            requests = []
-            for (segment, runs), text, spans in reversed(list(zip(located, texts, edits))):
-                if not spans:
-                    continue
-                if any("textRun" not in run or "startIndex" not in run for run in runs):
-                    raise ValueError("Проверьте разметку ролей в шаблоне Google Docs")
-                base = runs[0]["startIndex"]
-                for start, end, value in reversed(spans):
-                    left = base + len(text[:start].encode("utf-16-le")) // 2
-                    right = base + len(text[:end].encode("utf-16-le")) // 2
-                    location = {"segmentId": segment} if segment else {}
-                    requests.extend([
-                        {"deleteContentRange": {"range": {**location, "startIndex": left, "endIndex": right}}},
-                        {"insertText": {"location": {**location, "index": left}, "text": value}},
-                    ])
-            if requests:
-                docs_service.documents().batchUpdate(documentId=file_id, body={
-                    "requests": requests,
-                    "writeControl": {"requiredRevisionId": document["revisionId"]},
-                }).execute()
+            # Google documents do not identify exact, reviewed DOCX sources.
+            paragraphs = [
+                "".join(run.get("textRun", {}).get("content", "") for run in runs)
+                for runs in self._role_paragraphs(document)
+            ]
+            declared_role_edits(paragraphs, replacements["{{document_role_type}}"])
+        return self._role_write_control(document, check_roles)
 
     def export_file(self, file_id: str, mime_type: str = 'application/pdf') -> BytesIO:
         """

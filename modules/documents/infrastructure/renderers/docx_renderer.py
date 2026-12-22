@@ -5,6 +5,7 @@ from __future__ import annotations
 from copy import deepcopy
 from collections import Counter
 from io import BytesIO
+from hashlib import sha256
 import re
 from typing import Iterable, Mapping
 
@@ -28,6 +29,7 @@ from .docx_form_fields import flatten_legacy_form_fields
 from .docx_content_controls import iter_story_roots, unwrap_content_controls
 from .line_text import parse_line_text
 from modules.documents.domain.roles import declared_role_edits
+from modules.documents.domain.reviewed_party_references import REVIEWED_DOCX_SOURCES
 from modules.documents.domain.offer_terms import OFFER_BLOCKS
 
 
@@ -308,15 +310,17 @@ class NativeDocxRenderer:
             )
         return TemplateValidationResult(tuple(issues))
 
-    def _party_role_projection(self, document, role_type):
+    def _party_role_projection(self, document, role_type, source):
         paragraphs = [paragraph for paragraph, _, _ in self._iter_paragraphs(document)]
         texts = ["".join(node.text or "" for node in p._p.iter(qn("w:t"))) for p in paragraphs]
-        return zip(paragraphs, declared_role_edits(texts, role_type))
+        reviewed_source = sha256(source).hexdigest() in REVIEWED_DOCX_SOURCES
+        edits = declared_role_edits(texts, role_type, reviewed_source=reviewed_source)
+        return zip(paragraphs, edits)
 
     def check_party_roles(self, source, conditions, role_type):
         document = _load_document(flatten_legacy_form_fields(source))
         DocxConditionProcessor().render(document, conditions)
-        self._party_role_projection(document, role_type)
+        self._party_role_projection(document, role_type, source)
 
     def render(self, template: DocumentTemplateVersion, context: RenderContext):
         validation = self.validate(template, context)
@@ -330,7 +334,7 @@ class NativeDocxRenderer:
         document = _load_document(flatten_legacy_form_fields(template.source))
         DocxConditionProcessor().render(document, context.conditions)
         if context.document_role_type is not None:
-            for paragraph, edits in self._party_role_projection(document, context.document_role_type):
+            for paragraph, edits in self._party_role_projection(document, context.document_role_type, template.source):
                 nodes = list(paragraph._p.iter(qn("w:t")))
                 for start, end, value in reversed(edits):
                     offset = 0

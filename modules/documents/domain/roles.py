@@ -3,6 +3,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import re
+from hashlib import sha256
+
+from .reviewed_party_references import REVIEWED_PARTY_REFERENCES
 
 DEFAULT_DOCUMENT_ROLE_TYPE = "seller_buyer"
 PARTY_ROLE_DOCUMENT_TYPES = frozenset({"contract", "invoice", "act", "offer"})
@@ -80,14 +83,7 @@ def check_declared_party_roles(text: str, role_type: str) -> None:
 _QUOTED_WORD = re.compile(r'[«“„"]([А-ЯЁа-яё]+)[»”“"]')
 
 
-_NAMED_LITERAL = re.compile(
-    r"(?:\b(?:ооо|оао|зао|ао|ип|оодо|уп|чуп|фирм\w*|компани\w*|организаци\w*|"
-    r"товар\w*|бренд\w*|модел\w*|издели\w*|марки|названи\w*|наименовани\w*)\s*[:—–-]?\s*)$",
-    re.IGNORECASE,
-)
-
-
-def declared_role_edits(paragraphs: list[str], role_type: str):
+def declared_role_edits(paragraphs: list[str], role_type: str, *, reviewed_source: bool = False):
     """Relabel quoted defined terms only when both parties have formal definitions."""
     definitions = {match[1].casefold() for text in paragraphs for match in _DECLARED_ROLE.finditer(text)}
     sources = [pair for pair in ROLE_FORMS.values() if {forms.nom for forms in pair} == definitions]
@@ -99,13 +95,15 @@ def declared_role_edits(paragraphs: list[str], role_type: str):
     result = []
     for text in paragraphs:
         edits = []
-        for match in _QUOTED_WORD.finditer(text):
+        digest = sha256(text.strip().encode("utf-8")).hexdigest()
+        reviewed_positions = REVIEWED_PARTY_REFERENCES.get(digest, ()) if reviewed_source else ()
+        for index, match in enumerate(_QUOTED_WORD.finditer(text)):
             original = match[1]
             replacement = replacements.get(original.casefold())
             if replacement:
-                if _NAMED_LITERAL.search(text[:match.start()]):
+                if index not in reviewed_positions:
                     raise ValueError("Неоднозначное название организации или товара в кавычках. "
-                                     "Выберите шаблон для ролей основания или обозначьте стороны падежными полями.")
+                                     "Выберите совместимый шаблон или обозначьте сторону полем {{ seller.role_nom }} / {{ customer.role_nom }} в нужном падеже.")
                 if original.isupper():
                     replacement = replacement.upper()
                 elif original.istitle():

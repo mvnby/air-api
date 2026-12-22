@@ -24,11 +24,12 @@ def test_google_batch_only_substitutes_role_markers_in_template(monkeypatch):
     documents = api.documents()
     original = "{{ seller.role_nom }} не является продавцом оборудования. Гарантия продавца. {{name}}"
     paragraph = {"paragraph": {"elements": [{"textRun": {"content": original}}]}}
-    documents.get.return_value.execute.return_value = {"body": {"content": [paragraph]}}
+    documents.get.return_value.execute.return_value = {"body": {"content": [paragraph]}, "revisionId": "copy-r1"}
     replacements = {"{{name}}": "ООО «Продавец» {{ seller.role_nom }}",
                     **DocumentRoleService.marker_replacements("executor_customer"),
                     "{{document_role_type}}": "executor_customer"}
     service.replace_placeholders("fixture", replacements)
+    assert documents.batchUpdate.call_args.kwargs["body"]["writeControl"] == {"requiredRevisionId": "copy-r1"}
     output = original
     for request in documents.batchUpdate.call_args.kwargs["body"]["requests"]:
         change = request["replaceAllText"]
@@ -50,9 +51,12 @@ def test_google_checks_projected_conditional_declaration(visible):
     text = "{{#if alternative}}\nименуемый в дальнейшем «Продавец»\n{{/if}}\n{{ seller.role_nom }}\n"
     api = MagicMock()
     documents = api.documents()
-    documents.get.return_value.execute.side_effect = lambda: _doc(text)
+    documents.get.return_value.execute.side_effect = lambda: {**_doc(text), "revisionId": text_revision}
+    text_revision = "before-conditions"
     def apply(*, documentId, body):
-        nonlocal text
+        nonlocal text, text_revision
+        assert body["writeControl"] == {"requiredRevisionId": text_revision}
+        text_revision = "after-conditions"
         text = _apply_delete_requests(text, body["requests"])
         return MagicMock()
     documents.batchUpdate.side_effect = apply
@@ -63,7 +67,8 @@ def test_google_checks_projected_conditional_declaration(visible):
         with pytest.raises(ValueError, match="Обозначение стороны"):
             service.render_conditional_blocks(api, "fixture", replacements)
     else:
-        service.render_conditional_blocks(api, "fixture", replacements)
+        control = service.render_conditional_blocks(api, "fixture", replacements)
+        assert control == {"writeControl": {"requiredRevisionId": "after-conditions"}}
         assert "Продавец" not in text
 
 
@@ -84,25 +89,21 @@ def test_legacy_preflight_rejects_ambiguous_reference_without_writing(monkeypatc
     api.files().copy.assert_not_called()
 
 
-def test_google_rewrites_only_defined_quoted_spans_at_exact_revision():
+def test_unreviewed_google_declarations_require_explicit_markers_before_copy(monkeypatch):
     from unittest.mock import MagicMock
     from services.google_service import GoogleDocsService
     from tests.unit.test_document_conditionals import _doc
 
-    text = 'далее — “Исполнитель”, далее — “Заказчик”. “Исполнителем” сохранена гарантия продавца.'
     service = GoogleDocsService.__new__(GoogleDocsService)
+    monkeypatch.setattr(service, "_require_credentials", lambda: object())
     api = MagicMock()
-    api.documents().get.return_value.execute.return_value = {**_doc(text), "revisionId": "r1"}
-    service.render_conditional_blocks(api, "synthetic", {"{{seller.role_nom}}": "Продавец",
-                                                         "{{document_role_type}}": "seller_buyer"})
-    body = api.documents().batchUpdate.call_args.kwargs["body"]
-    assert body["writeControl"] == {"requiredRevisionId": "r1"}
-    for op in body["requests"]:
-        if "insertText" in op:
-            edit = op["insertText"]
-            index = edit["location"]["index"] - 1
-            text = text[:index] + edit["text"] + text[index:]
-        else:
-            span = op["deleteContentRange"]["range"]
-            text = text[:span["startIndex"] - 1] + text[span["endIndex"] - 1:]
-    assert text == 'далее — “Продавец”, далее — “Покупатель”. “Продавцом” сохранена гарантия продавца.'
+    monkeypatch.setattr("services.google_service.build", lambda *args, **kwargs: api)
+    doc = api.documents().get.return_value.execute
+    doc.return_value = _doc('далее — “Исполнитель”, далее — “Заказчик”.')
+    replacements = {"{{document_role_type}}": "seller_buyer"}
+    with pytest.raises(ValueError, match='seller.role_nom'):
+        service.preflight_party_roles("synthetic", replacements)
+    doc.return_value = _doc('далее — “{{ seller.role_nom }}”, далее — “{{ customer.role_nom }}”.')
+    service.preflight_party_roles("synthetic", replacements)
+    api.documents().batchUpdate.assert_not_called()
+    api.files().copy.assert_not_called()

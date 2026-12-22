@@ -76,13 +76,6 @@ class ManagedDocumentDraftPreviewService:
             tenant_scope=tenant_scope,
             document=document,
         )
-        await source_customer_readiness(
-            document.render_snapshot,
-            template=template,
-            version=version,
-            template_storage=template_storage,
-            document_type=document.doc_type,
-        )
         schema = version.placeholder_schema or {}
         deferred = (
             frozenset(str(item) for item in schema.get("fields", []))
@@ -99,6 +92,14 @@ class ManagedDocumentDraftPreviewService:
         source_artifact = next(
             (item for item in artifacts if item.kind == "source_docx"),
             None,
+        )
+        await source_customer_readiness(
+            document.render_snapshot,
+            template=template,
+            version=version,
+            template_storage=template_storage,
+            document_type=document.doc_type,
+            check_party_roles=source_artifact is None,
         )
         if source_artifact is not None:
             editable = await artifact_storage.read(stored_artifact(source_artifact))
