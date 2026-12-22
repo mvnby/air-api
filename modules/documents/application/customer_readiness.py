@@ -5,10 +5,14 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Mapping
 
+from sqlalchemy import select
+
+from models import DocumentArtifact
 from modules.documents.domain.consumer_terms import B2C_NATIVE_DOCUMENT_TYPES
 from modules.documents.domain.customer_facts import customer_fact_present
 from modules.documents.domain.party import INDIVIDUAL, INDIVIDUAL_ENTREPRENEUR, SELF
 from modules.documents.domain.placeholder_catalog import SCALAR_PLACEHOLDERS
+from modules.documents.domain.roles import PARTY_ROLE_DOCUMENT_TYPES
 from modules.documents.infrastructure.renderers import NativeDocxRenderer
 from .repair_contract_warranty import CHECK_TEMPLATE, has_repair_warranty, repair_warranty_projection
 from .context_builder import DocumentContextBuilder
@@ -151,11 +155,13 @@ def require_issue_readiness(readiness: dict) -> dict:
 
 
 async def source_customer_readiness(
-    snapshot, *, template, version, template_storage, document_type
+    snapshot, *, template, version, template_storage, document_type, check_party_roles=False
 ):
     if document_type in {"tn2", "ttn1"}:
         check_waybill_tax_profile(snapshot, version.placeholder_schema, document_type)
-    if not _checks_customer_fields(snapshot, document_type):
+    role = (snapshot.get("meta") or {}).get("document_role_type")
+    verify_roles = check_party_roles and role and document_type in PARTY_ROLE_DOCUMENT_TYPES and template_storage
+    if not verify_roles and not _checks_customer_fields(snapshot, document_type):
         return {"checked": False, "missing_fields": [], "can_issue": True}
     if template_storage is None:
         raise ManagedDocumentConflictError(
@@ -169,6 +175,12 @@ async def source_customer_readiness(
         filename=str(version.source_filename or "template.docx"),
         checksum_sha256=version.checksum_sha256,
     )
+    if verify_roles:
+        try:
+            await asyncio.to_thread(NativeDocxRenderer().check_party_roles, source,
+                                    snapshot.get("conditions") or {}, role)
+        except ValueError as exc:
+            raise ManagedDocumentConflictError(str(exc)) from exc
     return await asyncio.to_thread(
         snapshot_customer_readiness,
         snapshot,
@@ -265,6 +277,7 @@ async def check_selection_readiness(
         version=version,
         template_storage=template_storage,
         document_type=selection.document_type,
+        check_party_roles=True,
     )
     return {**readiness, "template_id": template.id, "template_version_id": version.id,
             "offer_terms": snapshot["meta"].get("offer_terms"),
@@ -272,7 +285,7 @@ async def check_selection_readiness(
 
 
 async def check_saved_document_readiness(
-    session, *, tenant_scope, document, template_storage, check_offer_source=True
+    session, *, tenant_scope, document, template_storage, check_offer_source=True, check_party_roles=True
 ):
     if document.status == "discarded":
         return {"checked": False, "missing_fields": [], "can_issue": False, "issue_blocked_reason": "Черновик закрыт"}
@@ -284,7 +297,20 @@ async def check_saved_document_readiness(
             await validate_draft_source_context(session, document)
         except ManagedDocumentConflictError as exc:
             return {"checked": False, "missing_fields": [], "can_issue": False, "issue_blocked_reason": str(exc)}
-    if document.status != "draft" or not _checks_customer_fields(document.render_snapshot, document.doc_type):
+    if document.status != "draft":
+        return {"checked": False, "missing_fields": [], "can_issue": True}
+    snapshot = document.render_snapshot or {}
+    verify_roles = check_party_roles and document.doc_type in PARTY_ROLE_DOCUMENT_TYPES and bool(
+        (snapshot.get("meta") or {}).get("document_role_type")
+    )
+    if verify_roles:
+        stored_source = await session.scalar(select(DocumentArtifact.id).where(
+            DocumentArtifact.order_document_id == document.id,
+            DocumentArtifact.tenant_id == tenant_scope.tenant_id,
+            DocumentArtifact.kind == "source_docx",
+        ).limit(1))
+        verify_roles = stored_source is None
+    if not verify_roles and not _checks_customer_fields(snapshot, document.doc_type):
         return {"checked": False, "missing_fields": [], "can_issue": True}
     template, version = await load_document_template_version(
         session, tenant_scope=tenant_scope, document=document
@@ -295,4 +321,5 @@ async def check_saved_document_readiness(
         version=version,
         template_storage=template_storage,
         document_type=document.doc_type,
+        check_party_roles=verify_roles,
     )

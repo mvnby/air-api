@@ -1,6 +1,11 @@
 from datetime import datetime
+from unittest.mock import AsyncMock, Mock
 
 import pytest
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from models.tenancy import TenantScope
 
 from modules.documents.domain.customer_signing import CUSTOMER_POSITION_LINE, CUSTOMER_BASIS_LINE, CUSTOMER_NAME_LINE
 from services.documents.standard import GeneralDocStrategy
@@ -101,3 +106,30 @@ def test_non_company_signing_does_not_request_organization_position(party, mode)
         assert values["{{signer_position}}"] == ""
         assert values["{{acting_basis}}"] == ("" if mode == "self" else CUSTOMER_BASIS_LINE)
         assert values["{{signer_name}}"] == ("" if mode == "self" else CUSTOMER_NAME_LINE)
+
+@pytest.mark.parametrize(("failure", "should_trash"), [
+    ("flush", True), ("commit_rejected", True), ("commit_unknown", False), ("refresh", False),
+])
+async def test_open_contract_only_discards_an_uncommitted_copy(monkeypatch, failure, should_trash):
+    session = Mock(spec=AsyncSession)
+    customer = Customer(id=1, tenant_id=1, name="Учебная организация", phone="", type=CustomerType.company)
+    monkeypatch.setattr(CustomerContractService, "_get_scoped_customer", AsyncMock(return_value=customer))
+    monkeypatch.setattr(CustomerContractService, "_resolve_open_contract_template", AsyncMock(return_value={
+        "id": "source", "document_role_type": "executor_customer",
+    }))
+    google = Mock()
+    google.copy_template.return_value = {"file_id": "copy", "edit_url": "synthetic-url"}
+    monkeypatch.setattr("services.customer_contract_service.get_google_service", lambda: google)
+    error = IntegrityError("COMMIT", None, Exception("rejected")) if failure == "commit_rejected" else RuntimeError(failure)
+    stage = session.commit if failure.startswith("commit_") else getattr(session, failure)
+    stage.side_effect = error
+
+    with pytest.raises(type(error)) as caught:
+        await CustomerContractService.create_for_customer(
+            session, customer_id=1, payload={"number": "test"}, tenant_scope=TenantScope(tenant_id=1, storefront_id=1),
+        )
+    assert caught.value is error
+    if should_trash:
+        google.delete_file.assert_called_once_with("copy")
+    else:
+        google.delete_file.assert_not_called()

@@ -108,6 +108,9 @@ async def test_contract_and_invoice_only_render_selected_proposal_lines(db, monk
     class FakeGoogleService:
         creds = object()
 
+        def preflight_party_roles(self, template_id, replacements):
+            pass
+
         def copy_template(self, template_id, title):
             return {
                 "file_id": f"selected-proposal-{doc_type}",

@@ -5,6 +5,7 @@ from datetime import datetime
 from typing import Any, Dict, Optional
 
 from sqlalchemy import String, cast, exists, or_, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
@@ -13,7 +14,7 @@ from models.tenancy import TenantScope
 from modules.documents.domain.customer_signing import customer_signing_text
 from modules.documents.domain.party import customer_document_entity_type
 from services.document_role_service import DocumentRoleService
-from services.google_service import get_google_service
+from services.google_service import confirmed_template_copy_id, get_google_service
 from services.customer_reconciliation_legacy_review import LEGACY_META_KEY
 from services.customer_party import is_business_customer_type
 from services.tenant_scope_service import tenant_scope_clause
@@ -303,16 +304,27 @@ class CustomerContractService:
         )
 
         title = f"Открытый договор {number} {customer.name}"
-        file_info = get_google_service().copy_template(template_id, title)
-        contract.google_file_id = file_info["file_id"]
-        contract.google_edit_url = file_info["edit_url"]
-        get_google_service().replace_placeholders(
-            contract.google_file_id,
-            CustomerContractService._build_replacements(customer, contract),
-        )
+        replacements = {**DocumentRoleService.marker_replacements(contract.document_role_type),
+                        **CustomerContractService._build_replacements(customer, contract)}
+        google = get_google_service()
+        await asyncio.to_thread(google.preflight_party_roles, template_id, replacements)
+        file_info = await asyncio.to_thread(google.copy_template, template_id, title)
+        copy_id = confirmed_template_copy_id(file_info, template_id)
 
-        session.add(contract)
-        await session.commit()
+        commit_started = False
+        try:
+            contract.google_file_id = copy_id
+            contract.google_edit_url = file_info["edit_url"]
+            await asyncio.to_thread(google.replace_placeholders, copy_id, replacements)
+            session.add(contract)
+            await session.flush()
+            commit_started = True
+            await session.commit()
+        except Exception as exc:
+            # If COMMIT lost its acknowledgement, the file may already be linked.
+            if not commit_started or isinstance(exc, IntegrityError):
+                await asyncio.to_thread(google.delete_file, copy_id)
+            raise
         await session.refresh(contract)
         return CustomerContractService._to_item(contract, can_delete=True)
 

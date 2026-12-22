@@ -31,6 +31,8 @@ async def _equipment_template(db, scope, issuer, storage, scenario):
     document = Document(BytesIO(_template_docx()))
     document.add_paragraph("{{ contract.subject }}")
     document.add_paragraph("{{ payment.summary }}")
+    document.add_paragraph("{{ seller.role_nom }}. “Исполнитель” не является продавцом комплектующих “Заказчика”.")
+    document.add_paragraph("Заказчик сохраняет гарантию продавца или изготовителя.")
     content = BytesIO()
     document.save(content)
     source = content.getvalue()
@@ -138,7 +140,10 @@ async def test_exact_equipment_contract_mcp_to_manager_docx(db, async_client, tm
     preview = await async_client.get(f"{BASE}/documents/{document.id}/preview?format=docx", headers=headers)
     assert preview.status_code == 200, preview.text
     rendered = Document(BytesIO(preview.content))
-    assert subject in [paragraph.text for paragraph in rendered.paragraphs]
+    paragraphs = [paragraph.text for paragraph in rendered.paragraphs]
+    assert document.render_snapshot["values"]["seller.role_nom"] + ". “Исполнитель” не является продавцом комплектующих “Заказчика”." in paragraphs
+    assert "Заказчик сохраняет гарантию продавца или изготовителя." in paragraphs
+    assert subject in paragraphs
     assert saved["payment_terms"] in [paragraph.text for paragraph in rendered.paragraphs]
     assert len(rendered.tables[0].rows) == len(rows) + 1
     for row, rendered_row in zip(rows, rendered.tables[0].rows[1:], strict=True):
