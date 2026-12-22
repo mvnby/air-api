@@ -1,6 +1,7 @@
 import os
 import logging
 import re
+from uuid import uuid4
 from typing import Dict, Any, List, Optional
 from io import BytesIO
 
@@ -677,14 +678,24 @@ class GoogleDocsService:
             
             # Формируем запросы на замену
             requests = []
+            # Google applies replaceAllText requests sequentially. Stage marker-like
+            # CRM values so they cannot become inputs to another replacement.
+            deferred = []
             for key, value in replacements.items():
+                text = str(value) if value is not None else ""
+                replacement = text
+                if any(marker in text for marker in replacements):
+                    replacement = f"__KITLANE_{uuid4().hex}__"
+                    deferred.append({
+                        "replaceAllText": {"containsText": {"text": replacement, "matchCase": True},
+                                           "replaceText": text}
+                    })
                 requests.append({
-                    'replaceAllText': {
-                        'containsText': {'text': key, 'matchCase': True},
-                        'replaceText': str(value) if value is not None else ""
-                    }
+                    "replaceAllText": {"containsText": {"text": key, "matchCase": True},
+                                       "replaceText": replacement}
                 })
-            
+            requests.extend(deferred)
+
             if requests:
                 docs_service.documents().batchUpdate(
                     documentId=file_id, 
@@ -814,11 +825,6 @@ class GoogleDocsService:
 
     def render_conditional_blocks(self, docs_service: Any, file_id: str, replacements: Dict[str, Any]) -> None:
         document = docs_service.documents().get(documentId=file_id).execute()
-        if "{{seller.role_nom}}" in replacements:
-            from modules.documents.domain.roles import check_declared_party_roles
-            role_type = replacements["{{document_role_type}}"]
-            for paragraph in self._role_paragraphs(document):
-                check_declared_party_roles(paragraph, role_type)
         requests = self._build_conditional_block_requests(document, replacements)
         if requests:
             docs_service.documents().batchUpdate(
@@ -826,6 +832,14 @@ class GoogleDocsService:
                 body={"requests": requests},
             ).execute()
     
+        if "{{seller.role_nom}}" in replacements:
+            if requests:
+                document = docs_service.documents().get(documentId=file_id).execute()
+            from modules.documents.domain.roles import check_declared_party_roles
+            role_type = replacements["{{document_role_type}}"]
+            for paragraph in self._role_paragraphs(document):
+                check_declared_party_roles(paragraph, role_type)
+
     def export_file(self, file_id: str, mime_type: str = 'application/pdf') -> BytesIO:
         """
         Экспортирует Google Doc в указанный формат.

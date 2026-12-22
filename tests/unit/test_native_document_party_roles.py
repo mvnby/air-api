@@ -131,3 +131,24 @@ def test_old_party_heading_requires_migration_when_role_changes(prefix, suffix):
         NativeDocxRenderer().render(template, RenderContext(values={}, document_role_type="executor_customer"))
     result = NativeDocxRenderer().render(template, RenderContext(values={}, document_role_type="seller_buyer"))
     assert Document(BytesIO(result.content)).paragraphs[0].text == prefix + "Продавец" + suffix
+
+
+def test_native_skips_hidden_heading_and_preserves_marker_like_table_data():
+    from modules.documents.infrastructure.renderers import TableBlockSpec
+    d = Document()
+    d.add_paragraph("{{#if seller.hidden}}")
+    d.add_heading("ПРОДАВЕЦ", level=2)
+    d.add_paragraph("{{/if seller.hidden}}")
+    heading = d.add_heading(level=2)
+    heading.add_run("{{ seller.").bold = True
+    heading.add_run("role_nom }}").bold = True
+    d.add_table(rows=1, cols=1).cell(0, 0).text = "{{ lines }}{{ line.title }}"
+    template = DocumentTemplateVersion(template_key="contract", version=1, source=source_bytes(d),
+        field_catalog=frozenset({"seller.role_nom"}), condition_catalog=frozenset({"seller.hidden"}),
+        table_blocks=(TableBlockSpec("lines", frozenset({"line.title"})),))
+    context = RenderContext(values={"seller.role_nom": "Исполнитель"}, document_role_type="executor_customer",
+        conditions={"seller.hidden": False}, table_rows={"lines": [{"line.title": "ООО {{ seller.role_nom }}"}]})
+    rendered = Document(BytesIO(NativeDocxRenderer().render(template, context).content))
+    assert [p.text for p in rendered.paragraphs if p.text] == ["Исполнитель"]
+    assert rendered.paragraphs[0].runs[0].bold and rendered.paragraphs[0].style.name == "Heading 2"
+    assert rendered.tables[0].cell(0, 0).text == "ООО {{ seller.role_nom }}"

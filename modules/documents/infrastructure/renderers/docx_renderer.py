@@ -322,9 +322,12 @@ class NativeDocxRenderer:
         if context.document_role_type is not None:
             for paragraph, _, _ in self._iter_paragraphs(document):
                 check_declared_party_roles(paragraph.text, context.document_role_type)
+        rendered_rows = set()
         for table, _ in self._iter_tables(document):
-            self._render_table_blocks(table, template.table_blocks, context)
+            rendered_rows.update(self._render_table_blocks(table, template.table_blocks, context))
         for paragraph, _, _ in self._iter_paragraphs(document):
+            if paragraph._p in rendered_rows:
+                continue
             if not self._render_offer_paragraphs(paragraph, context.values):
                 self._replace_placeholders(paragraph, context.values)
 
@@ -486,7 +489,8 @@ class NativeDocxRenderer:
         table: Table,
         blocks: Iterable[TableBlockSpec],
         context: RenderContext,
-    ) -> None:
+    ) -> set:
+        rendered = set()
         for block in blocks:
             template_rows = [
                 row
@@ -506,8 +510,11 @@ class NativeDocxRenderer:
                 fields[block.name] = ""
                 for cell in _Row(cloned_tr, table).cells:
                     for paragraph in cell.paragraphs:
-                        self._replace_placeholders(paragraph, fields)
+                        if paragraph._p not in rendered:
+                            self._replace_placeholders(paragraph, fields)
+                            rendered.add(paragraph._p)
             table._tbl.remove(template_row._tr)
+        return rendered
 
     def _placeholders_in_row(self, row: _Row) -> set[str]:
         return {
