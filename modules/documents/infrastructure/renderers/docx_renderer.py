@@ -109,7 +109,13 @@ class NativeDocxRenderer:
     def discover_active_placeholders(
         self, source: bytes, conditions: Mapping[str, bool]
     ) -> frozenset[str]:
-        """Discover fields in the surviving body/table/header/footer branches."""
+        counts, _ = self.inspect_active_content(source, conditions)
+        return frozenset(counts)
+
+    def inspect_active_content(
+        self, source: bytes, conditions: Mapping[str, bool]
+    ) -> tuple[Counter[str], tuple[str, ...]]:
+        """Inspect the surviving body/table/header/footer branches once."""
         try:
             document = _load_document(flatten_legacy_form_fields(source))
         except Exception as exc:
@@ -123,11 +129,12 @@ class NativeDocxRenderer:
         if issues:
             raise ValueError("; ".join(issue.message for issue in issues))
         processor.render(document, conditions)
-        fields: set[str] = set()
-        for paragraph in self._iter_active_story_paragraphs(document):
-            parsed, _ = self._parse_placeholders(self._paragraph_text(paragraph))
+        fields: Counter[str] = Counter()
+        paragraphs = tuple(self._paragraph_text(p) for p in self._iter_active_story_paragraphs(document))
+        for text in paragraphs:
+            parsed, _ = self._parse_placeholders(text)
             fields.update(parsed)
-        return frozenset(fields)
+        return fields, paragraphs
 
     def _iter_active_story_paragraphs(self, document):
         # Readiness only: disabled first/even stories are not document requirements.

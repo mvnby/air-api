@@ -690,6 +690,20 @@ async def _document_item(
     )
 
 
+def _contract_terms_for_revision(document):
+    """Unrecognised historical forms must not break the entire order history."""
+    from schemas_business_document_terms import BusinessDocumentTermsPayload
+    from modules.documents.application.draft_parameters import read_draft_parameters
+
+    if document.doc_type != "contract" or not document.render_snapshot:
+        return None
+    try:
+        terms = BusinessDocumentTermsPayload.model_validate(read_draft_parameters(document)["business_terms"])
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return None
+    return terms if terms.contract_scenario and terms.payment_schedule else None
+
+
 def _document_item_from_parts(
     document, artifacts, *, replacement_draft_id=None, replacement_conflict=None,
 ) -> ManagedDocumentItem:
@@ -737,6 +751,7 @@ def _document_item_from_parts(
         offer_terms=(document.render_snapshot or {}).get("meta", {}).get("offer_terms"),
         offer_details=(document.render_snapshot or {}).get("meta", {}).get("offer_details"),
         offer_customer_id=(document.render_snapshot or {}).get("meta", {}).get("customer_id") if document.doc_type == "offer" else None,
+        business_terms=_contract_terms_for_revision(document),
         consumer_terms=(read_draft_parameters(document)["consumer_terms"]
             if document.doc_type in B2C_NATIVE_DOCUMENT_TYPES else None),
         amendment_terms=((document.render_snapshot or {}).get("meta", {}).get("draft_parameters", {}).get("amendment_terms")),

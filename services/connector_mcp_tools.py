@@ -70,7 +70,9 @@ from schemas_connector_order_proposals import (
     ProposalLinePreview, ProposalLinePreviewInput, ProposalRenameInput, ProposalTargetWriteInput,
 )
 from services.connector_order_proposals import ORDER_PROPOSAL_TOOLS, execute_order_proposal_tool
+from schemas_business_document_terms import ContractPaymentPreview
 from schemas_connector_service_order_document import (
+    ContractPaymentPreviewInput, ServiceOrderContractUpdateInput,
     ConsumerDocumentsListInput, ConsumerDocumentsListResult,
     ServiceOrderContractPrepareInput, ServiceOrderContractReadInput, ServiceOrderContractResult,
 )
@@ -271,18 +273,33 @@ _SERVICE_ORDER_TOOLS = (
     ConnectorTool("edit_service_order_proposal",
         "Add, update or delete one free service in the specified editable repair/work proposal. Use the current expected_version, explicit quantity, unit and user-given price. For one package price use one line with its scope of work in description. Update supplies the complete edited line.",
         ServiceOrderProposalEditInput, ConnectorWriteResult[ServiceOrderProposalResult], ORDER_SCOPE, destructive=True),
+    ConnectorTool("preview_contract_payments",
+        "Read payment profiles, payer and exact BYN line IDs for the chosen proposal. Pass final business_terms "
+        "to check installments, funding wording and remaining balance before saving. For a draft pass document_id "
+        "and its saved terms. Set refresh_proposal=true only to compare against current prices. "
+        "Confirm funding, each event, optional term, share and materials with the user. Never infer payment received.",
+        ContractPaymentPreviewInput, ContractPaymentPreview, CONTRACT_SCOPE, read_only=True, additional_scopes=(ORDER_SCOPE,)),
+    ConnectorTool("update_service_order_contract",
+        "Edit an existing connector B2B contract draft using its get_service_order_contract revision. "
+        "Pass only changed business_terms, including all stages and payment_mode if editing the schedule. "
+        "Keep frozen prices unless explicitly refreshing with expected_version from preview_contract_payments. "
+        "Never overwrite Google edits. Reuse identical inputs and key after timeout.",
+        ServiceOrderContractUpdateInput, ConnectorWriteResult[ServiceOrderContractResult], CONTRACT_SCOPE, destructive=True),
     ConnectorTool("prepare_service_order_contract",
         "Prepare a native draft from an exact saved proposal version. For B2B equipment choose supply "
         "or work explicitly in equipment_contract_terms and provide the agreed subject, payment schedule "
-        "and issuer. Use one goods line for installation included in the sale price, or work lines and "
-        "separately valued materials for a works contract. Preview an existing contract before changing it. "
+        "and issuer. Use preview_contract_payments for repair funding and percent, fixed or category schedules. "
+        "For separate goods and work use supply_installation. Never charge included work twice. "
+        "Category schedules require expected_version from preview_contract_payments with the final terms. "
+        "For B2B revisions pass replaces_document_id, expected_document_revision, same issuer and proposal "
+        "and reviewed current version. Omit equipment_contract_terms to inherit. "
         "For a B2C installation/maintenance act, use get_order_equipment and the exact consumer_terms.equipment_id. "
         "Confirm nameplate facts. For a B2C revision pass replaces_document_id and the revision from "
         "get_service_order_contract. Omit unchanged terms to inherit the original snapshot. Returns readiness, "
         "IDs, versions and Manager link. Retry identical inputs and key after timeout. Draft only.",
         ServiceOrderContractPrepareInput, ConnectorWriteResult[ServiceOrderContractResult], CONTRACT_SCOPE),
     ConnectorTool("get_service_order_contract",
-        "Read one saved service-order contract or B2C act, its saved consumer equipment terms and equipment ID, document revision, readiness, current/stale proposal data and exact Manager review link. Use the saved document revision when preparing its replacement; issued snapshots and files are immutable.",
+        "Read one saved service-order contract or B2C act, payer, funding, business_terms, consumer equipment terms and equipment ID, document revision, readiness, current/stale proposal data and exact Manager review link. Use the saved document revision when preparing its replacement; issued snapshots and files are immutable.",
         ServiceOrderContractReadInput, ServiceOrderContractResult, CONTRACT_SCOPE, read_only=True),
 )
 _ORDER_PROPOSAL_TOOLS = (
@@ -353,7 +370,7 @@ _ORDER_DOCUMENT_WORKFLOW_TOOLS = (
     ),
     ConnectorTool(
         "prepare_order_completion_act",
-        "Prepare one standard commercial completion act draft for the selected order sites, active proposal and agreed contract basis. Use the current proposal version. For partial delivery choose exact proposal lines and quantities. Reference existing actual work and preserve the agreed amount. The draft remains in the same order for Manager review.",
+        "Prepare one standard commercial completion act draft for the selected order sites, active proposal and agreed contract basis. Use the current proposal version. For work billed separately from goods choose scope_service_line_ids and leave scope_product_line_ids empty. For partial delivery choose exact proposal lines and quantities. Reference existing actual work and preserve the agreed amount. The draft remains in the same order for Manager review.",
         PrepareOrderCompletionActInput, ConnectorWriteResult[OrderCompletionActPrepared], CONTRACT_SCOPE,
     ),
 )

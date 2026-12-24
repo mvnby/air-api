@@ -4,9 +4,10 @@ import asyncio
 from copy import deepcopy
 from dataclasses import replace
 from datetime import date, datetime, time
-from decimal import Decimal
 
 from sqlmodel import select
+
+from schemas_business_document_terms import BusinessDocumentTermsPayload
 
 from models import (
     DocumentArtifact,
@@ -61,12 +62,9 @@ def domain_terms(name, data):
         if data.get(key):
             data[key] = date.fromisoformat(str(data[key]))
     if name == "business_terms":
-        data["payment_schedule"] = tuple(
-            PaymentScheduleItem(
-                **{**item, "share_percent": Decimal(str(item["share_percent"]))}
-            )
-            for item in data.get("payment_schedule", [])
-        )
+        validated = BusinessDocumentTermsPayload.model_validate(data)
+        data = validated.model_dump()
+        data["payment_schedule"] = tuple(PaymentScheduleItem(**item) for item in data["payment_schedule"])
     return {
         "business_terms": BusinessDocumentTerms,
         "consumer_terms": ConsumerDocumentTerms,
@@ -173,6 +171,7 @@ class ManagedDocumentDraftMutationService:
             "revision": draft_revision(document, artifacts),
             "template_version_id": document.template_version_id,
             "has_editable_copy": bool(artifacts),
+            "proposal_version": document.render_snapshot.get("meta", {}).get("contract_proposal_version"),
             "total_amount": str(saved_total(document.render_snapshot)),
             "order_conditions": document.render_snapshot.get("values", {}).get(
                 "contract.additional_conditions"
@@ -214,6 +213,17 @@ class ManagedDocumentDraftMutationService:
         if any(name in changes and not allowed for name, allowed in scopes.items()):
             raise ValueError("Эти параметры не соответствуют типу документа")
         current = read_draft_parameters(document)
+        changes = dict(changes)
+        expected_version = changes.pop("expected_proposal_version", None)
+        if expected_version and (document.doc_type != "contract" or "business_terms" not in changes):
+            raise ManagedDocumentConflictError("Обновление состава доступно вместе с условиями договора")
+        if document.doc_type == "contract" and "business_terms" in changes:
+            previous = current.get("business_terms") or {}
+            merged = {**previous, **changes["business_terms"]}
+            edited = domain_terms("business_terms", merged)
+            original = domain_terms("business_terms", previous)
+            # Decimal scale and newly optional fields must not detach a working copy.
+            changes["business_terms"] = previous if edited == original else json_terms(edited)
         offer_edit = None
         if "offer_terms" in changes:
             if current.get("offer_terms") is None:
@@ -241,6 +251,12 @@ class ManagedDocumentDraftMutationService:
             key: value for key, value in changes.items() if value != current.get(key)
         }
         snapshot = deepcopy(document.render_snapshot)
+        if expected_version:
+            from .contract_payments import refresh_contract_lines
+            await refresh_contract_lines(session, tenant_scope, document, snapshot, expected_version,
+                                         changes["business_terms"].get("payment_mode", "percent"))
+            if snapshot != document.render_snapshot:
+                changed["business_terms"] = changes["business_terms"]
         if offer_edit is not None:
             profile = None
             if offer_edit.profile_key:
@@ -288,6 +304,9 @@ class ManagedDocumentDraftMutationService:
                     "Для другого сценария договора создайте черновик с подходящим шаблоном"
                 )
             business = terms["business_terms"]
+            if (document.doc_type == "contract" and document.proposal_id and business
+                    and business.payment_mode != "percent" and not meta.get("contract_proposal_version")):
+                raise ManagedDocumentConflictError("Обновите состав и цены предложения для нового графика оплаты")
             if (document.doc_type == "contract" and business and business.contract_scenario == "repair"
                     and meta.get("repair_warranty_standard") != 1
                     and adopt_edited_repair_warranty(current.get("business_terms") or {}, business)):
@@ -300,7 +319,10 @@ class ManagedDocumentDraftMutationService:
                     "contract.additional_conditions"
                 ),
                 total_amount=saved_total(snapshot),
+                lines=meta.get("payment_lines", []),
             )
+            if document.doc_type == "contract":
+                meta.pop("customer_readiness", None)
             values.update(context.values)
             snapshot["conditions"].update(context.conditions)
             snapshot["table_rows"].update(context.table_rows)

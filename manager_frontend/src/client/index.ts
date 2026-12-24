@@ -307,6 +307,9 @@ export type { ConsumerDocumentTermsPayload } from './models/ConsumerDocumentTerm
 export type { ConsumerEquipmentDefaultsResponse } from './models/ConsumerEquipmentDefaultsResponse';
 export type { ContractAmendmentTerms_Input } from './models/ContractAmendmentTerms_Input';
 export type { ContractAmendmentTerms_Output } from './models/ContractAmendmentTerms_Output';
+export type { ContractPaymentLine } from './models/ContractPaymentLine';
+export type { ContractPaymentPreview } from './models/ContractPaymentPreview';
+export type { ContractPaymentRequest } from './models/ContractPaymentRequest';
 export type { ContractReviewJobResponse } from './models/ContractReviewJobResponse';
 export type { ContractReviewResponse } from './models/ContractReviewResponse';
 export type { ContractRisk } from './models/ContractRisk';

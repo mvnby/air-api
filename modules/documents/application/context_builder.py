@@ -227,7 +227,16 @@ class DocumentContextBuilder:
         proposal_id, product_links, service_links = cls._select_proposal_lines(
             order,
             selection.proposal_id,
+            for_contract=document_type == "contract",
         )
+        if document_type == "contract" and replacement_source is not None:
+            original = (replacement_source.render_snapshot or {}).get("meta") or {}
+            if (replacement_source.legal_entity_id != selection.legal_entity_id
+                    or replacement_source.proposal_id != proposal_id
+                    or original.get("customer_id", order.customer_id) != order.customer_id):
+                raise ManagedDocumentConflictError(
+                    "Для редакции договора сохраните заказчика, предложение и юридическое лицо исходного документа"
+                )
         product_links, service_lines = cls._apply_line_scope(
             product_links,
             service_links,
@@ -296,6 +305,13 @@ class DocumentContextBuilder:
                 product_links, service_lines, installation_descriptions,
                 product_quantities=selection.scope_product_line_quantities,
             )
+        contract_lines = []
+        if document_type == "contract":
+            from .payment_schedule import payment_lines
+            contract_lines = payment_lines(product_links, service_lines, rows)
+            # Sum the displayed net rows, including rounding at the line boundary.
+            for row in rows:
+                row["line.amount_raw"] = row["line.amount"]
         vat_label = "с НДС" if legal_entity.is_vat_payer else "без НДС"
         for row in rows:
             row["line.vat_label"] = vat_label
@@ -361,6 +377,7 @@ class DocumentContextBuilder:
             business_context = build_business_document_context(
                 document_type=document_type,
                 terms=resolved_business_terms,
+                lines=contract_lines,
                 act_terms=selection.act_terms,
                 order_additional_conditions=order.additional_conditions,
                 total_amount=total,
@@ -588,6 +605,11 @@ class DocumentContextBuilder:
             "table_rows": {"lines": public_rows, **business_context.table_rows},
         }
 
+        if document_type == "contract":
+            snapshot["meta"]["payment_lines"] = contract_lines
+            if proposal_id is not None:
+                from services.order_proposal_version import proposal_version
+                snapshot["meta"]["contract_proposal_version"] = await proposal_version(session, order.id, proposal_id)
         if completion_coverage is not None:
             snapshot["meta"][COVERAGE_KEY] = completion_coverage
         if document_type == "offer":
@@ -701,6 +723,7 @@ class DocumentContextBuilder:
         cls,
         order: Order,
         requested_proposal_id: int | None,
+        *, for_contract: bool = False,
     ) -> tuple[int | None, list[OrderProductLink], list[OrderServiceLink]]:
         active = [item for item in order.proposals if not item.is_archived]
         proposal = None
@@ -718,6 +741,8 @@ class DocumentContextBuilder:
             )
         if proposal is None or proposal.id is None:
             return None, list(order.product_links), list(order.service_links)
+        if for_contract and proposal.status == "rejected":
+            raise ManagedDocumentConflictError("Для договора выберите действующее предложение вместо отклонённого")
         proposal_id = int(proposal.id)
         return (
             proposal_id,

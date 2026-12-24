@@ -358,6 +358,7 @@ async def test_document_system_native_template_flow_discovers_catalog_and_activa
                 "name": "payment_schedule",
                 "row_fields": [
                     "payment.amount",
+                    "payment.category",
                     "payment.due_day_kind",
                     "payment.due_days",
                     "payment.due_event",

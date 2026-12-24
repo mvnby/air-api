@@ -13,6 +13,7 @@ import type { RepairDefect } from './RepairDefect';
 import type { TransportTermsPayload } from './TransportTermsPayload';
 import type { WaybillCargoMeasure } from './WaybillCargoMeasure';
 export type ManagedDocumentDraftParameterUpdate = {
+    expected_proposal_version?: (string | null);
     expected_revision: string;
     reset_editable_copy?: boolean;
     template_version_id?: (number | null);

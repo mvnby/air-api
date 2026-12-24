@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue';
+import { useContractPayments, needsPaymentPreview } from '../composables/use-contract-payments';
 import { ManagerDocumentSystemService, type ManagedDocumentItem, type ManagedDocumentDraftParameters, type ManagedDocumentDraftParameterUpdate, type OfferTermsPatch } from '../../../client';
 import { getApiErrorMessage } from '../../../utils/api-errors';
 import { confirmDialog } from '../../../services/ui-feedback';
-import { createDefaultBusinessDocumentTerms, type BusinessDocumentTerms } from '../model/business-document-terms';
+import { readBusinessTerms, type BusinessDocumentTerms } from '../model/business-document-terms';
 import { createDefaultConsumerDocumentTerms, type ConsumerDocumentTerms } from '../model/consumer-document-terms';
 import { createDefaultActTerms, type ActTerms } from '../model/act-terms';
 import { createDefaultTransportTerms, tn2VatError, transportTermsError, type TransportTerms } from '../model/transport-terms';
@@ -30,6 +31,11 @@ type Form = Omit<ManagedDocumentDraftParameters, 'business_terms' | 'consumer_te
   transport_terms: TransportTerms | null;
 };
 const form = ref<Form | null>(null);
+const refreshContract = ref(false);
+const payments = useContractPayments(() => props.document.doc_type === 'contract' && form.value?.business_terms ? {
+  orderId: props.document.order_id, documentId: props.document.id, proposalId: props.document.proposal_id,
+  refresh: refreshContract.value, terms: form.value.business_terms,
+} : null);
 const baseline = ref<Form | null>(null);
 const loading = ref(true);
 const saving = ref(false);
@@ -49,10 +55,23 @@ const changes = computed(() => {
     const value = name === 'issue_city' ? form.value.issue_city?.trim() || null : form.value[name];
     if (JSON.stringify(value) !== JSON.stringify(baseline.value[name])) result[name] = value;
   }
+  if (refreshContract.value) {
+    result.business_terms = form.value.business_terms;
+    result.expected_proposal_version = payments.value.data?.proposal_version;
+  }
   if (form.value.offer_terms && (offerProfile.value !== '' || Object.keys(offerEdits.value).length)) {
     result.offer_terms = { ...offerEdits.value, ...(offerProfile.value !== '' ? { profile_key: offerProfile.value } : {}) };
   }
   return result;
+});
+const contractError = computed(() => {
+  const terms = form.value?.business_terms;
+  if (props.document.doc_type !== 'contract' || !terms || !changes.value.business_terms) return '';
+  if (refreshContract.value) return payments.value.blocked || (payments.value.data?.proposal_version ? '' : 'Не удалось проверить версию предложения');
+  if (props.document.proposal_id && !form.value?.proposal_version && terms.payment_mode && terms.payment_mode !== 'percent') {
+    return 'Обновите состав и цены из предложения для нового графика оплаты';
+  }
+  return needsPaymentPreview(terms) ? payments.value.blocked : '';
 });
 const rebuilds = computed(() => Object.keys(changes.value).some((name) => name !== 'issue_date'));
 const transportError = computed(() => {
@@ -71,14 +90,7 @@ const load = async () => {
     const loaded: Form = {
       ...response,
       issue_city: response.issue_city?.trim() || null,
-      business_terms: business ? {
-        ...createDefaultBusinessDocumentTerms(), ...business,
-        contract_scenario: business.contract_scenario as BusinessDocumentTerms['contract_scenario'],
-        payment_schedule: (business.payment_schedule || []).map((item) => ({
-          share_percent: Number(item.share_percent), due_event: item.due_event as BusinessDocumentTerms['payment_schedule'][number]['due_event'],
-          due_days: item.due_days ?? null, due_day_kind: item.due_day_kind as BusinessDocumentTerms['payment_schedule'][number]['due_day_kind'], note: item.note ?? null,
-        })),
-      } : null,
+      business_terms: business ? readBusinessTerms(business) : null,
       consumer_terms: response.consumer_terms ? { ...createDefaultConsumerDocumentTerms(), ...response.consumer_terms } : null,
       act_terms: response.act_terms ? { ...createDefaultActTerms(), ...response.act_terms, claims_status: response.act_terms.claims_status as ActTerms['claims_status'] } : null,
       transport_terms: props.document.doc_type === 'ttn1' ? { ...createDefaultTransportTerms(), ...response.transport_terms }
@@ -151,7 +163,7 @@ const changeLabel = (field: string) => {
 };
 
 const save = async () => {
-  if (!form.value || saving.value || props.disabled || stageError.value || defectError.value || transportError.value || offerError.value || !Object.keys(changes.value).length) return;
+  if (!form.value || saving.value || props.disabled || contractError.value || stageError.value || defectError.value || transportError.value || offerError.value || !Object.keys(changes.value).length) return;
   const rebuilt = rebuilds.value;
   const reset = rebuilt && form.value.has_editable_copy;
   const payload = { ...changes.value, expected_revision: form.value.revision, reset_editable_copy: reset } as ManagedDocumentDraftParameterUpdate;
@@ -194,7 +206,12 @@ const save = async () => {
       </div>
       <ContractAmendmentFields v-if="form.amendment_terms" v-model="form.amendment_terms" />
       <OfferTermsPanel v-if="form.offer_terms" v-model="offerEdits" v-model:profile="offerProfile" :issuer-id="document.legal_entity_id" :saved="form.offer_terms" />
-      <B2BContractTermsPanel v-else-if="form.business_terms" :document-type="document.doc_type" :terms="form.business_terms" :order-conditions="form.order_conditions" @update-terms="form.business_terms = $event" />
+      <B2BContractTermsPanel v-else-if="form.business_terms" :document-type="document.doc_type" :payments="payments" :terms="form.business_terms" :order-conditions="form.order_conditions" @update-terms="form.business_terms = $event" />
+      <label v-if="document.doc_type === 'contract' && form.business_terms && document.proposal_id" class="mt-3 flex items-center gap-2 text-sm">
+        <input v-model="refreshContract" type="checkbox" data-testid="refresh-contract" />
+        Обновить состав и цены из предложения при сохранении. Сейчас в черновике {{ form.total_amount }} BYN.
+      </label>
+      <p v-if="refreshContract && !payments.pending && payments.data" class="kitlane-hint">Новая сумма {{ payments.data.total }} BYN. Проверьте график оплаты перед сохранением.</p>
       <ConsumerDocumentTermsPanel v-if="form.consumer_terms" :order-id="document.order_id" :source-document-id="document.id" :document-type="document.doc_type" :terms="form.consumer_terms" :proposal-total-cents="Math.round(Number(form.total_amount) * 100)" @update-terms="form.consumer_terms = $event" />
       <RepairDefectFields v-if="form.repair_defect" :terms="form.repair_defect" @update-terms="form.repair_defect = $event" />
       <ActTermsPanel v-if="form.act_terms" :terms="form.act_terms" @update-terms="form.act_terms = $event" />
@@ -222,12 +239,13 @@ const save = async () => {
         <button class="native-action" type="button" :disabled="disabled || refreshing || saving || Boolean(Object.keys(changes).length)" @click="applyRefresh">Обновить данные КП</button>
       </template>
     </section>
+    <p v-if="contractError" class="kitlane-hint mt-3" data-state="error">{{ contractError }}</p>
     <p v-if="transportError" class="mt-3 text-sm text-amber-700">{{ transportError }}</p>
     <p v-if="defectError" class="mt-3 text-sm text-amber-700">{{ defectError }}</p>
     <p v-if="offerError" class="mt-3 text-sm text-amber-700">{{ offerError }}</p>
     <p v-if="error" class="mt-3 text-sm text-rose-700" role="alert">{{ error }}</p>
     <div class="mt-4 flex flex-wrap gap-2">
-      <button v-if="form" class="native-action-primary" type="submit" data-testid="save-draft-parameters" :disabled="saving || disabled || Boolean(stageError || defectError || transportError || offerError) || !Object.keys(changes).length">{{ saving ? 'Сохраняем…' : 'Сохранить параметры' }}</button>
+      <button v-if="form" class="native-action-primary" type="submit" data-testid="save-draft-parameters" :disabled="saving || disabled || Boolean(contractError || stageError || defectError || transportError || offerError) || !Object.keys(changes).length">{{ saving ? 'Сохраняем…' : 'Сохранить параметры' }}</button>
       <button class="native-action" type="button" :disabled="saving" @click="emit('close')">Отмена</button>
     </div>
   </form>

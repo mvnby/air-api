@@ -38,6 +38,7 @@ class ManagedDocumentDraftParameters(BaseModel):
     revision: str
     template_version_id: int
     has_editable_copy: bool
+    proposal_version: str | None = None
     total_amount: str
     order_conditions: str | None = None
 
@@ -45,6 +46,7 @@ class ManagedDocumentDraftParameters(BaseModel):
 class ManagedDocumentDraftParameterUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    expected_proposal_version: str | None = Field(default=None, pattern=REVISION)
     expected_revision: str = Field(pattern="^[a-f0-9]{64}$")
     reset_editable_copy: bool = False
     template_version_id: int | None = Field(default=None, gt=0)

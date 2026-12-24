@@ -18,7 +18,7 @@ def file(**changes):
 
 
 def test_file_params_discovery_and_bounded_tools():
-    assert len(TOOLS) == 120
+    assert len(TOOLS) == 122
     assert {
         "list_tender_inbox", "get_tender_source_preview",
         "get_mail_tender_preview", "start_mail_tender_analysis", "get_mail_tender_analysis",
@@ -27,11 +27,21 @@ def test_file_params_discovery_and_bounded_tools():
     assert {"list_document_templates", "read_document_template", "save_template_audit_report", "get_template_audit_report", "prepare_template_revision"} <= TOOLS.keys()
     assert {"create_service_order", "get_service_order_intake", "get_service_order_proposal", "edit_service_order_proposal",
             "prepare_service_order_contract", "get_service_order_contract",
+            "preview_contract_payments", "update_service_order_contract",
             "get_order_equipment", "save_order_equipment", "list_order_consumer_documents"} <= TOOLS.keys()
     assert {"list_contract_amendment_bases", "prepare_contract_amendment", "get_contract_amendment"} <= TOOLS.keys()
     assert {"prepare_service_order_offer", "get_service_order_offer", "get_service_order_offer_file",
             "preview_service_order_offer_refresh", "refresh_service_order_offer", "update_service_order_offer",
             "attach_service_order_offer_to_mail", "change_incoming_customer", "change_order_customer"} <= TOOLS.keys()
+    preview = TOOLS["preview_contract_payments"].definition().model_dump(by_alias=True)
+    assert preview["annotations"]["readOnlyHint"]
+    assert preview["_meta"]["securitySchemes"][0]["scopes"] == [
+        "kitlane:read", "kitlane:contracts:drafts:write", "kitlane:orders:write",
+    ]
+    update = TOOLS["update_service_order_contract"].definition().model_dump(by_alias=True)
+    assert not update["annotations"]["readOnlyHint"]
+    assert "expected_document_revision" in update["inputSchema"]["required"]
+    assert "reset_editable_copy" not in update["inputSchema"]["properties"]
     catalog = TOOLS["list_offer_term_profiles"].definition().model_dump(by_alias=True)
     assert catalog["annotations"]["readOnlyHint"] is True
     assert catalog["inputSchema"]["required"] == ["legal_entity_id"]
@@ -208,7 +218,8 @@ async def test_download_disallows_redirects_and_bounds_verified_content(monkeypa
         content = Content()
         content_length = None  # Streaming bound must work without Content-Length.
         headers = {'Content-Type': mime, 'Location': 'http://127.0.0.1/secret'}
-    response = Response(); response.status = status
+    response = Response()
+    response.status = status
     class Client:
         def __init__(self, **kwargs):
             assert kwargs['trust_env'] is False

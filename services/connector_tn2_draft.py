@@ -1,4 +1,4 @@
-"""Explicit single-product TN-2 drafts for sales with installation included."""
+"""Explicit single-product TN-2 drafts for the goods part of a sale."""
 
 from datetime import date
 from decimal import Decimal
@@ -81,8 +81,8 @@ class TN2DraftResult(TN2DraftReference):
 
 TN2_DRAFT_TOOL = (
     "prepare_order_tn2_draft",
-    "Create one new TN-2 goods waybill draft for the explicitly chosen sale with installation included "
-    "in the price of one product line, without a separate service. Read get_order_proposals "
+    "Create one new TN-2 goods waybill draft for one product line. Separate service lines are excluded. "
+    "Use prepare_order_completion_act for work on the same basis. Read get_order_proposals "
     "and get_order_waybill_composition first. Choose a valid open customer contract or an issued, sent or signed contract for this "
     "variant, issuer and current customer. Verify legacy contracts without a saved customer ID in Manager. "
     "line_selection.components=null uses the catalog whole product title; "
@@ -122,13 +122,12 @@ async def execute_tn2_draft(session, actor, inputs):
         )
         if source.source_revision != inputs.source_revision:
             raise ManagedDocumentConflictError("Обновите состав через get_order_waybill_composition")
-        _, _, services = DocumentContextBuilder._select_proposal_lines(order, proposal.id)
         line_selection = inputs.line_selection or WaybillLineSelection(order_product_line_id=inputs.order_product_line_id)
         if line_selection.components is None and line_selection.whole_country is None:
             # A catalog country is not a confirmed shipment origin.
             line_selection = line_selection.model_copy(update={"whole_country": ""})
-        if services or [line.order_product_line_id for line in source.lines] != [line_selection.order_product_line_id]:
-            raise ManagedDocumentConflictError("Выберите вариант с одним товаром и монтажом в его цене")
+        if [line.order_product_line_id for line in source.lines] != [line_selection.order_product_line_id]:
+            raise ManagedDocumentConflictError("Выберите единственную товарную строку варианта для ТН-2")
         if source.lines[0].components_from_order and "components" not in line_selection.model_fields_set:
             raise ManagedDocumentConflictError(
                 "В заказе сохранён отгрузочный состав. Прочитайте get_order_waybill_composition и передайте "

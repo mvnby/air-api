@@ -1,3 +1,4 @@
+import { contractPreview } from './contract-payment-fixture';
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DraftParametersEditor from '../src/features/documents/components/DraftParametersEditor.vue';
@@ -96,6 +97,96 @@ describe('saved draft parameters', () => {
         expected_revision: revision, reset_editable_copy: false, offer_terms: { profile_key: nextKey },
       });
     }
+  });
+
+  it.each(['fixed', 'category'])('requires explicit refresh for %s on a pre-versioned contract', async mode => {
+    vi.mocked(ManagerDocumentSystemService.getManagerManagedDocumentDraftParameters).mockResolvedValue({
+      issue_date: '2026-10-09', revision: 'd'.repeat(64), has_editable_copy: false, template_version_id: 3,
+      total_amount: '666.00', business_terms: { contract_scenario: 'supply_installation',
+        payment_schedule: [{ share_percent: '100', due_event: 'before_supply' }] },
+    });
+    vi.spyOn(ManagerDocumentSystemService, 'previewManagerContractPayments').mockImplementation(async (_, request) =>
+      contractPreview({ proposal_version: request.refresh_proposal ? 'f'.repeat(64) : null }));
+    const wrapper = await mountEditor({ ...document, proposal_id: 7 });
+    await wrapper.get('[data-testid="payment-mode"]').setValue(mode);
+    expect(wrapper.text()).toContain('Обновите состав и цены из предложения');
+    await wrapper.get('form').trigger('submit');
+    expect(ManagerDocumentSystemService.updateManagerManagedDocumentDraftParameters).not.toHaveBeenCalled();
+    await wrapper.get('[data-testid="refresh-contract"]').setValue(true);
+    await flushPromises();
+    await wrapper.get('form').trigger('submit');
+    expect(ManagerDocumentSystemService.updateManagerManagedDocumentDraftParameters).toHaveBeenCalledWith(
+      77, expect.objectContaining({ expected_proposal_version: 'f'.repeat(64),
+        business_terms: expect.objectContaining({ payment_mode: mode }) }));
+  });
+
+  it('lets the operator detach a removed ambiguous line without resetting agreed category terms', async () => {
+    const business = {
+      contract_scenario: 'supply_installation', payment_mode: 'category' as const,
+      payment_schedule: [{ category: 'equipment' as const, line_ids: ['product:999'], due_event: 'before_supply' },
+        { category: 'work' as const, due_event: 'after_act', note: 'Монтаж и наладка' }],
+    };
+    vi.mocked(ManagerDocumentSystemService.getManagerManagedDocumentDraftParameters).mockResolvedValue({
+      issue_date: '2026-10-09', revision: 'd'.repeat(64), has_editable_copy: false, template_version_id: 3,
+      total_amount: '666.00', business_terms: business, proposal_version: 'e'.repeat(64),
+    });
+    vi.spyOn(ManagerDocumentSystemService, 'previewManagerContractPayments').mockImplementation(async (_, request) =>
+      contractPreview({ error: request.refresh_proposal && request.business_terms?.payment_schedule?.[0]?.line_ids?.length
+        ? 'Строка не найдена' : null }));
+    const wrapper = await mountEditor({ ...document, proposal_id: 7 });
+    await wrapper.get('[data-testid="refresh-contract"]').setValue(true);
+    await flushPromises();
+    await wrapper.findAll('button').find(button => button.text().includes('Убрать привязки'))!.trigger('click');
+    await vi.waitFor(() => expect(wrapper.get('[data-testid="save-draft-parameters"]').attributes('disabled')).toBeUndefined());
+    await wrapper.get('form').trigger('submit');
+    expect(ManagerDocumentSystemService.updateManagerManagedDocumentDraftParameters).toHaveBeenCalledWith(
+      77, expect.objectContaining({ business_terms: expect.objectContaining({ payment_schedule: [
+        expect.objectContaining({ line_ids: [] }), expect.objectContaining({ note: 'Монтаж и наладка' }),
+      ] }) }));
+  });
+
+  it('preserves fixed amounts, notes and funding on edit, and checks both versions before refreshing a changed price', async () => {
+    const business = {
+      contract_scenario: 'supply_installation', payment_mode: 'fixed' as const, funding_source: 'manual' as const,
+      funding_text: 'Согласованное финансирование', payment_schedule: [
+        { amount: '466.00', due_event: 'before_supply', note: 'Два блока' },
+        { amount: '200.00', due_event: 'after_act', due_days: 5, due_day_kind: 'working' },
+      ],
+    };
+    vi.mocked(ManagerDocumentSystemService.getManagerManagedDocumentDraftParameters).mockResolvedValue({
+      issue_date: '2026-10-09', revision: 'd'.repeat(64), has_editable_copy: true, template_version_id: 3,
+      total_amount: '666.00', business_terms: business,
+    });
+    vi.spyOn(ManagerDocumentSystemService, 'previewManagerContractPayments').mockImplementation(async (_, request) => {
+      const mismatch = request.business_terms?.payment_schedule?.[0]?.amount !== '480.00';
+      return request.refresh_proposal ? contractPreview({ total: '680.00', proposal_version: 'f'.repeat(64),
+        remaining: mismatch ? '14.00' : '0.00', error: mismatch ? 'Проверьте сумму' : null,
+      }) : contractPreview();
+    });
+    const wrapper = await mountEditor({ ...document, proposal_id: 7 });
+    expect(wrapper.get('[data-testid="save-draft-parameters"]').attributes('disabled')).toBeDefined();
+    expect(wrapper.get<HTMLTextAreaElement>('[data-testid="funding-text"]').element.value).toBe(business.funding_text);
+    await wrapper.get('[data-testid="refresh-contract"]').setValue(true);
+    await flushPromises();
+    expect(wrapper.text()).toContain('Остаток 14.00 BYN');
+    await wrapper.get('form').trigger('submit');
+    expect(ManagerDocumentSystemService.updateManagerManagedDocumentDraftParameters).not.toHaveBeenCalled();
+    await wrapper.get('[data-testid="payment-amount"]').setValue('480,00');
+    await vi.waitFor(() => expect(wrapper.get('[data-testid="save-draft-parameters"]').attributes('disabled')).toBeUndefined());
+    confirmDialog.mockResolvedValueOnce(false);
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    expect(ManagerDocumentSystemService.updateManagerManagedDocumentDraftParameters).not.toHaveBeenCalled();
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    expect(ManagerDocumentSystemService.updateManagerManagedDocumentDraftParameters).toHaveBeenCalledWith(77, {
+      reset_editable_copy: true, expected_revision: 'd'.repeat(64), expected_proposal_version: 'f'.repeat(64),
+      business_terms: expect.objectContaining({ funding_source: 'manual', funding_text: business.funding_text, payment_mode: 'fixed',
+        payment_schedule: [
+          expect.objectContaining({ amount: '480.00', share_percent: null, note: 'Два блока' }),
+          expect.objectContaining(business.payment_schedule[1]!),
+        ] }),
+    });
   });
 
   it('saves a changed date on the existing draft without resetting manual edits', async () => {

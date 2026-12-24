@@ -53,6 +53,7 @@ from modules.documents.application.errors import (
 )
 from modules.documents.application.replacement_guard import DependentReplacementDraftError
 from modules.documents.application.context_builder import DocumentContextError
+from modules.documents.application.business_context import BusinessDocumentContextError
 from services.mail_workspace_access import MailStateConflictError, MailVersionConflictError
 
 
@@ -95,6 +96,7 @@ class ConnectorMCPApplication:
             "Commercial consent and repair execution remain separate; do not infer prices or completed work. "
             "Select customer-facing catalog alternatives with factual features and copy-ready text. Prepare business quote/invoice drafts only from explicitly selected equipment on a confirmed negotiation order. "
             "For a service or repair deal, create the negotiation order for the verified customer, fill the editable proposal with user-priced work, and prepare a native contract draft on request. Use one service line for a single package price. Return the Manager link and readiness. "
+            "Before preparing a B2B contract use preview_contract_payments and confirm exact funding, payer and schedule separately. For separately priced equipment and installation use supply_installation, then a goods-only TN-2 and work-only completion act on the same issued basis. Never bill included installation again. "
             "To renegotiate an existing order, read get_order_proposals with the exact proposal ID. Preview and confirm repricing. Edit only requested lines, keep accepted estimate prices and use a separate service line for work on customer-owned equipment. Create a draft alternative when the original was sent. Selection and archive are separate decisions. "
             "For extra work to an existing issued contract, list_contract_amendment_bases, explicitly choose the basis, prepare_contract_amendment and get_contract_amendment. Keep the original contract; save a native draft for Manager review. Never claim signature, payment or completion. For equipment WITH installation, use select_sales_installation_options with the total budget and explicit site conditions. Choose one variant, preview any changed composition, then save_sales_order for a verified customer and prepare_sales_order_offer on its saved version. Search customers first; create_sales_customer requires explicit intent and separate permission. Read get_sales_order to resume saved requirements in another conversation. Never treat alternative options as one purchase or estimated work as a confirmed booking. "
             "To prepare an offer for a saved proposal, including an unselected alternative or goods without work, use prepare_order_offer with the exact proposal ID and version. Inspect the saved offer and preview CRM refresh changes before applying them. Prepare, issue and deliver in separate explicit actions. "
@@ -296,7 +298,7 @@ class ConnectorMCPApplication:
             return _tool_error("idempotency_conflict", "This idempotency key was used with another payload", status=409)
         except PublicWriteIdempotencyUnavailable:
             return _tool_error("retryable", "Kitlane is busy; retry with the same key and payload", status=503)
-        except (ManagedDocumentError, DocumentContextError) as exc:
+        except (ManagedDocumentError, DocumentContextError, BusinessDocumentContextError) as exc:
             return _tool_error("document_not_ready", str(exc), status=409, details=resume)
         except OrderResponsibilityError as exc:
             return _tool_error(exc.code, str(exc), status=exc.status_code)
@@ -319,7 +321,7 @@ class ConnectorMCPApplication:
                         return _tool_error("invalid_input", item["msg"].removeprefix("Value error, "),
                                            details={"fields": fields})
             if name == "prepare_service_order_contract" and arguments.get("equipment_contract_terms") is not None:
-                message = ("Для нового договора укажите legal_entity_id, предмет, сценарий и график оплаты на 100%. "
+                message = ("Для нового договора укажите legal_entity_id, предмет, сценарий и полный график оплаты из preview_contract_payments. "
                            "Для исправления существующего документа прочитайте его ревизию. "
                            "Для подписанного договора выберите основание через list_contract_amendment_bases.")
                 return _tool_error("invalid_input", message, details={"fields": fields})

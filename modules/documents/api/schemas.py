@@ -582,6 +582,7 @@ class ManagedDocumentReadinessResponse(DocumentCustomerReadiness):
 
 
 class ManagedDocumentItem(BaseModel):
+    business_terms: BusinessDocumentTermsPayload | None = None
     tn2_sender: TN2Sender | None = None
     tn2_vat_rate: TN2VatRate | None = None
     tn2_print_enabled: bool = False

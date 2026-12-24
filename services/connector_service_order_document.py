@@ -1,7 +1,7 @@
 """Prepare and inspect native drafts for explicitly selected service proposals.
 
-The caller owns the transaction and idempotency receipt. Draft snapshots are never
-rewritten: a new draft preserves both prior drafts and issued documents.
+The caller owns the transaction and idempotency receipt. Changes to an existing
+draft use the same guarded mutation service as Manager.
 """
 
 from decimal import Decimal
@@ -18,6 +18,7 @@ from modules.documents.application.customer_readiness import check_saved_documen
 from modules.documents.application.errors import ManagedDocumentConflictError, ManagedDocumentNotFoundError
 from modules.documents.domain.business_terms import BusinessDocumentTerms, PaymentScheduleItem
 from modules.documents.domain import B2C_NATIVE_DOCUMENT_TYPES, ConsumerDocumentTerms
+from modules.documents.application.draft_mutations import ManagedDocumentDraftMutationService, domain_terms
 from modules.documents.application.draft_parameters import read_draft_parameters, draft_revision
 from modules.documents.infrastructure.template_source_storage import PrivateTemplateSourceStorage
 from schemas_connector_service_order_document import (
@@ -109,7 +110,8 @@ async def _result(session, ctx, document, *, template_storage=None):
     inherits_source = document.doc_type in B2C_NATIVE_DOCUMENT_TYPES and document.replaces_document_id is not None
     stale = version != current and not inherits_source
     values = snapshot.get("values") or {}
-    consumer = read_draft_parameters(document).get("consumer_terms")
+    parameters = read_draft_parameters(document)
+    consumer = parameters.get("consumer_terms")
     artifacts = await ManagedDocumentService.list_artifacts(session, tenant_scope=ctx.tenant_scope, document_id=document.id)
     return ServiceOrderContractResult(
         order_id=document.order_id,
@@ -130,6 +132,9 @@ async def _result(session, ctx, document, *, template_storage=None):
         vat_label=str(values.get("totals.vat_label", "")),
         manager_url=_url(document.order_id, document.proposal_id, document.id),
         payment_terms=values.get("payment.summary") or None,
+        business_terms=parameters.get("business_terms") if document.doc_type == "contract" else None,
+        payer_name=values.get("customer.full_name") if document.doc_type == "contract" else None,
+        funding_label=values.get("contract.funding_source") or None,
         consumer_terms=consumer,
         equipment_id=(consumer or {}).get("equipment_id"),
         document_revision=draft_revision(document, artifacts),
@@ -174,24 +179,48 @@ def _equipment_contract_terms(proposal, products, services, terms):
     if proposal.status == "rejected":
         raise ManagedDocumentConflictError("Выберите действующее предложение или восстановите отклонённый вариант")
     if terms.contract_scenario in {"supply", "supply_installation"}:
-        if len(products) != 1 or products[0].quantity <= 0 or products[0].price <= 0 or services:
-            raise ManagedDocumentConflictError(
-                "Для поставки с включённым монтажом выберите вариант с одной товарной строкой "
-                "по согласованной цене и без отдельных услуг"
-            )
+        if not products or any(line.quantity <= 0 or line.price <= 0 for line in products):
+            raise ManagedDocumentConflictError("Для поставки укажите товары с количеством и согласованной ценой")
+        if services and terms.contract_scenario != "supply_installation":
+            raise ManagedDocumentConflictError("Для отдельной строки монтажа выберите поставку с монтажом")
     elif not any(line.quantity > 0 for line in services):
         raise ManagedDocumentConflictError("Для договора на работы выберите вариант с согласованной строкой работ")
-    return BusinessDocumentTerms(
-        **terms.model_dump(exclude={"payment_schedule"}),
-        payment_schedule=tuple(PaymentScheduleItem(**item.model_dump()) for item in terms.payment_schedule),
+    return domain_terms("business_terms", terms.model_dump(mode="json"))
+
+
+async def preview_service_order_payments(session, actor, inputs):
+    from modules.documents.application.contract_payments import preview_contract_payments
+
+    terms = domain_terms("business_terms", inputs.business_terms.model_dump(mode="json"))
+    return await preview_contract_payments(
+        session, actor.tenant_scope, inputs.order_id, inputs.proposal_id, terms,
+        document_id=inputs.document_id, refresh_proposal=inputs.refresh_proposal,
     )
+
+
+async def update_service_order_contract(session, actor, inputs):
+    scope = actor.tenant_scope
+    document = await ManagedDocumentService.get_document(session, tenant_scope=scope, document_id=inputs.document_id)
+    meta = (document.render_snapshot or {}).get("meta") or {}
+    if document.doc_type != "contract" or not meta.get("connector_proposal_version") or not document.proposal_id:
+        raise HTTPException(404, "Service-order contract not found")
+    changes = {"business_terms": inputs.business_terms.model_dump(mode="json", exclude_unset=True)}
+    if inputs.expected_version is not None:
+        changes["expected_proposal_version"] = inputs.expected_version
+    updated = await ManagedDocumentDraftMutationService.update(
+        session, tenant_scope=scope, document_id=document.id, expected_revision=inputs.expected_document_revision,
+        changes=changes,
+        commit=False,
+    )
+    return await _result(session, actor, updated)
 
 
 async def prepare_service_order_contract(session, ctx, data, *, template_storage=None):
     scope = ctx.tenant_scope
     equipment_terms = data.equipment_contract_terms
+    contract_revision = data.document_type == "contract" and data.replaces_document_id is not None
     load_order = (
-        OrderProposalCommandService.load_order if equipment_terms is not None
+        OrderProposalCommandService.load_order if equipment_terms is not None or contract_revision
         else OrderProposalCommandService._load_order_for_write
     )
     try:
@@ -199,10 +228,10 @@ async def prepare_service_order_contract(session, ctx, data, *, template_storage
     except ValueError as exc:
         raise HTTPException(404, "Order not found") from exc
     status = OrderService._status_value(order.status)
-    if equipment_terms is not None:
+    if equipment_terms is not None or contract_revision:
         if data.document_type != "contract" or data.legal_entity_id is None:
             raise ManagedDocumentConflictError(
-                "Для договора с оборудованием выберите тип contract и действующее юрлицо (legal_entity_id)"
+                "Для договора B2B выберите тип contract и действующее юрлицо (legal_entity_id)"
             )
         if status not in {"negotiation", "execution"}:
             raise ManagedDocumentConflictError(
@@ -239,7 +268,7 @@ async def prepare_service_order_contract(session, ctx, data, *, template_storage
     else:
         if data.replaces_document_id is None and not any(line.proposal_id == proposal.id for line in order.service_links):
             raise ManagedDocumentConflictError("Add at least one service to the selected proposal")
-        if data.document_type == "contract":
+        if data.document_type == "contract" and not contract_revision:
             terms = BusinessDocumentTerms(
                 contract_scenario="installation" if order.workflow_type == "service_work" else order.workflow_type,
                 payment_schedule=(PaymentScheduleItem(
@@ -247,7 +276,9 @@ async def prepare_service_order_contract(session, ctx, data, *, template_storage
                 ),),
             )
     version = await proposal_version(session, order.id, proposal.id)
-    if version != data.expected_version:
+    # The lifecycle validates the reviewed payment preview for new B2B drafts
+    # and revisions. Category previews also bind the product classifications.
+    if equipment_terms is None and not contract_revision and version != data.expected_version:
         raise ManagedDocumentConflictError(
             "Proposal changed; read its current version before preparing the draft"
         )
@@ -258,6 +289,17 @@ async def prepare_service_order_contract(session, ctx, data, *, template_storage
         if draft_revision(source, artifacts) != data.expected_document_revision:
             raise ManagedDocumentConflictError("Source document changed; read its current revision")
     issuer = await _issuer(session, scope, data.legal_entity_id)
+    if contract_revision and source is not None:
+        if proposal.status == "rejected":
+            raise ManagedDocumentConflictError("Для редакции выберите действующее предложение")
+        source_meta = (source.render_snapshot or {}).get("meta") or {}
+        if (source.doc_type != "contract" or source.order_id != order.id or source.proposal_id != proposal.id
+                or source.legal_entity_id != issuer.id or source_meta.get("customer_id") != order.customer_id
+                or not source_meta.get("connector_proposal_version")):
+            raise ManagedDocumentConflictError(
+                "Для редакции выберите исходный договор MCP того же заказа, варианта, заказчика и юрлица"
+            )
+        terms = domain_terms("business_terms", read_draft_parameters(source)["business_terms"])
     if equipment_terms is not None:
         await _check_existing_equipment_contract(session, scope, order.id, proposal.id, issuer.id)
         if data.replaces_document_id is not None or data.expected_document_revision is not None:
@@ -288,7 +330,8 @@ async def prepare_service_order_contract(session, ctx, data, *, template_storage
             template_storage=storage,
             commit=False,
             replaces_document_id=data.replaces_document_id,
-            expected_proposal_version=data.expected_version if equipment_terms is not None else None,
+            expected_document_revision=data.expected_document_revision if contract_revision else None,
+            expected_proposal_version=data.expected_version if equipment_terms is not None or contract_revision else None,
         )
     except ManagedDocumentNotFoundError as exc:
         raise HTTPException(
@@ -296,7 +339,9 @@ async def prepare_service_order_contract(session, ctx, data, *, template_storage
         ) from exc
     snapshot = dict(document.render_snapshot)
     meta = dict(snapshot.get("meta") or {})
-    meta["connector_proposal_version"] = ((source.render_snapshot or {}).get("meta", {}).get("connector_proposal_version") or version) if source else version
+    if source and not contract_revision:
+        version = (source.render_snapshot or {}).get("meta", {}).get("connector_proposal_version") or version
+    meta["connector_proposal_version"] = version
     snapshot["meta"] = meta
     document.render_snapshot = snapshot
     session.add(document)

@@ -1,13 +1,12 @@
 """Shared transport conversion for native draft creation and read-only checks."""
 
 from modules.documents.application.context_builder import DocumentContextSelection
+from modules.documents.application.draft_mutations import domain_terms
 from .schemas import ManagedDocumentDraftPayload
 from modules.documents.domain.participant_statement import ParticipantStatement
 from modules.documents.domain import (
     ActTerms,
-    BusinessDocumentTerms,
     ConsumerDocumentTerms,
-    PaymentScheduleItem,
     TransportTerms,
 )
 
@@ -46,15 +45,7 @@ def selection_from_payload(order_id: int, payload: ManagedDocumentDraftPayload) 
         consumer_terms_fields=(frozenset(payload.consumer_term_overrides) if payload.replaces_document_id is not None
             else frozenset(payload.consumer_terms.model_fields_set) if payload.consumer_terms is not None else None),
         business_terms=(
-            BusinessDocumentTerms(
-                **{
-                    **payload.business_terms.model_dump(exclude={"payment_schedule"}),
-                    "payment_schedule": tuple(
-                        PaymentScheduleItem(**item.model_dump())
-                        for item in payload.business_terms.payment_schedule
-                    ),
-                }
-            )
+            domain_terms("business_terms", payload.business_terms.model_dump(mode="json"))
             if payload.business_terms is not None
             else None
         ),

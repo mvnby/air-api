@@ -39,6 +39,7 @@ def build_render_inputs(
     readiness = snapshot_customer_readiness(
         snapshot,
         source=source,
+        for_render=True,
         document_type=str(
             getattr(template, "doc_type", "")
             or (snapshot.get("values") or {}).get("document.type")
@@ -96,6 +97,8 @@ def build_render_inputs(
                 + ")"
             )
     snapshot_conditions = snapshot.get("conditions")
+    if "contract.has_funding_source" in condition_catalog and isinstance(snapshot_conditions, Mapping):
+        snapshot_conditions = {"contract.has_funding_source": False, **snapshot_conditions}
     snapshot_tables = snapshot.get("table_rows", {})
     context = RenderContext(
         document_role_type=(snapshot.get("meta") or {}).get("document_role_type"),

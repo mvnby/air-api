@@ -1,3 +1,4 @@
+import { contractPreview } from './contract-payment-fixture';
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -130,6 +131,7 @@ beforeEach(() => {
     },
     newTemplateVersionCreated: false,
   });
+  vi.spyOn(ManagerDocumentSystemService, 'previewManagerContractPayments').mockResolvedValue(contractPreview());
   vi.spyOn(ManagerDocumentSystemService, 'listManagerDocumentLegalEntities').mockResolvedValue({
     items: [{
       id: 5,
@@ -313,6 +315,27 @@ describe('NativeDocumentsWorkspace', () => {
       expect(card.findAll('button').some(button => button.text() === 'Создать исправленную редакцию')).toBe(false);
     }
     expect(wrapper.get('[data-testid="current-document-95"]').text()).not.toContain('Создать исправленную редакцию');
+  });
+
+  it('retains the original contract wording, proposal and revision when preparing a correction', async () => {
+    const business = {
+      contract_scenario: 'repair', funding_source: 'manual' as const, funding_text: 'Согласованная строка',
+      work_warranty_months: 9, payment_schedule: [{ share_percent: '100', due_event: 'after_act', note: 'Ремонт' }],
+    };
+    const original = { ...revision(91, 'issued'), revision: 'd'.repeat(64), proposal_id: 17, business_terms: business };
+    vi.mocked(ManagerDocumentSystemService.listManagerManagedOrderDocuments).mockResolvedValue({ items: [original] });
+    const wrapper = await mountWorkspace();
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 0);
+    await wrapper.findAll('button').find(button => button.text() === 'Создать исправленную редакцию')!.trigger('click');
+    await flushPromises();
+    expect(wrapper.get<HTMLTextAreaElement>('[data-testid="funding-text"]').element.value).toBe(business.funding_text);
+    await wrapper.get('[data-testid="create-native-draft"]').trigger('click');
+    await flushPromises();
+    expect(ManagerDocumentSystemService.createManagerManagedDocumentDraft).toHaveBeenCalledWith(42, expect.objectContaining({
+      proposal_id: 17, replaces_document_id: 91, expected_document_revision: original.revision,
+      business_terms: expect.objectContaining({ funding_source: 'manual', funding_text: business.funding_text,
+        work_warranty_months: 9, payment_schedule: [expect.objectContaining({ due_event: 'after_act', note: 'Ремонт' })] }),
+    }));
   });
 
   it('keeps personal overrides scoped to the sender on a TN-2 stock form and validates VAT', async () => {
@@ -1466,6 +1489,99 @@ describe('NativeDocumentsWorkspace', () => {
     ]);
     await toggle.findAll('button')[1]!.trigger('click');
     expect(toggle.text()).toContain('Счёт-оферта');
+  });
+
+  it('explains an incompatible contract template and clears profile funding without discarding a manual choice', async () => {
+    const reason = 'Замените фиксированную строку источника средств полем contract.funding_source';
+    vi.mocked(ManagerDocumentSystemService.checkManagerManagedDocumentReadiness).mockResolvedValue({
+      checked: true, can_issue: false, issue_blocked_reason: reason, template_id: 100, template_version_id: 101,
+    });
+    const wrapper = await mountWorkspace();
+    await wrapper.get('[data-testid="native-document-type-contract"]').trigger('click');
+    await flushPromises();
+    const profile = wrapper.get('[data-testid="payment-profile"]');
+    const funding = wrapper.get<HTMLSelectElement>('[data-testid="funding-source"]');
+    await profile.setValue('budget_postpay');
+    await vi.waitFor(() => expect(wrapper.get('[data-testid="create-native-draft"]').attributes('disabled')).toBeUndefined());
+    await wrapper.get('[data-testid="create-native-draft"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.text()).toContain(reason);
+    expect(ManagerDocumentSystemService.createManagerManagedDocumentDraft).not.toHaveBeenCalled();
+    await profile.setValue('prepay');
+    expect(funding.element.value).toBe('');
+    expect(wrapper.text()).not.toContain(reason);
+    await funding.setValue('manual');
+    await wrapper.get('[data-testid="funding-text"]').setValue('Наши источники');
+    await profile.setValue('mixed');
+    expect(wrapper.get<HTMLTextAreaElement>('[data-testid="funding-text"]').element.value).toBe('Наши источники');
+    expect(wrapper.get('[data-testid="create-native-draft"]').attributes('disabled')).toBeDefined();
+  });
+
+  it('creates a repair contract with budget financing, explicitly selected event and no assumed deadline', async () => {
+    const wrapper = await mountWorkspace();
+    await wrapper.get('[data-testid="native-document-type-contract"]').trigger('click');
+    await wrapper.get('[data-testid="contract-scenario-repair"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.get('[data-testid="payment-terms-panel"]').text()).toContain('ООО Климат');
+    await wrapper.get('[data-testid="payment-profile"]').setValue('budget_postpay');
+    expect(wrapper.get<HTMLInputElement>('[data-testid="payment-days"]').element.value).toBe('');
+    expect(wrapper.get<HTMLSelectElement>('[data-testid="funding-source"]').element.value).toBe('republican_budget');
+    await wrapper.get('[data-testid="payment-event"]').setValue('after_acceptance');
+    await vi.waitFor(() => expect(wrapper.get('[data-testid="create-native-draft"]').attributes('disabled')).toBeUndefined());
+    await wrapper.get('[data-testid="create-native-draft"]').trigger('click');
+    await flushPromises();
+    expect(ManagerDocumentSystemService.createManagerManagedDocumentDraft).toHaveBeenCalledWith(42, expect.objectContaining({
+      expected_proposal_version: 'a'.repeat(64),
+      business_terms: expect.objectContaining({
+        contract_scenario: 'repair', funding_source: 'republican_budget', payment_profile: 'budget_postpay',
+        payment_schedule: [expect.objectContaining({ share_percent: 100, due_event: 'after_acceptance', due_days: null })],
+      }),
+    }));
+  });
+
+  it('allocates ambiguous lines explicitly, supports removing the five working day term and sends the checked version', async () => {
+    const wrapper = await mountWorkspace();
+    const lines = contractPreview().lines;
+    lines[0]!.category = null;
+    vi.mocked(ManagerDocumentSystemService.previewManagerContractPayments).mockImplementation(async (_, request) => {
+      const assigned = request.business_terms?.payment_schedule?.[0]?.line_ids?.includes('product:11');
+      return contractPreview({ lines, remaining: assigned ? '0.00' : '466.00',
+        amounts: assigned ? ['466.00', '200.00'] : ['0.00', '200.00'],
+        error: assigned ? null : 'Укажите этап', proposal_version: 'c'.repeat(64) });
+    });
+    await wrapper.get('[data-testid="native-document-type-contract"]').trigger('click');
+    await flushPromises();
+    await wrapper.get('[data-testid="payment-profile"]').setValue('supply_installation');
+    expect(wrapper.get('[data-testid="create-native-draft"]').attributes('disabled')).toBeDefined();
+    const days = wrapper.findAll<HTMLInputElement>('[data-testid="payment-days"]')[1]!;
+    expect(days.element.value).toBe('5');
+    await days.setValue('');
+    await wrapper.get('[data-testid="payment-line"]').setValue('equipment');
+    await vi.waitFor(() => expect(wrapper.get('[data-testid="create-native-draft"]').attributes('disabled')).toBeUndefined());
+    expect(wrapper.text()).toContain('Остаток 0.00 BYN');
+    await wrapper.get('[data-testid="create-native-draft"]').trigger('click');
+    await flushPromises();
+    expect(ManagerDocumentSystemService.createManagerManagedDocumentDraft).toHaveBeenCalledWith(42, expect.objectContaining({
+      expected_proposal_version: 'c'.repeat(64),
+      business_terms: expect.objectContaining({ payment_mode: 'category', payment_schedule: [
+        expect.objectContaining({ category: 'equipment', line_ids: ['product:11'], due_event: 'before_supply', share_percent: null }),
+        expect.objectContaining({ category: 'work', due_event: 'after_act', due_days: null, due_day_kind: 'working' }),
+      ] }),
+    }));
+  });
+
+  it('keeps a contract-specific schedule out of invoices and restores it when returning to the contract', async () => {
+    const wrapper = await mountWorkspace();
+    await wrapper.get('[data-testid="native-document-type-contract"]').trigger('click');
+    await flushPromises();
+    await wrapper.get('[data-testid="payment-profile"]').setValue('supply_installation');
+    await wrapper.get('[data-testid="native-document-type-invoice"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="payment-mode"]').exists()).toBe(false);
+    expect(wrapper.get('[data-testid="payment-terms-panel"]').text()).toContain('Доля, %');
+    await wrapper.get('[data-testid="native-document-type-contract"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.get<HTMLSelectElement>('[data-testid="payment-mode"]').element.value).toBe('category');
   });
 
   it('starts with an offer and suggests the contract scenario from the order workflow', async () => {

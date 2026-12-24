@@ -26,6 +26,7 @@ PAYMENT_DUE_EVENTS = frozenset(
         "after_supply",
         "after_work",
         "after_acceptance",
+        "after_act",
     }
 )
 
@@ -34,11 +35,15 @@ PAYMENT_DAY_KINDS = frozenset({"calendar", "banking", "working"})
 
 @dataclass(frozen=True, slots=True)
 class PaymentScheduleItem:
-    share_percent: Decimal
+    share_percent: Decimal | None
     due_event: str
     due_days: int | None = None
     due_day_kind: str = "calendar"
     note: str | None = None
+    amount: Decimal | None = None
+    category: str | None = None
+    line_ids: tuple[str, ...] = ()
+
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,6 +60,10 @@ class BusinessDocumentTerms:
     goods_warranty_terms: str | None = None
     work_warranty_months: int | None = None
     work_warranty_terms: str | None = None
+    payment_mode: str = "percent"
+    payment_profile: str | None = None
+    funding_source: str | None = None
+    funding_text: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

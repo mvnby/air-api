@@ -5,6 +5,10 @@
 import type { PaymentScheduleItemPayload_Output } from './PaymentScheduleItemPayload_Output';
 export type BusinessDocumentTermsPayload_Output = {
     contract_scenario?: (string | null);
+    payment_mode?: 'percent' | 'fixed' | 'category';
+    payment_profile?: ('budget_postpay' | 'prepay' | 'postpay' | 'mixed' | 'supply_installation' | null);
+    funding_source?: ('own' | 'republican_budget' | 'manual' | null);
+    funding_text?: (string | null);
     subject?: (string | null);
     delivery_deadline?: (string | null);
     performance_deadline?: (string | null);
