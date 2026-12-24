@@ -128,6 +128,23 @@ describe('saved draft parameters', () => {
     });
   });
 
+  it('edits a saved TN-2 using frozen sender defaults and keeps explicit clears and VAT', async () => {
+    const sender = { legal_entity_id: 7, personally: true, authorized_name: '' };
+    vi.mocked(ManagerDocumentSystemService.getManagerManagedDocumentDraftParameters).mockResolvedValue({
+      issue_date: '2026-11-05', revision: 'c'.repeat(64), has_editable_copy: false, template_version_id: 3,
+      tn2_personal_name: 'Иванов В. Г.', transport_terms: { tn2_sender: sender, tn2_vat_rate: '20' },
+    });
+    const wrapper = await mountEditor({ ...document, doc_type: 'tn2', tn2_print_enabled: true });
+    expect(wrapper.get('[name=authorized_name]').element).toHaveProperty('value', '');
+    expect(wrapper.get('[name=handed_name]').element).toHaveProperty('value', 'Иванов В. Г.');
+    await wrapper.get('[name=handed_name]').setValue('Петров А. В.');
+    await wrapper.get('form').trigger('submit');
+    expect(ManagerDocumentSystemService.updateManagerManagedDocumentDraftParameters).toHaveBeenCalledWith(77, {
+      expected_revision: 'c'.repeat(64), reset_editable_copy: false,
+      transport_terms: { tn2_sender: { ...sender, handed_name: 'Петров А. В.' }, tn2_vat_rate: '20' },
+    });
+  });
+
   it('edits an old TN-2 without exposing, validating or replacing its saved vehicle details', async () => {
     vi.mocked(ManagerDocumentSystemService.getManagerManagedDocumentDraftParameters).mockResolvedValue({
       issue_date: '2026-11-05', revision: 'c'.repeat(64), has_editable_copy: false, template_version_id: 3,

@@ -15,6 +15,7 @@ export type DocumentLegalEntityItem = {
     is_vat_payer: boolean;
     is_default: boolean;
     requisites: DocumentLegalEntityRequisitesItem;
+    tn2_personal_name?: (string | null);
     envelope_branding?: EnvelopeBranding;
     status: string;
     created_at: string;

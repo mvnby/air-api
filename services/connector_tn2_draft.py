@@ -15,6 +15,7 @@ from modules.documents.application import (
 )
 from modules.documents.application.draft_parameters import draft_revision
 from modules.documents.application.open_contract_basis import resolve_native_basis
+from modules.documents.domain.transport_terms import TN2Sender, TN2VatRate, TransportTerms
 from modules.documents.domain.waybill_composition import Revision, WaybillComposition, WaybillLineSelection
 from schemas_connector_mcp import ConnectorWriteResult, WriteInput
 from services.authenticated_command_service import AuthenticatedCommandService
@@ -45,6 +46,8 @@ class TN2DraftInput(WriteInput):
     base_customer_contract_id: PositiveInt | None = None
     template_id: PositiveInt | None = None
     issue_date: date
+    tn2_sender: TN2Sender | None = None
+    tn2_vat_rate: TN2VatRate | None = None
     order_product_line_id: PositiveInt | None = None
     line_selection: WaybillLineSelection | None = None
     source_revision: Revision
@@ -89,6 +92,9 @@ TN2_DRAFT_TOOL = (
     "The per-product sum must match the proposal exactly. Confirm actual names and any country of origin; "
     "leave an unknown country blank. Never infer a split, country or price ratio from the catalog. "
     "If components_from_order=true, confirm the saved components or select the catalog whole with components=null. "
+    "For an individual entrepreneur, both sender rows default to personal release. "
+    "Override via tn2_sender with matching legal_entity_id and personally, using empty strings to clear fields. "
+    "For a VAT payer on the calibrated form supply confirmed tn2_vat_rate as percent included in prices. "
     "Retry the same key and inputs after timeout.",
     TN2DraftInput, ConnectorWriteResult[TN2DraftResult], TN2_DRAFT_SCOPE,
 )
@@ -167,6 +173,7 @@ async def execute_tn2_draft(session, actor, inputs):
             order_id=order.id, proposal_id=proposal.id, legal_entity_id=inputs.legal_entity_id,
             document_type="tn2", issue_date=inputs.issue_date, base_document_id=inputs.base_document_id,
             base_customer_contract_id=inputs.base_customer_contract_id,
+            transport_terms=TransportTerms(tn2_sender=inputs.tn2_sender, tn2_vat_rate=inputs.tn2_vat_rate),
             waybill_composition=WaybillComposition(
                 source_revision=inputs.source_revision,
                 lines=[line_selection],
@@ -184,9 +191,10 @@ async def execute_tn2_draft(session, actor, inputs):
         )
 
     payload = inputs.model_dump(mode="json", exclude={"idempotency_key"})
-    # Existing receipts were fingerprinted before line_selection existed.
-    if inputs.line_selection is None:
-        payload.pop("line_selection")
+    # Preserve the fingerprints of receipts written before these optional fields existed.
+    for field in ("line_selection", "tn2_sender", "tn2_vat_rate"):
+        if payload[field] is None:
+            payload.pop(field)
     outcome = await AuthenticatedCommandService.execute(
         session, actor=actor, command_name=TN2_DRAFT_TOOL[0], idempotency_key=inputs.idempotency_key,
         payload=payload, response_model=TN2DraftReference,

@@ -7,9 +7,12 @@ from decimal import Decimal
 from hashlib import sha256
 import json
 
+from pydantic import TypeAdapter
+
 from modules.documents.domain import (
     B2C_NATIVE_DOCUMENT_TYPES,
     BUSINESS_TERMS_DOCUMENT_TYPES,
+    TransportTerms,
 )
 
 BUSINESS_FIELDS = {
@@ -68,6 +71,8 @@ TERM_GROUPS = (
 
 
 def json_terms(terms):
+    if isinstance(terms, TransportTerms):
+        return TypeAdapter(TransportTerms).dump_python(terms, mode="json")
     if hasattr(terms, "model_dump"):
         return terms.model_dump(mode="json")
     return (

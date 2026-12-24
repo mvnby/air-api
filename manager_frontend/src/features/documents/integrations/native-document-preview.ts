@@ -1,4 +1,5 @@
-import { OpenAPI } from '../../../client';
+import { calibratedTn2, type PrinterOffset } from '../model/tn2-print';
+import { OpenAPI, type ManagedDocumentItem } from '../../../client';
 import type { ApiRequestOptions } from '../../../client/core/ApiRequestOptions';
 
 const resolveToken = async (method: ApiRequestOptions['method'], url: string) => {
@@ -6,8 +7,7 @@ const resolveToken = async (method: ApiRequestOptions['method'], url: string) =>
   return OpenAPI.TOKEN;
 };
 
-const fetchPreview = async (documentId: number, query = '') => {
-  const path = `/api/manager/document-system/documents/${encodeURIComponent(String(documentId))}/preview`;
+const fetchDocumentFile = async (path: string, query = '') => {
   const token = await resolveToken('GET', path);
   const response = await fetch(`${OpenAPI.BASE}${path}${query}`, {
     headers: token ? { Authorization: `Bearer ${token}` } : undefined,
@@ -20,6 +20,9 @@ const fetchPreview = async (documentId: number, query = '') => {
   }
   return response;
 };
+
+const fetchPreview = (documentId: number, query = '') =>
+  fetchDocumentFile(`/api/manager/document-system/documents/${encodeURIComponent(String(documentId))}/preview`, query);
 
 export const fetchDraftPreviewWithPage = async (documentId: number) => {
   const response = await fetchPreview(documentId, '?include_first_page=true');
@@ -35,11 +38,11 @@ export const fetchDraftPreviewWithPage = async (documentId: number) => {
   return { pdf: await response.blob(), firstPage: null };
 };
 
-export const openNativeDocumentPreview = async (documentId: number) => {
+const openPdf = async (load: () => Promise<Blob>) => {
   const popup = window.open('about:blank', '_blank');
   if (popup) popup.opener = null;
   try {
-    const objectUrl = URL.createObjectURL(await (await fetchPreview(documentId)).blob());
+    const objectUrl = URL.createObjectURL(await load());
     if (popup) popup.location.replace(objectUrl);
     else window.location.assign(objectUrl);
     window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
@@ -48,6 +51,19 @@ export const openNativeDocumentPreview = async (documentId: number) => {
     throw error;
   }
 };
+
+export const openNativeDocumentPreview = (documentId: number) =>
+  openPdf(async () => (await fetchPreview(documentId)).blob());
+
+export const openTn2Print = (document: ManagedDocumentItem, offset: PrinterOffset, test: boolean) =>
+  openPdf(async () => {
+    const artifact = document.artifacts?.find(item => item.kind === 'pdf');
+    if (document.status !== 'draft' && !artifact) throw new Error('Нет выпущенного PDF для печати.');
+    const response = document.status === 'draft'
+      ? await fetchPreview(document.id)
+      : await fetchDocumentFile(`/api/manager/document-system/artifacts/${encodeURIComponent(artifact!.id)}/download`);
+    return calibratedTn2(await response.blob(), offset, test);
+  });
 
 export const downloadNativeDraftDocx = async (documentId: number) => {
   const response = await fetchPreview(documentId, '?format=docx');

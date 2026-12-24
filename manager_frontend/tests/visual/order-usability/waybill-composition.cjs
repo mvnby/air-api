@@ -9,7 +9,20 @@ const origin = `http://127.0.0.1:${port}`;
 const output = process.env.KITLANE_SCREENSHOTS || '/tmp/mvn-waybill-composition-ui';
 const revision = 'c'.repeat(64);
 const fixture = createFixtureServer(port, async (req, res, { url, json }) => {
-  if (url.pathname.endsWith('/waybill-composition')) {
+  if (url.pathname.endsWith('/document-system/legal-entities')) {
+    json(res, { items: [{ id:5, tenant_id:999, display_name:'ИП Образцов Дмитрий Викторович', is_default:true,
+      entity_type:'individual_entrepreneur', tn2_personal_name:'Образцов Д. В.', status:'active', requisites:{city:'Минск'} }] });
+  } else if (url.pathname.endsWith('/templates/100/versions')) {
+    json(res, { items: [{ id:101, template_id:100, version:2, status:'active', renderer:'docx',
+      placeholder_schema:{fields:['waybill.tn2_stock_v2']} }] });
+  } else if (url.pathname.endsWith('/document-system/orders/590/documents')) {
+    json(res, { items: [{ id:864, order_id:590, legal_entity_id:5, proposal_id:586, doc_type:'tn2',
+      status:'issued', provider:'native', date:'2026-10-26', created_at:'2026-10-26', tn2_print_enabled:true,
+      artifacts:[{id:'sample-pdf',kind:'pdf',filename:'TN2.pdf'}] }] });
+  } else if (url.pathname.endsWith('/artifacts/sample-pdf/download')) {
+    res.writeHead(200,{'Content-Type':'application/pdf'});
+    res.end(fs.readFileSync(path.resolve(__dirname, '../../../../tests/fixtures/tn2/TN2-print.pdf')));
+  } else if (url.pathname.endsWith('/waybill-composition')) {
     assert.equal(url.searchParams.get('proposal_id'), '586');
     json(res, { source_revision: revision, lines: [{ order_product_line_id:10, product_id:15, quantity:1, unit_price:'3100.00',
       country:'', title:'Сплит-система Atlas с удлинённым названием оборудования', components:null }] });
@@ -38,6 +51,24 @@ async function widthCheck(browser,width) {
       const compose=page.getByTestId('native-waybill-composition');
       await compose.getByText('Сплит-система Atlas с удлинённым названием оборудования').waitFor();
       if(kind==='tn2') {
+        const fields=page.getByTestId('tn2-fields');
+        assert.equal(await fields.getByRole('checkbox').isChecked(),true);
+        assert.equal(await fields.locator('[name=authorized_name]').inputValue(),'Образцов Д. В.');
+        await fields.screenshot({path:path.join(output,`${width}-sender.png`),animations:'disabled'});
+        const print=page.getByTestId('tn2-print');
+        await print.getByText('Печать на бланке').click();
+        await print.getByLabel('Сдвиг X').fill('1.5');
+        await print.getByLabel('Сдвиг X').blur();
+        await print.screenshot({path:path.join(output,`${width}-printer.png`),animations:'disabled'});
+        // Headless Chromium may download the PDF instead of navigating to the blob URL.
+        await page.evaluate(() => {
+          const create=URL.createObjectURL;
+          URL.createObjectURL=file=>{ if(file.type==='application/pdf') window.printCopy=file; return create(file); };
+        });
+        const [popup] = await Promise.all([page.waitForEvent('popup'), print.getByText('Проба с линейкой').click()]);
+        await page.waitForFunction(()=>window.printCopy?.size>0);
+        assert.equal(await page.evaluate(()=>window.printCopy.slice(0,5).text()), '%PDF-');
+        await popup.close();
         await compose.getByRole('button',{name:'По частям'}).click();
         const names=compose.getByLabel('Название позиции'), prices=compose.getByLabel('Цена за единицу, BYN');
         await names.nth(0).fill('Внутренний блок Atlas');
@@ -82,6 +113,7 @@ async function widthCheck(browser,width) {
       assert.equal(row.order_product_line_id,10);
       assert.deepEqual(row.components?.map(item=>item.unit_price) || null,kind==='tn2'?['1029.90','2070.10']:['3100.00']);
       if (kind === 'tn2') {
+        assert.deepEqual(payload.transport_terms,{tn2_sender:{legal_entity_id:5,personally:true}});
         assert.deepEqual(row.components.map(item=>item.country),['Малайзия','']);
         assert.deepEqual(row.components.map(item=>item.unit),['компл.','коробка крепежа']);
       }

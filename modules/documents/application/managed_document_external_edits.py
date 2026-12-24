@@ -32,6 +32,7 @@ from .editable_draft import (
     render_editable_draft,
     validate_editable_draft,
 )
+from .tn2_stock import is_stock_v2
 from .errors import ManagedDocumentConflictError, ManagedDocumentNotFoundError
 from .external_edit_sessions import (
     ExternalEditProviderError,
@@ -438,6 +439,8 @@ class ManagedDocumentExternalEditSessionService:
             tenant_scope=tenant_scope,
             document=document,
         )
+        if is_stock_v2(document.doc_type, version.placeholder_schema):
+            raise ManagedDocumentConflictError("Для бланка ТН-2 используйте параметры черновика")
         source = await template_storage.read_persisted(
             tenant_id=tenant_scope.tenant_id,
             template_id=int(template.id),

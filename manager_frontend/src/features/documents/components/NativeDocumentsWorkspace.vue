@@ -38,6 +38,8 @@ import NativeActComposition from './NativeActComposition.vue';
 import { formatDocumentDate as formatDate, useNativeDocumentBasis } from '../composables/use-native-document-basis';
 import { useNativeActComposition } from '../composables/use-native-act-composition';
 import { useOrderActSites } from '../composables/use-order-act-sites';
+import Tn2Fields from './Tn2Fields.vue';
+import Tn2Print from './Tn2Print.vue';
 import NativeWaybillComposition from './NativeWaybillComposition.vue';
 import TransportTermsPanel from './TransportTermsPanel.vue';
 import { transportTermsError } from '../model/transport-terms';
@@ -437,7 +439,7 @@ const googleTarget = (documentId: number): GoogleDocumentEditTarget => ({
 const loadGoogleDocumentSessions = () => {
   if (!googleEditor.connected.value) return;
   for (const document of workspace.documents.value) {
-    if (document.status === 'draft') void googleEditor.loadSession(googleTarget(document.id));
+    if (document.status === 'draft' && !document.tn2_print_enabled) void googleEditor.loadSession(googleTarget(document.id));
   }
 };
 watch([googleEditor.connected, workspace.documents], ([connected]) => {
@@ -455,7 +457,7 @@ const issueDocument = async (document: Parameters<typeof workspace.issue>[0], co
   const action = workspace.beginIssueAction(document);
   if (!await workspace.checkDocumentReadiness(document, action) || !action.canIssue()) return;
   const target = googleTarget(document.id);
-  if (googleEditor.connected.value) {
+  if (googleEditor.connected.value && !document.tn2_print_enabled) {
     await googleEditor.loadSession(target);
     if (!action.canIssue()) return;
     const session = googleEditor.getSession(target);
@@ -488,7 +490,9 @@ const draftParametersSaved = async (documentId: number) => {
   editingDraftId.value = null;
   workspace.participantStatementConfirmations.value[documentId] = false;
   await workspace.loadDocuments();
-  await googleEditor.loadSession(googleTarget(documentId));
+  if (!workspace.documents.value.find(doc => doc.id === documentId)?.tn2_print_enabled) {
+    await googleEditor.loadSession(googleTarget(documentId));
+  }
   emit('refresh');
 };
 const canChangeDraft = (document: Parameters<typeof workspace.issue>[0]) => document.status === 'draft'
@@ -518,7 +522,7 @@ const documentCards = computed(() => documentGroups.value.current.map(({ documen
   const more = {
     draftDocx: document.status === 'draft' && Boolean(document.offer_terms),
     facsimile: access.value.canCreate && canEditDocumentFacsimile(document),
-    template: canManageDocumentSettings.value && access.value.canCreate && canChangeDraft(document)
+    template: !document.tn2_print_enabled && canManageDocumentSettings.value && access.value.canCreate && canChangeDraft(document)
       && Boolean(document.template_version_id && document.document_template_id && document.legal_entity_id),
     replaceHref: canCreateRevision && technicalReplacementHref(document),
     replace: canCreateRevision && !isOrderTechnicalAct(document),
@@ -737,7 +741,7 @@ defineExpose({
                 <Download :size="17" class="shrink-0" aria-hidden="true" />{{ documentArtifactName(artifact.kind) }}
               </button>
               <GoogleDocumentEditorActions
-                v-if="document.status === 'draft' && !document.offer_terms && access.canCreate && googleEditor.connected.value"
+                v-if="document.status === 'draft' && !document.offer_terms && !document.tn2_print_enabled && access.canCreate && googleEditor.connected.value"
                 :session="googleEditor.getSession(googleTarget(document.id))"
                 :busy="googleEditor.isBusy(googleTarget(document.id))"
                 @open="googleEditor.open(googleTarget(document.id))"
@@ -774,6 +778,8 @@ defineExpose({
             </div>
           </div>
 
+          <Tn2Print v-if="document.tn2_print_enabled" :document="document" class="mt-3"
+            :disabled="workspace.busy.value || editingDraftId === document.id || (document.status === 'draft' && Boolean(workspace.issueBlockedReason.value))" />
           <ContractActNumberConfirmation
             v-if="document.status === 'draft' && access.canCreate && workspace.contractActPrompt.value?.documentId === document.id"
             :previous="workspace.contractActPrompt.value.previous"
@@ -878,7 +884,7 @@ defineExpose({
             <div class="mt-3 grid gap-3 sm:grid-cols-3">
               <div class="min-w-0">
                 <label class="native-field"><span>Шаблон</span><select v-model="workspace.selectedTemplateId.value" class="native-input" data-testid="native-document-template"><option v-if="hasInitialTemplate && !workspace.templates.value.length" :value="null">Начальная редактируемая форма</option><option v-for="template in workspace.templates.value" :key="template.id" :value="template.id">{{ template.name }}</option></select></label>
-                <button v-if="canManageDocumentSettings && access.canCreate && workspace.activeTemplateVersionId.value" type="button"
+                <button v-if="canManageDocumentSettings && access.canCreate && workspace.activeTemplateVersionId.value && !workspace.usesTn2Print.value" type="button"
                   class="mt-1 min-h-8 text-left text-xs font-semibold text-brand-700 underline-offset-2 hover:underline dark:text-brand-300"
                   data-testid="edit-selected-template" @click="editTemplate()">Редактировать шаблон</button>
               </div>
@@ -1014,6 +1020,8 @@ defineExpose({
             :order-id="order.id" :proposal-id="proposalId" :replacement-id="workspace.replacesDocumentId.value"
             :prior="workspace.documents.value.find(doc => doc.id === workspace.replacesDocumentId.value)?.waybill_composition"
             @change="waybillSelection = $event" />
+          <Tn2Fields v-if="workspace.tn2Terms.value" v-model="workspace.tn2Terms.value"
+            :personal-name="workspace.tn2Issuer.value?.tn2_personal_name" />
           <TransportTermsPanel
             v-if="workspace.documentType.value === 'ttn1'"
             :terms="workspace.transportTerms.value"

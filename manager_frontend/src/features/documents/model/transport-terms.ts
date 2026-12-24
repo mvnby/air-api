@@ -33,3 +33,9 @@ export function transportTermsError(terms: TransportTerms): string {
   }
   return '';
 }
+
+export function tn2VatError(terms: TransportTerms): string {
+  const rate = terms.tn2_vat_rate;
+  return rate != null && !/^(?:100|\d{1,2}(?:\.\d{1,2})?)$/.test(rate)
+    ? 'Укажите ставку НДС от 0 до 100 % с точностью до сотых' : '';
+}

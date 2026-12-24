@@ -62,8 +62,10 @@ from .party_roles import resolve_party_roles
 from modules.documents.infrastructure.template_source_storage import TemplateSourceStorage
 from modules.documents.domain.roles import PARTY_ROLE_DOCUMENT_TYPES, party_role_values
 from .consumer_equipment import resolve_consumer_equipment_defaults
+from modules.documents.domain.tn2_sender import personal_name
 from modules.documents.domain.waybill_composition import WaybillComposition
 from .logistics_rows import build_logistics_rows, waybill_composition_source
+from .tn2_sender import configure_tn2
 from .transport_context import build_transport_document_context
 from .value_formatters import amount_in_words, money, number_in_words, quantity
 from .draft_parameters import json_terms, read_draft_parameters
@@ -612,6 +614,16 @@ class DocumentContextBuilder:
                 save_offer_terms(snapshot, patch=selection.offer_terms, profile=profile, reused_blocks=reused,
                     scenario_defaults=resolved_business_terms is None)
 
+        if document_type == "tn2":
+            # seller.legal_name can contain a display label. Freeze the actual identity separately.
+            snapshot["meta"]["tn2_personal_name"] = personal_name(
+                seller_entity_type, legal_entity.legal_name, legal_entity.display_name,
+                values["seller.signer_name"], seller_signing_mode,
+            )
+            try:
+                configure_tn2(snapshot, template_version)
+            except ValueError as exc:
+                raise DocumentContextError(str(exc)) from exc
         if document_type in WAYBILL_DOCUMENT_TYPES:
             # A product count is not a package count. Unmeasured cargo has no weight total.
             values.update(dict.fromkeys(("totals.seats", "totals.seats_in_words",

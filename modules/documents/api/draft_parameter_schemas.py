@@ -21,6 +21,7 @@ class OfferDraftRefreshPayload(BaseModel):
 
 
 class ManagedDocumentDraftParameters(BaseModel):
+    tn2_personal_name: str | None = None
     amendment_terms: ContractAmendmentTerms | None = None
     issue_date: date
     issue_city: str | None = None

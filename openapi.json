@@ -64113,6 +64113,17 @@
           "requisites": {
             "$ref": "#/components/schemas/DocumentLegalEntityRequisitesItem"
           },
+          "tn2_personal_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tn2 Personal Name"
+          },
           "envelope_branding": {
             "$ref": "#/components/schemas/EnvelopeBranding"
           },
@@ -75240,6 +75251,17 @@
       },
       "ManagedDocumentDraftParameters": {
         "properties": {
+          "tn2_personal_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tn2 Personal Name"
+          },
           "amendment_terms": {
             "anyOf": [
               {
@@ -75774,6 +75796,33 @@
       },
       "ManagedDocumentItem": {
         "properties": {
+          "tn2_sender": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TN2Sender"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tn2_vat_rate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?:100|[0-9]{1,2}(?:\\.[0-9]{1,2})?)$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tn2 Vat Rate"
+          },
+          "tn2_print_enabled": {
+            "type": "boolean",
+            "title": "Tn2 Print Enabled",
+            "default": false
+          },
           "consumer_terms": {
             "anyOf": [
               {
@@ -119504,6 +119553,75 @@
         "type": "object",
         "title": "SupplyRequestUpdatePayload"
       },
+      "TN2Sender": {
+        "properties": {
+          "legal_entity_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Legal Entity Id"
+          },
+          "personally": {
+            "type": "boolean",
+            "title": "Personally"
+          },
+          "authorized_position": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Authorized Position"
+          },
+          "authorized_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Authorized Name"
+          },
+          "handed_position": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Handed Position"
+          },
+          "handed_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Handed Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "legal_entity_id",
+          "personally"
+        ],
+        "title": "TN2Sender",
+        "description": "Null inherits a personal default. An empty string explicitly clears the field."
+      },
       "TagGroupResponse": {
         "properties": {
           "title": {
@@ -121949,6 +122067,28 @@
                 "type": "null"
               }
             ]
+          },
+          "tn2_sender": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TN2Sender"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tn2_vat_rate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?:100|[0-9]{1,2}(?:\\.[0-9]{1,2})?)$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tn2 Vat Rate"
           }
         },
         "additionalProperties": false,
