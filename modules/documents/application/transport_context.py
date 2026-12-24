@@ -18,6 +18,8 @@ def build_transport_document_context(
     document_type: str,
 ) -> TransportDocumentContext:
     resolved = terms or TransportTerms()
+    if document_type != "tn2" and (resolved.tn2_sender or resolved.tn2_vat_rate is not None):
+        raise ValueError("Параметры отпуска и ставки НДС доступны только для ТН-2")
     # Keep the historic display of the four shared fields in existing templates.
     values = {
         f"transport.{name}": str(getattr(resolved, name) or "").strip() or "—"

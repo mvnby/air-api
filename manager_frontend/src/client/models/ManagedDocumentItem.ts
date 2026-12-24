@@ -12,9 +12,13 @@ import type { ParticipantStatementPayload } from './ParticipantStatementPayload'
 import type { RepairDefect } from './RepairDefect';
 import type { SavedOfferDetails } from './SavedOfferDetails';
 import type { SavedOfferTerms } from './SavedOfferTerms';
+import type { TN2Sender } from './TN2Sender';
 import type { WaybillComposition_Output } from './WaybillComposition_Output';
 export type ManagedDocumentItem = {
     business_terms?: (BusinessDocumentTermsPayload_Output | null);
+    tn2_sender?: (TN2Sender | null);
+    tn2_vat_rate?: (string | null);
+    tn2_print_enabled?: boolean;
     consumer_terms?: (ConsumerDocumentTermsPayload | null);
     offer_terms?: (SavedOfferTerms | null);
     offer_details?: (SavedOfferDetails | null);

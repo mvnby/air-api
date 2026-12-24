@@ -14,6 +14,7 @@ import type { ServiceOfferRefreshPreview } from './ServiceOfferRefreshPreview';
 import type { TransportTermsPayload } from './TransportTermsPayload';
 import type { WaybillCargoLine } from './WaybillCargoLine';
 export type ManagedDocumentDraftParameters = {
+    tn2_personal_name?: (string | null);
     amendment_terms?: (ContractAmendmentTerms_Output | null);
     issue_date: string;
     issue_city?: (string | null);

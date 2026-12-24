@@ -53,13 +53,14 @@ import {
 } from '../model/act-terms';
 import {
   createDefaultTransportTerms,
-  serializeTransportTerms,
+  serializeTransportTerms, tn2VatError,
   type TransportTerms,
 } from '../model/transport-terms';
 import { newRepairDefectForm, repairDefectPayload } from '../model/repair-defect';
 import { isCustomerEquipmentWorkAct } from '../model/consumer-document-terms';
 import { hasInitialDocumentForm } from '../model/native-document-options';
 import { openNativeDocumentPreview } from '../integrations/native-document-preview';
+import { isTn2PrintVersion } from '../model/tn2-print';
 import { offerTermsError, supportsOfferBlocks } from '../model/offer-terms';
 
 type ManagedWorkspaceInput = {
@@ -424,7 +425,33 @@ export const useManagedDocumentWorkspace = (input: ManagedWorkspaceInput) => {
   const resetActTerms = () => {
     actTerms.value = createDefaultActTerms();
   };
+  const tn2Edits = ref<Record<number, TransportTerms>>({});
+  watch([() => input.orderId(), () => input.proposalId(), replacesDocumentId], () => {
+    tn2Edits.value = {};
+  }, { flush: 'sync' });
+  const usesTn2Print = computed(() => documentType.value === 'tn2'
+    && isTn2PrintVersion(templateVersions.value.find(item => item.status === 'active')));
+  const tn2Issuer = computed(() => usesTn2Print.value
+    ? legalEntities.value.find(item => item.id === selectedLegalEntityId.value) : undefined);
+  const tn2Terms = computed<TransportTerms | null>({
+    get() {
+      const issuer = tn2Issuer.value;
+      if (!issuer || (issuer.tn2_personal_name == null && !issuer.is_vat_payer)) return null;
+      const edits = tn2Edits.value[issuer.id];
+      const prior = documents.value.find(doc => doc.id === replacesDocumentId.value && doc.legal_entity_id === issuer.id);
+      return {
+        ...(issuer.tn2_personal_name == null ? {} : {
+          tn2_sender: edits?.tn2_sender ?? prior?.tn2_sender ?? { legal_entity_id: issuer.id, personally: true },
+        }),
+        ...(issuer.is_vat_payer ? { tn2_vat_rate: edits?.tn2_vat_rate ?? prior?.tn2_vat_rate ?? '' } : {}),
+      };
+    },
+    set(value) {
+      if (value && tn2Issuer.value) tn2Edits.value[tn2Issuer.value.id] = value;
+    },
+  });
   const resetTransportTerms = () => {
+    tn2Edits.value = {};
     transportTerms.value = createDefaultTransportTerms();
   };
 
@@ -454,6 +481,7 @@ export const useManagedDocumentWorkspace = (input: ManagedWorkspaceInput) => {
       return 'Подставляем данные оборудования…';
     }
     if (!selectedLegalEntityId.value) return 'Нет юридического лица';
+    if (tn2Terms.value && tn2VatError(tn2Terms.value)) return tn2VatError(tn2Terms.value);
     if (usesOfferBlocks.value) {
       if (offerDefaultsLoading.value) return 'Загружаем типовые условия КП…';
       if (inheritOfferId.value && !offerDefaults.value) return 'Не удалось прочитать условия исходного КП. Проверьте источник или выберите «С нуля».';
@@ -794,7 +822,7 @@ export const useManagedDocumentWorkspace = (input: ManagedWorkspaceInput) => {
     act_terms: documentType.value === 'act' ? actTerms.value : undefined,
     transport_terms: documentType.value === 'ttn1'
       ? serializeTransportTerms(transportTerms.value)
-      : undefined,
+      : tn2Terms.value ?? undefined,
   }));
 
   const customerContextKey = computed(() => JSON.stringify(input.customerContext?.() || null));
@@ -1287,7 +1315,7 @@ export const useManagedDocumentWorkspace = (input: ManagedWorkspaceInput) => {
     templateLoadError,
     versionLoadError,
     loadTemplates,
-    transportTerms,
+    transportTerms, tn2Terms, tn2Issuer, usesTn2Print,
     voidDocument,
     voidReason,
     voidTarget,

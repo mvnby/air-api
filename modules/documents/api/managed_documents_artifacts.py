@@ -741,7 +741,12 @@ def _document_item_from_parts(
             missing_fields=readiness.missing_fields if readiness else [],
             can_issue=False, replacement_conflict=replacement_conflict,
         )
+    meta = (document.render_snapshot or {}).get("meta") or {}
+    transport = (meta.get("draft_parameters") or {}).get("transport_terms") or {}
     return ManagedDocumentItem(
+        tn2_sender=transport.get("tn2_sender"),
+        tn2_vat_rate=transport.get("tn2_vat_rate"),
+        tn2_print_enabled=document.doc_type == "tn2" and meta.get("tn2_print_enabled") is True,
         snapshot_total_amount=statement_values.get("totals.amount"),
         offer_terms=(document.render_snapshot or {}).get("meta", {}).get("offer_terms"),
         offer_details=(document.render_snapshot or {}).get("meta", {}).get("offer_details"),

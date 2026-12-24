@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { OpenAPI } from '../src/client';
-import { openNativeDocumentPreview } from '../src/features/documents/integrations/native-document-preview';
+import { OpenAPI, type ManagedDocumentItem } from '../src/client';
+import { openNativeDocumentPreview, openTn2Print } from '../src/features/documents/integrations/native-document-preview';
 
 const previousOpenApi = {
   BASE: OpenAPI.BASE,
@@ -65,4 +65,25 @@ describe('openNativeDocumentPreview', () => {
     await expect(openNativeDocumentPreview(77)).rejects.toThrow('У черновика нет активного шаблона');
     expect(close).toHaveBeenCalledOnce();
   });
+});
+
+it('prints the original issued TN-2 without regenerating it or selecting a signed copy', async () => {
+  const close = vi.fn();
+  vi.spyOn(window, 'open').mockReturnValue({ opener: null, location: { replace: vi.fn() }, close } as never);
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+    new Response('frozen PDF', { headers: { 'Content-Type': 'application/pdf' } }));
+  URL.createObjectURL = vi.fn().mockReturnValue('blob:tn2');
+  URL.revokeObjectURL = vi.fn();
+  OpenAPI.TOKEN = 'mock';
+  const original = { id: 8, status: 'issued', artifacts: [{ kind: 'signed_pdf', id: 'signed' }, { kind: 'pdf', id: 'issued' }] } as ManagedDocumentItem;
+  const offset = { x: 0, y: 0 };
+  await openTn2Print(original, offset, false);
+  await openTn2Print(original, offset, false);
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(Array(2).fill('/backend/api/manager/document-system/artifacts/issued/download'));
+  expect(fetch.mock.calls[0]?.[1]?.headers).toEqual({ Authorization: 'Bearer mock' });
+  await expect(openTn2Print({ ...original, artifacts: [] }, offset, false)).rejects.toThrow('Нет выпущенного PDF');
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(close).toHaveBeenCalledOnce();
+  await openTn2Print({ ...original, status: 'draft', artifacts: [] }, offset, false);
+  expect(fetch.mock.calls.at(-1)?.[0]).toBe('/backend/api/manager/document-system/documents/8/preview');
 });

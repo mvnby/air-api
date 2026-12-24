@@ -338,6 +338,62 @@ describe('NativeDocumentsWorkspace', () => {
     }));
   });
 
+  it('keeps personal overrides scoped to the sender on a TN-2 stock form and validates VAT', async () => {
+    const service = ManagerDocumentSystemService;
+    const entity = (id: number, name: string | null) => ({
+      id, tenant_id: 1, slug: String(id), display_name: name || 'ООО', is_default: id === 5, requisites: {},
+      entity_type: name == null ? 'company' : 'individual_entrepreneur', is_vat_payer: id === 5,
+      tn2_personal_name: name, status: 'active', created_at: NOW, updated_at: NOW,
+    });
+    vi.mocked(service.listManagerDocumentLegalEntities).mockResolvedValue({
+      items: [entity(5, 'Образцов Д. В.'), entity(6, null), entity(7, '')],
+    });
+    vi.mocked(service.listManagerNativeTemplateVersions).mockResolvedValue({ items: [{
+      id: 101, template_id: 100, version: 2, status: 'active', renderer: 'docx', checksum_sha256: '',
+      placeholder_schema: { fields: ['waybill.tn2_stock_v2'] }, created_at: NOW,
+    }] });
+    vi.spyOn(service, 'getManagerWaybillComposition').mockResolvedValue({
+      source_revision: 'c'.repeat(64), lines: [{ order_product_line_id: 20, product_id: 10, title: 'Комплект',
+        country: '', quantity: 1, unit_price: '500.00', components: null }],
+    });
+    const wrapper = await mountWorkspace(undefined, {
+      ...baseOrder, customer_contract: { ...baseOrder.customer_contract!, legal_entity_id: 5 },
+    });
+    await wrapper.get('[data-testid="native-document-type-tn2"]').trigger('click'); await flushPromises();
+    const issuer = wrapper.get('[data-testid="native-legal-entity"]');
+    const create = wrapper.get('[data-testid="create-native-draft"]');
+    const field = (name: string) => wrapper.get<HTMLInputElement>(`[name="${name}"]`);
+    const toggle = () => wrapper.get('[data-testid="tn2-fields"] input[type=checkbox]');
+    expect(toggle().element).toHaveProperty('checked', true);
+    expect(field('authorized_position').element.value).toBe('—');
+    expect(field('handed_name').element.value).toBe('Образцов Д. В.');
+    await field('authorized_name').setValue('Смирнов В. А.');
+    await field('handed_position').setValue('');
+    await toggle().setValue(false);
+    expect(field('authorized_position').element.value).toBe('');
+    expect(field('authorized_name').element.value).toBe('Смирнов В. А.');
+    await toggle().setValue(true);
+    await issuer.setValue('6'); await flushPromises();
+    expect(wrapper.find('[data-testid="tn2-fields"]').exists()).toBe(false);
+    await issuer.setValue('7'); await flushPromises();
+    expect(field('authorized_name').element.value).toBe('');
+    expect(field('handed_position').element.value).toBe('—');
+    await issuer.setValue('5'); await flushPromises();
+    expect(field('handed_position').element.value).toBe('');
+    expect(field('authorized_name').element.value).toBe('Смирнов В. А.');
+    const vat = wrapper.get('[data-testid="tn2-vat-rate"]');
+    await vat.setValue('100.1');
+    expect(create.attributes('disabled')).toBeDefined();
+    await vat.setValue('20,5');
+    expect(create.attributes('disabled')).toBeUndefined();
+    await create.trigger('click'); await flushPromises();
+    expect(service.createManagerManagedDocumentDraft).toHaveBeenCalledWith(42, expect.objectContaining({
+      legal_entity_id: 5, transport_terms: { tn2_vat_rate: '20.5', tn2_sender: {
+        legal_entity_id: 5, personally: true, authorized_name: 'Смирнов В. А.', handed_position: '',
+      } },
+    }));
+  });
+
   it('prepares a corrected TN-2 without carrying transport details into its payload', async () => {
     const revisionKey = 'd'.repeat(64);
     vi.spyOn(ManagerDocumentSystemService, 'getManagerWaybillComposition').mockResolvedValue({

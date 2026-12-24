@@ -7,6 +7,7 @@ from io import BytesIO
 from pypdf import PdfReader
 from pypdf.errors import PyPdfError
 
+from .tn2_stock import is_stock_v2, stock_files
 from .errors import ManagedDocumentConflictError, ManagedDocumentGenerationError
 from modules.documents.infrastructure.renderers.pdf import PdfConversionError
 
@@ -47,6 +48,12 @@ async def prepare_stock_files(
 ):
     schema = version.placeholder_schema or {}
     fields = set(schema.get("fields") or ())
+    if is_stock_v2(document.doc_type, schema):
+        if editable_source is not None:
+            raise ManagedDocumentConflictError("Для бланка ТН-2 используйте параметры черновика")
+        snapshot = document.render_snapshot
+        values = {**snapshot["values"], "document.issued_on": issued_on.strftime("%d.%m.%Y")}
+        return await asyncio.to_thread(stock_files, {**snapshot, "values": values})
     if document.doc_type not in {"tn2", "ttn1"} or "waybill.preprinted_a4" not in fields:
         return None
     from .editable_draft import DEFERRED_OFFICIAL_FIELDS

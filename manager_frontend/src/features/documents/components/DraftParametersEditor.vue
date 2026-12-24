@@ -7,7 +7,7 @@ import { confirmDialog } from '../../../services/ui-feedback';
 import { readBusinessTerms, type BusinessDocumentTerms } from '../model/business-document-terms';
 import { createDefaultConsumerDocumentTerms, type ConsumerDocumentTerms } from '../model/consumer-document-terms';
 import { createDefaultActTerms, type ActTerms } from '../model/act-terms';
-import { createDefaultTransportTerms, transportTermsError, type TransportTerms } from '../model/transport-terms';
+import { createDefaultTransportTerms, tn2VatError, transportTermsError, type TransportTerms } from '../model/transport-terms';
 import B2BContractTermsPanel from './B2BContractTermsPanel.vue';
 import OfferTermsPanel from './OfferTermsPanel.vue';
 import { offerBlocks, offerTermsError } from '../model/offer-terms';
@@ -16,6 +16,7 @@ import ContractAmendmentFields from './ContractAmendmentFields.vue';
 import ActTermsPanel from './ActTermsPanel.vue';
 import RepairDefectFields from './RepairDefectFields.vue';
 import { repairDefectFormError, repairDefectPayload, type RepairDefectForm } from '../model/repair-defect';
+import Tn2Fields from './Tn2Fields.vue';
 import WaybillCargoFields from './WaybillCargoFields.vue';
 import TransportTermsPanel from './TransportTermsPanel.vue';
 import { installationTermsError, serializeInstallationTerms } from '../model/installation-two-stages';
@@ -73,7 +74,10 @@ const contractError = computed(() => {
   return needsPaymentPreview(terms) ? payments.value.blocked : '';
 });
 const rebuilds = computed(() => Object.keys(changes.value).some((name) => name !== 'issue_date'));
-const transportError = computed(() => form.value?.transport_terms ? transportTermsError(form.value.transport_terms) : '');
+const transportError = computed(() => {
+  const terms = form.value?.transport_terms;
+  return terms ? (props.document.tn2_print_enabled ? tn2VatError(terms) : transportTermsError(terms)) : '';
+});
 const defectError = computed(() => form.value?.repair_defect ? repairDefectFormError(form.value.repair_defect) : '');
 const stageError = computed(() => form.value?.consumer_terms?.installation_two_stages
   ? installationTermsError(form.value.consumer_terms, Math.round(Number(form.value.total_amount) * 100)) : '');
@@ -89,7 +93,8 @@ const load = async () => {
       business_terms: business ? readBusinessTerms(business) : null,
       consumer_terms: response.consumer_terms ? { ...createDefaultConsumerDocumentTerms(), ...response.consumer_terms } : null,
       act_terms: response.act_terms ? { ...createDefaultActTerms(), ...response.act_terms, claims_status: response.act_terms.claims_status as ActTerms['claims_status'] } : null,
-      transport_terms: props.document.doc_type === 'ttn1' ? { ...createDefaultTransportTerms(), ...response.transport_terms } : null,
+      transport_terms: props.document.doc_type === 'ttn1' ? { ...createDefaultTransportTerms(), ...response.transport_terms }
+        : props.document.tn2_print_enabled ? response.transport_terms ?? null : null,
     };
     form.value = loaded;
     baseline.value = structuredClone(loaded);
@@ -210,7 +215,8 @@ const save = async () => {
       <ConsumerDocumentTermsPanel v-if="form.consumer_terms" :order-id="document.order_id" :source-document-id="document.id" :document-type="document.doc_type" :terms="form.consumer_terms" :proposal-total-cents="Math.round(Number(form.total_amount) * 100)" @update-terms="form.consumer_terms = $event" />
       <RepairDefectFields v-if="form.repair_defect" :terms="form.repair_defect" @update-terms="form.repair_defect = $event" />
       <ActTermsPanel v-if="form.act_terms" :terms="form.act_terms" @update-terms="form.act_terms = $event" />
-      <TransportTermsPanel v-if="form.transport_terms" expanded :terms="form.transport_terms" @update-terms="form.transport_terms = $event" />
+      <Tn2Fields v-if="document.tn2_print_enabled && form.transport_terms" v-model="form.transport_terms" :personal-name="form.tn2_personal_name" />
+      <TransportTermsPanel v-else-if="form.transport_terms" expanded :terms="form.transport_terms" @update-terms="form.transport_terms = $event" />
       <div v-if="form.participant_statement" class="mt-3 space-y-3">
         <label class="native-field"><span>Процедура: номер / ссылка</span><input v-model="form.participant_statement.procedure_reference" class="native-input" maxlength="1000" /></label>
         <label class="native-field"><span>Лот</span><input v-model="form.participant_statement.lot" class="native-input" maxlength="500" /></label>
