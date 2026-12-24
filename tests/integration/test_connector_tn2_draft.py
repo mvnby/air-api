@@ -11,8 +11,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import func, select
 
 from core.config import settings
-from models import CustomerContract, OrderDocument, OrderProductLink, OrderStatus, Product
+from models import CustomerContract, DocumentTemplate, OrderDocument, OrderProductLink, OrderStatus, Product
 from models.public_write_idempotency import PublicWriteIdempotency
+from modules.documents.application import NativeTemplateVersionService
+from modules.documents.application.native_template_discovery import discover_native_placeholder_contract
+from scripts.prepare_tn2_stock_v2 import prepare
 from routers.connector_consent_pages import consent_page
 from services.connector_auth_policy import TN2_DRAFT_SCOPE
 from tests.integration.test_connector_mcp_maintenance import call, client_for, grant, success
@@ -37,7 +40,24 @@ async def test_single_product_waybill_through_mcp(db_engine, tmp_path, monkeypat
     monkeypatch.setattr(settings, "SERVICE_ATTACHMENT_STORAGE_PROVIDER", "local")
     monkeypatch.setattr(settings, "SERVICE_ATTACHMENT_LOCAL_DIR", str(tmp_path / "private-documents"))
     async with AsyncSession(db_engine, expire_on_commit=False) as db:
-        _, order, issuer, *_ = await _seed(db, tmp_path, document_type="tn2")
+        scope, order, issuer, storage, _ = await _seed(db, tmp_path, document_type="tn2")
+        calibrated = stage == OrderStatus.NEGOTIATION and basis_field == "base_customer_contract_id"
+        if calibrated:
+            issuer.entity_type = "individual_entrepreneur"
+            issuer.legal_name = "ИП Образцов Дмитрий Викторович"
+            issuer.requisites = {"legal_address": "Минск"}
+            template = await db.scalar(select(DocumentTemplate).where(DocumentTemplate.legal_entity_id == issuer.id))
+            path = tmp_path / "tn2-v2.docx"
+            prepare(path)
+            source_bytes = path.read_bytes()
+            version = await NativeTemplateVersionService.upload_native_docx_version(
+                db, tenant_scope=scope, legal_entity_id=issuer.id, template_id=template.id,
+                filename=path.name, content=source_bytes, storage=storage,
+                placeholder_contract=discover_native_placeholder_contract(source_bytes),
+            )
+            await NativeTemplateVersionService.activate_version(
+                db, tenant_scope=scope, legal_entity_id=issuer.id, template_id=template.id, version_id=version.id,
+            )
         line = await db.scalar(select(OrderProductLink).where(OrderProductLink.order_id == order.id))
         catalog = await db.get(Product, line.product_id)
         catalog.specs = {
@@ -190,6 +210,16 @@ async def test_single_product_waybill_through_mcp(db_engine, tmp_path, monkeypat
             assert getattr(row, basis_field) == basis.id
             unused_basis = "base_document_id" if basis_field == "base_customer_contract_id" else "base_customer_contract_id"
             assert getattr(row, unused_basis) is None
+            values = row.render_snapshot["values"]
+            assert values["document.issued_on"] == "02.06.2026"
+            assert values["basis.date"] == "01.06.2026"
+            assert row.render_snapshot["meta"]["tn2_print_enabled"] == calibrated
+            if calibrated:
+                assert values["waybill.authorized_name"] == values["waybill.handed_name"] == "Образцов Д. В."
+                blob = next(item["resource"]["blob"] for item in preview["content"] if item["type"] == "resource")
+                assert Document(BytesIO(b64decode(blob))).element.xpath("//wp:anchor")
+            else:
+                assert not values["waybill.authorized_name"] and not values["waybill.handed_name"]
             rows = row.render_snapshot["table_rows"]["lines"]
             if shipment:
                 assert row.render_snapshot["meta"]["waybill_composition"]["lines"][0]["components"] == shipment

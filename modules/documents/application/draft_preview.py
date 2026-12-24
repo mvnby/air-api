@@ -14,6 +14,7 @@ from modules.documents.infrastructure.template_source_storage import (
     TemplateSourceStorage,
 )
 
+from .tn2_stock import is_stock_v2, stock_files
 from .waybill_cargo import draft_snapshot_copy
 from .artifact_helpers import build_render_inputs, stored_artifact
 from .customer_readiness import source_customer_readiness
@@ -40,12 +41,11 @@ class ManagedDocumentDraftPreviewService:
         artifact_storage: DocumentArtifactStorage,
         pdf_converter: PdfConverter,
     ) -> tuple[bytes, str]:
-        docx, filename = await cls.render_docx(
+        return await cls._render(
             session, tenant_scope=tenant_scope, document_id=document_id,
             template_storage=template_storage, artifact_storage=artifact_storage,
+            pdf_converter=pdf_converter,
         )
-        pdf = await asyncio.to_thread(pdf_converter.convert_docx, docx, filename=filename)
-        return pdf, filename.removesuffix(".docx") + ".pdf"
 
     @classmethod
     async def render_docx(
@@ -57,6 +57,24 @@ class ManagedDocumentDraftPreviewService:
         template_storage: TemplateSourceStorage,
         artifact_storage: DocumentArtifactStorage,
         expected_revision: str | None = None,
+    ) -> tuple[bytes, str]:
+        return await cls._render(
+            session, tenant_scope=tenant_scope, document_id=document_id,
+            template_storage=template_storage, artifact_storage=artifact_storage,
+            expected_revision=expected_revision,
+        )
+
+    @classmethod
+    async def _render(
+        cls,
+        session: AsyncSession,
+        *,
+        tenant_scope: TenantScope,
+        document_id: int,
+        template_storage: TemplateSourceStorage,
+        artifact_storage: DocumentArtifactStorage,
+        expected_revision: str | None = None,
+        pdf_converter: PdfConverter | None = None,
     ) -> tuple[bytes, str]:
         document = await ManagedDocumentService.get_document(
             session,
@@ -101,6 +119,16 @@ class ManagedDocumentDraftPreviewService:
             document_type=document.doc_type,
             check_party_roles=source_artifact is None,
         )
+        stem = f"draft-{document.internal_reference or document.id}"
+        if is_stock_v2(document.doc_type, schema):
+            if source_artifact is not None:
+                raise ManagedDocumentConflictError("Для бланка ТН-2 используйте параметры черновика")
+            docx, pdf = await asyncio.to_thread(
+                stock_files, document.render_snapshot, pdf_only=pdf_converter is not None
+            )
+            if pdf_converter is not None:
+                return pdf, stem + ".pdf"
+            return docx, stem + ".docx"
         if source_artifact is not None:
             editable = await artifact_storage.read(stored_artifact(source_artifact))
             rendered_docx = finalize_editable_draft(
@@ -128,5 +156,8 @@ class ManagedDocumentDraftPreviewService:
             )
             rendered = await asyncio.to_thread(NativeDocxRenderer().render, render_template, render_context)
             rendered_docx = rendered.content
-        filename = f"draft-{document.internal_reference or document.id}.docx"
+        filename = stem + ".docx"
+        if pdf_converter is not None:
+            pdf = await asyncio.to_thread(pdf_converter.convert_docx, rendered_docx, filename=filename)
+            return pdf, stem + ".pdf"
         return rendered_docx, filename

@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Annotated, Self
 
-from pydantic import ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic.dataclasses import dataclass
 
 
@@ -39,6 +39,23 @@ class TransportOperation:
         return self
 
 
+TN2VatRate = Annotated[str, Field(pattern=r"^(?:100|[0-9]{1,2}(?:\.[0-9]{1,2})?)$")]
+SenderText = Annotated[str, Field(max_length=200)]
+
+
+class TN2Sender(BaseModel):
+    """Null inherits a personal default. An empty string explicitly clears the field."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", str_strip_whitespace=True)
+
+    legal_entity_id: Annotated[int, Field(gt=0)]
+    personally: bool
+    authorized_position: SenderText | None = None
+    authorized_name: SenderText | None = None
+    handed_position: SenderText | None = None
+    handed_name: SenderText | None = None
+
+
 @dataclass(frozen=True)
 class TransportTerms:
     """Transport facts frozen into a native paper waybill draft."""
@@ -54,3 +71,5 @@ class TransportTerms:
     unloading_point: str | None = None
     loading: TransportOperation | None = None
     unloading: TransportOperation | None = None
+    tn2_sender: TN2Sender | None = None
+    tn2_vat_rate: TN2VatRate | None = None

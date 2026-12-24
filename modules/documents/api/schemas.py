@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from modules.documents.domain.transport_terms import FreightPayerUnp, TransportOperation
+from modules.documents.domain.transport_terms import FreightPayerUnp, TN2Sender, TN2VatRate, TransportOperation
 from modules.documents.domain import (
     B2C_NATIVE_DOCUMENT_TYPES,
     BUSINESS_TERMS_DOCUMENT_TYPES,
@@ -130,10 +130,22 @@ class DocumentLegalEntityItem(BaseModel):
     is_vat_payer: bool
     is_default: bool
     requisites: DocumentLegalEntityRequisitesItem
+    tn2_personal_name: str | None = None
     envelope_branding: EnvelopeBranding = Field(default_factory=EnvelopeBranding)
     status: str
     created_at: datetime
     updated_at: datetime
+
+    @model_validator(mode="after")
+    def derive_tn2_personal_name(self):
+        from modules.documents.domain.tn2_sender import personal_name
+
+        details = self.requisites.model_dump()
+        self.tn2_personal_name = personal_name(
+            self.entity_type, self.legal_name, self.display_name,
+            details.get("signer_name") or details.get("director_name"), details.get("signing_mode"),
+        )
+        return self
 
 
 class DocumentLegalEntityListResponse(BaseModel):
@@ -450,6 +462,8 @@ class TransportTermsPayload(BaseModel):
     unloading_point: str | None = Field(default=None, max_length=500)
     loading: TransportOperation | None = None
     unloading: TransportOperation | None = None
+    tn2_sender: TN2Sender | None = None
+    tn2_vat_rate: TN2VatRate | None = None
 
 
 class ConsumerDocumentTermsPayload(BaseModel):
@@ -568,6 +582,9 @@ class ManagedDocumentReadinessResponse(DocumentCustomerReadiness):
 
 
 class ManagedDocumentItem(BaseModel):
+    tn2_sender: TN2Sender | None = None
+    tn2_vat_rate: TN2VatRate | None = None
+    tn2_print_enabled: bool = False
     consumer_terms: ConsumerDocumentTermsPayload | None = None
     offer_terms: SavedOfferTerms | None = None
     offer_details: SavedOfferDetails | None = None

@@ -261,6 +261,12 @@ SCALAR_PLACEHOLDERS: tuple[PlaceholderDescriptor, ...] = (
         for stage, label in (("loading", "Погрузка"), ("unloading", "Разгрузка"))
         for event, description in (("arrived_at", "прибытие"), ("departed_at", "убытие"))
     ),
+    PlaceholderDescriptor("waybill.tn2_stock_v2", "ТН-2 · печать на бланке", "Транспорт"),
+    PlaceholderDescriptor("waybill.vat_rate", "Ставка НДС в ТН-2", "Транспорт"),
+    PlaceholderDescriptor("waybill.authorized_position", "Отпуск разрешил · должность", "Транспорт"),
+    PlaceholderDescriptor("waybill.authorized_name", "Отпуск разрешил · фамилия и инициалы", "Транспорт"),
+    PlaceholderDescriptor("waybill.handed_position", "Сдал грузоотправитель · должность", "Транспорт"),
+    PlaceholderDescriptor("waybill.handed_name", "Сдал грузоотправитель · фамилия и инициалы", "Транспорт"),
     PlaceholderDescriptor("waybill.preprinted_a4", "Контроль одного печатного бланка A4", "Транспорт"),
     PlaceholderDescriptor("waybill.no_vat_total", "Итого накладной для продавца без НДС", "Итоги"),
     PlaceholderDescriptor("totals.weight", "Общая масса", "Итоги"),

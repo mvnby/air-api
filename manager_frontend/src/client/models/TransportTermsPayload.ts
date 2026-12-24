@@ -2,6 +2,7 @@
 /* istanbul ignore file */
 /* tslint:disable */
 /* eslint-disable */
+import type { TN2Sender } from './TN2Sender';
 import type { TransportOperation } from './TransportOperation';
 /**
  * Optional transport facts for printable TN-2/TTN-1 forms.
@@ -18,5 +19,7 @@ export type TransportTermsPayload = {
     unloading_point?: (string | null);
     loading?: (TransportOperation | null);
     unloading?: (TransportOperation | null);
+    tn2_sender?: (TN2Sender | null);
+    tn2_vat_rate?: (string | null);
 };
 

@@ -22,6 +22,7 @@ import { REPAIR_DEFECT_DOCUMENT } from '../model/repair-defect';
 import { CONTRACT_SCENARIOS } from '../model/business-document-terms';
 import { DOCUMENT_ROLE_OPTIONS } from '../model/document-constants';
 import type { DocumentRoleType } from '../model/document-types';
+import { isTn2PrintVersion } from '../model/tn2-print';
 import GoogleDocumentEditorActions from '../components/GoogleDocumentEditorActions.vue';
 import { useGoogleDocumentEditor } from '../composables/use-google-document-editor';
 import type { GoogleDocumentEditTarget } from '../integrations/google-document-editor-api';
@@ -91,7 +92,7 @@ const googleEditor = useGoogleDocumentEditor({
   },
 });
 const googleTarget = (version: NativeTemplateVersionItem): GoogleDocumentEditTarget | null => {
-  if (!props.legalEntityId || !selectedTemplateId.value) return null;
+  if (!props.legalEntityId || !selectedTemplateId.value || isTn2PrintVersion(version)) return null;
   return {
     kind: 'template-version',
     templateId: selectedTemplateId.value,
@@ -454,7 +455,7 @@ const googleBusy = (version: NativeTemplateVersionItem) => {
                   </div>
                   <div class="flex flex-wrap gap-2">
                     <button class="settings-button-secondary" type="button" :disabled="downloadingId === version.id" @click="downloadVersion(version)">Скачать DOCX</button>
-                    <GoogleDocumentEditorActions v-if="googleEditor.connected.value" :session="googleSession(version)" :busy="googleBusy(version)" :editable="googleSession(version)?.can_edit !== false" @open="openGoogleTemplate(version)" @sync="syncGoogleTemplate(version)" />
+                    <GoogleDocumentEditorActions v-if="googleEditor.connected.value && !isTn2PrintVersion(version)" :session="googleSession(version)" :busy="googleBusy(version)" :editable="googleSession(version)?.can_edit !== false" @open="openGoogleTemplate(version)" @sync="syncGoogleTemplate(version)" />
                     <button v-if="version.status !== 'active'" class="settings-button-secondary" type="button" :disabled="activatingId === version.id" @click="activate(version.id)">Сделать активной</button>
                   </div>
                 </div>

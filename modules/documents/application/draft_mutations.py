@@ -41,6 +41,7 @@ from .errors import ManagedDocumentConflictError, ManagedDocumentNotFoundError
 from .external_edit_support import external_edit_lease_is_live
 from .installation_context import staged_template_is_supported
 from .offer_snapshot import require_offer_blocks, save_offer_terms, supports_offer_blocks
+from .tn2_sender import apply_tn2_sender, configure_tn2, snapshot_personal_name
 from .transport_context import build_transport_document_context
 
 
@@ -167,6 +168,7 @@ class ManagedDocumentDraftMutationService:
         )
         return {
             **read_draft_parameters(document),
+            "tn2_personal_name": snapshot_personal_name(document.render_snapshot) if document.doc_type == "tn2" else None,
             "waybill_cargo": cargo_lines(document.render_snapshot) if document.doc_type == "ttn1" else None,
             "revision": draft_revision(document, artifacts),
             "template_version_id": document.template_version_id,
@@ -224,11 +226,13 @@ class ManagedDocumentDraftMutationService:
             changes = {**changes, "consumer_terms": {
                 **(current.get("consumer_terms") or {}), **changes["consumer_terms"],
             }}
-        if document.doc_type == "ttn1" and isinstance(changes.get("transport_terms"), dict):
+        if isinstance(changes.get("transport_terms"), dict):
             # Older clients send only the vehicle fields. Keep newer route facts unless explicitly changed.
             previous = current.get("transport_terms") or {}
             incoming = changes["transport_terms"]
             merged = {**previous, **incoming}
+            if previous.get("tn2_sender"):
+                merged["tn2_sender"] = {**previous["tn2_sender"], **(incoming.get("tn2_sender") or {})}
             if ("freight_payer" in incoming and incoming["freight_payer"] != previous.get("freight_payer")
                     and "freight_payer_unp" not in incoming):
                 merged["freight_payer_unp"] = None
@@ -330,6 +334,8 @@ class ManagedDocumentDraftMutationService:
             values.update(
                 build_transport_document_context(terms["transport_terms"], document_type=document.doc_type).values
             )
+            if document.doc_type == "tn2":
+                apply_tn2_sender(snapshot, json_terms(terms["transport_terms"]))
         if "repair_defect" in changed:
             terms["repair_defect"].update_snapshot(snapshot)
         if "amendment_terms" in changed:
@@ -368,6 +374,7 @@ class ManagedDocumentDraftMutationService:
     ):
         from .customer_readiness import snapshot_customer_readiness
         from .editable_draft import render_editable_draft
+        from .tn2_stock import is_stock_v2, stock_files
         from .lifecycle_service import ManagedDocumentService
 
         document, artifacts = await cls._load(
@@ -409,6 +416,8 @@ class ManagedDocumentDraftMutationService:
                 "Подтвердите замену рабочей копии с ручными правками"
             )
         snapshot = deepcopy(document.render_snapshot)
+        if document.doc_type == "tn2":
+            configure_tn2(snapshot, version)
         if document.doc_type == "offer":
             if snapshot.get("meta", {}).get("offer_terms") is not None:
                 require_offer_blocks(version)
@@ -437,13 +446,16 @@ class ManagedDocumentDraftMutationService:
         if readiness["checked"]:
             snapshot.setdefault("meta", {})["customer_readiness"] = readiness
         # Verify rendering against the frozen facts before detaching a working copy.
-        await asyncio.to_thread(
-            render_editable_draft,
-            template=template,
-            version=version,
-            source=source,
-            snapshot=snapshot,
-        )
+        if is_stock_v2(document.doc_type, version.placeholder_schema):
+            await asyncio.to_thread(stock_files, snapshot, pdf_only=True)
+        else:
+            await asyncio.to_thread(
+                render_editable_draft,
+                template=template,
+                version=version,
+                source=source,
+                snapshot=snapshot,
+            )
         await cls._discard_editable_copies(session, artifacts)
         document.google_edit_url = None
         document.google_file_id = None
