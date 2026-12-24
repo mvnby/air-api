@@ -14,10 +14,7 @@ from modules.documents.domain import (
     PaymentScheduleItem,
     PAYMENT_DUE_EVENTS,
 )
-
-
-class BusinessDocumentContextError(ValueError):
-    pass
+from .payment_schedule import BusinessDocumentContextError, CATEGORY_LABELS, allocate, funding_label
 
 
 def adopt_edited_repair_warranty(saved, terms):
@@ -100,6 +97,7 @@ _PAYMENT_EVENT_LABELS = {
     "before_work": "до начала работ",
     "after_supply": "после поставки",
     "after_work": "после выполнения работ",
+    "after_act": "после подписания акта",
     "after_acceptance": "после приемки",
 }
 
@@ -111,6 +109,7 @@ def build_business_document_context(
     act_terms: ActTerms | None,
     order_additional_conditions: str | None,
     total_amount: Decimal,
+    lines=(),
 ) -> BusinessDocumentContext:
     if document_type in B2C_NATIVE_DOCUMENT_TYPES:
         if terms is not None or act_terms is not None:
@@ -148,16 +147,22 @@ def build_business_document_context(
     is_act = document_type == "act"
     resolved_act = act_terms or ActTerms()
     _validate_warranty(resolved_terms)
-    _validate_schedule(resolved_terms.payment_schedule)
+    if document_type != "contract" and (
+        resolved_terms.payment_mode != "percent" or resolved_terms.funding_source
+        or resolved_terms.payment_profile or resolved_terms.funding_text
+    ):
+        raise BusinessDocumentContextError("Наборы условий и источники финансирования доступны только для договора")
+    _validate_schedule(resolved_terms.payment_schedule, resolved_terms.payment_mode)
+    funding = funding_label(resolved_terms)
     if is_act:
         _validate_act_terms(resolved_act)
     additional_conditions = _additional_conditions(
         resolved_terms, order_additional_conditions
     )
-    payment_amounts = _payment_amounts(
-        resolved_terms.payment_schedule,
-        total_amount,
-    )
+    allocation = allocate(resolved_terms, total_amount, lines)
+    if allocation.error and (resolved_terms.payment_schedule or resolved_terms.payment_mode != "percent"):
+        raise BusinessDocumentContextError(allocation.error)
+    payment_amounts = allocation.amounts
     schedule_rows = _payment_rows(
         resolved_terms.payment_schedule,
         payment_amounts,
@@ -174,7 +179,8 @@ def build_business_document_context(
             "contract.delivery_deadline": _date(resolved_terms.delivery_deadline),
             "contract.performance_deadline": _date(resolved_terms.performance_deadline),
             "contract.additional_conditions": additional_conditions,
-            "payment.summary": _payment_summary(resolved_terms.payment_schedule),
+            "contract.funding_source": funding,
+            "payment.summary": payment_summary(resolved_terms.payment_schedule, payment_amounts),
             "payment.total": _money(total_amount),
             "payment.prepayment_amount": _prepayment_amount(
                 resolved_terms.payment_schedule, payment_amounts
@@ -198,6 +204,7 @@ def build_business_document_context(
                 f"contract.is_{candidate}": scenario == candidate
                 for candidate in CONTRACT_SCENARIOS
             },
+            "contract.has_funding_source": bool(funding),
             "contract.framework": scenario == "framework",
             "contract.has_subject": bool(_text(resolved_terms.subject)),
             "contract.has_additional_conditions": bool(additional_conditions),
@@ -274,13 +281,14 @@ def _validate_warranty(terms: BusinessDocumentTerms) -> None:
         )
 
 
-def _validate_schedule(schedule: tuple[PaymentScheduleItem, ...]) -> None:
+def _validate_schedule(schedule: tuple[PaymentScheduleItem, ...], mode: str) -> None:
     if not schedule:
         return
-    if sum((item.share_percent for item in schedule), Decimal("0")) != Decimal("100"):
+    if mode == "percent" and (any(item.share_percent is None for item in schedule) or
+                              sum((item.share_percent for item in schedule), Decimal("0")) != Decimal("100")):
         raise BusinessDocumentContextError("График оплаты должен составлять ровно 100%")
     for item in schedule:
-        if item.share_percent <= 0 or item.share_percent > 100:
+        if mode == "percent" and not 0 < item.share_percent <= 100:
             raise BusinessDocumentContextError("Доля платежа должна быть от 0 до 100%")
         if item.due_event not in PAYMENT_DUE_EVENTS:
             raise BusinessDocumentContextError("Неизвестный срок оплаты")
@@ -315,7 +323,8 @@ def _payment_rows(
         rows.append(
             {
                 "payment.number": str(number),
-                "payment.share_percent": f"{item.share_percent.normalize():f}",
+                "payment.share_percent": f"{item.share_percent.normalize():f}" if item.share_percent else "",
+                **({"payment.category": CATEGORY_LABELS[item.category]} if item.category else {}),
                 "payment.amount": _money(amount),
                 "payment.due_event": _payment_due_label(item),
                 "payment.due_days": str(item.due_days or ""),
@@ -326,33 +335,14 @@ def _payment_rows(
     return rows
 
 
-def _payment_amounts(
-    schedule: tuple[PaymentScheduleItem, ...], total: Decimal
-) -> tuple[Decimal, ...]:
-    if not schedule:
-        return ()
-    rounded_total = total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    allocated = Decimal("0")
-    amounts: list[Decimal] = []
-    for index, item in enumerate(schedule):
-        if index == len(schedule) - 1:
-            amount = rounded_total - allocated
-        else:
-            amount = (rounded_total * item.share_percent / Decimal("100")).quantize(
-                Decimal("0.01"), rounding=ROUND_HALF_UP
-            )
-            allocated += amount
-        amounts.append(amount)
-    return tuple(amounts)
-
-
-def _payment_summary(schedule: tuple[PaymentScheduleItem, ...]) -> str:
-    if not schedule:
-        return ""
-    return "; ".join(
-        f"{item.share_percent.normalize():f}% {_payment_due_label(item)}"
-        for item in schedule
-    )
+def payment_summary(schedule, amounts) -> str:
+    def stage(item, amount):
+        share = (f"{item.share_percent.normalize():f}%" if item.share_percent is not None
+                 else f"{_money(amount)} BYN")
+        label = f"{CATEGORY_LABELS[item.category]} — " if item.category else ""
+        note = f" ({_text(item.note)})" if _text(item.note) else ""
+        return f"{label}{share} {_payment_due_label(item)}{note}"
+    return "; ".join(stage(item, amount) for item, amount in zip(schedule, amounts, strict=True))
 
 
 def _prepayment_amount(
@@ -396,13 +386,15 @@ def _is_full_prepayment(schedule: tuple[PaymentScheduleItem, ...]) -> bool:
 def _is_equipment_prepayment_balance(schedule: tuple[PaymentScheduleItem, ...]) -> bool:
     return (
         len(schedule) == 2
+        and schedule[0].share_percent is not None
         and schedule[0].due_event == "before_supply"
         and schedule[1].due_event in {"after_work", "after_acceptance"}
     )
 
 
 def _is_postpayment(schedule: tuple[PaymentScheduleItem, ...]) -> bool:
-    return len(schedule) == 1 and schedule[0].due_event in {
+    return len(schedule) == 1 and schedule[0].share_percent is not None and schedule[0].due_event in {
+        "after_act",
         "after_supply",
         "after_work",
         "after_acceptance",
@@ -413,7 +405,7 @@ def _payment_due_label(item: PaymentScheduleItem) -> str:
     event = _PAYMENT_EVENT_LABELS[item.due_event]
     if item.due_days is None:
         return event
-    days = _payment_days_phrase(item.due_days, item.due_day_kind)
+    days = _payment_days_phrase(item.due_days, item.due_day_kind, item.due_event.startswith("before_"))
     if item.due_event.startswith("before_"):
         return f"не позднее чем за {days} до {event.removeprefix('до ')}"
     return f"в течение {days} {event}"
@@ -423,12 +415,14 @@ def _payment_day_kind_label(value: str) -> str:
     return {"banking": "банковские дни", "working": "рабочие дни", "calendar": "календарные дни"}[value]
 
 
-def _payment_days_phrase(value: int, kind: str) -> str:
+def _payment_days_phrase(value: int, kind: str, before: bool) -> str:
     remainder_100 = value % 100
     remainder_10 = value % 10
     if remainder_10 == 1 and remainder_100 != 11:
+        if not before:
+            return f"{value} " + {"banking": "банковского дня", "working": "рабочего дня", "calendar": "календарного дня"}[kind]
         noun = {"banking": "банковский день", "working": "рабочий день", "calendar": "календарный день"}[kind]
-    elif 2 <= remainder_10 <= 4 and not 12 <= remainder_100 <= 14:
+    elif before and 2 <= remainder_10 <= 4 and not 12 <= remainder_100 <= 14:
         noun = {"banking": "банковских дня", "working": "рабочих дня", "calendar": "календарных дня"}[kind]
     else:
         noun = {"banking": "банковских дней", "working": "рабочих дней", "calendar": "календарных дней"}[kind]

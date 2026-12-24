@@ -14,6 +14,7 @@ from modules.documents.domain.party import INDIVIDUAL, INDIVIDUAL_ENTREPRENEUR, 
 from modules.documents.domain.placeholder_catalog import SCALAR_PLACEHOLDERS
 from modules.documents.domain.roles import PARTY_ROLE_DOCUMENT_TYPES
 from modules.documents.infrastructure.renderers import NativeDocxRenderer
+from .contract_payment_template import payment_template_conflict
 from .repair_contract_warranty import CHECK_TEMPLATE, has_repair_warranty, repair_warranty_projection
 from .context_builder import DocumentContextBuilder
 from .waybill_paper import check_waybill_tax_profile
@@ -62,7 +63,7 @@ def _checks_customer_fields(snapshot, document_type):
 
 
 def snapshot_customer_readiness(
-    snapshot: dict, *, source: bytes, document_type: str
+    snapshot: dict, *, source: bytes, document_type: str, for_render: bool = False
 ) -> dict:
     if not _checks_customer_fields(snapshot, document_type):
         return {"checked": False, "missing_fields": [], "can_issue": True}
@@ -88,9 +89,11 @@ def snapshot_customer_readiness(
         )
     entity = values.get("customer.entity_type")
     mode = values.get("customer.signing_mode")
-    effective = NativeDocxRenderer().discover_active_placeholders(
-        source, snapshot.get("conditions") or {}
-    )
+    conditions = snapshot.get("conditions") or {}
+    if document_type == "contract":
+        conditions = {"contract.has_funding_source": False, **conditions}
+    counts, paragraphs = NativeDocxRenderer().inspect_active_content(source, conditions)
+    effective = set(counts)
     applicable = set(checked_fields)
     if entity == INDIVIDUAL:
         applicable -= {
@@ -129,6 +132,11 @@ def snapshot_customer_readiness(
                 continue
             if not customer_fact_present(values.get(field)):
                 missing.append({"field": field, "label": LABELS[field], "critical": field.startswith("basis.")})
+    if document_type == "contract":
+        if conflict := payment_template_conflict(snapshot, counts, paragraphs):
+            if for_render:
+                raise ManagedDocumentConflictError(conflict)
+            return {"checked": True, "missing_fields": missing, "can_issue": False, "issue_blocked_reason": conflict}
     if has_repair_warranty(snapshot) and repair_warranty_projection(source) is None:
         return {"checked": True, "missing_fields": missing, "can_issue": False, "issue_blocked_reason": CHECK_TEMPLATE}
     return {
@@ -203,13 +211,12 @@ async def check_selection_readiness(
     if order is None:
         raise ManagedDocumentNotFoundError("Заказ не найден")
     replacement_snapshot = None
-    repair_source = None
-    if (selection.document_type == "contract" and selection.business_terms
-            and selection.business_terms.contract_scenario == "repair" and replaces_document_id is not None):
-        repair_source = await ManagedDocumentService.get_document(
+    contract_source = None
+    if selection.document_type == "contract" and replaces_document_id is not None:
+        contract_source = await ManagedDocumentService.get_document(
             session, tenant_scope=tenant_scope, document_id=replaces_document_id,
         )
-        if repair_source.order_id != selection.order_id or repair_source.doc_type != "contract":
+        if contract_source.order_id != selection.order_id or contract_source.doc_type != "contract":
             raise ManagedDocumentNotFoundError("Заменяемый договор не найден в заказе")
     if selection.document_type == "contract_amendment" and replaces_document_id is not None:
         from .contract_amendments import build_snapshot
@@ -264,7 +271,7 @@ async def check_selection_readiness(
                 raise ManagedDocumentNotFoundError("Заменяемое КП не найдено в заказе")
             replacement_snapshot = await replacement_offer_snapshot(session, tenant_scope, target, selection, version)
     snapshot = replacement_snapshot or await DocumentContextBuilder.build(
-        session, replacement_source=repair_source,
+        session, replacement_source=contract_source,
         tenant_scope=tenant_scope,
         selection=selection,
         template=template,
@@ -292,7 +299,7 @@ async def check_saved_document_readiness(
     conflict = await check_replacement_conflict(session, tenant_scope=tenant_scope, draft=document)
     if conflict is not None:
         return {"checked": False, "missing_fields": [], "can_issue": False, "replacement_conflict": conflict}
-    if check_offer_source and document.status == "draft" and document.doc_type == "offer":
+    if check_offer_source and document.status == "draft" and document.doc_type in {"offer", "contract"}:
         try:
             await validate_draft_source_context(session, document)
         except ManagedDocumentConflictError as exc:

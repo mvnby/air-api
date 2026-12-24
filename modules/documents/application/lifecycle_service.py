@@ -196,7 +196,7 @@ class ManagedDocumentService:
         template_storage: TemplateSourceStorage | None = None,
         commit: bool = True,
     ) -> OrderDocument:
-        if selection.document_type == "offer" or replaces_document_id is not None:
+        if selection.document_type in {"offer", "contract"} or replaces_document_id is not None:
             # Use the same order-first locks as issue, void and draft disposition.
             await session.execute(select(Order.id).where(
                 Order.id == selection.order_id, Order.tenant_id == tenant_scope.tenant_id,
@@ -259,7 +259,7 @@ class ManagedDocumentService:
                 from .draft_parameters import draft_revision
                 artifacts = await cls._artifacts(session, tenant_scope.tenant_id, replacement_source.id)
                 if draft_revision(replacement_source, artifacts) != expected_document_revision:
-                    raise ManagedDocumentConflictError("Исходное КП изменилось. Откройте текущую редакцию")
+                    raise ManagedDocumentConflictError("Исходный документ изменился. Откройте текущую редакцию")
 
         if replacement_source is not None and selection.document_type in B2C_NATIVE_DOCUMENT_TYPES:
             from .consumer_replacement import consumer_replacement_snapshot
@@ -284,10 +284,19 @@ class ManagedDocumentService:
                 template_version=version,
                 template_storage=template_storage,
             )
+        if (selection.document_type == "contract" and selection.business_terms.payment_mode != "percent"
+                and snapshot["meta"].get("proposal_id") and not expected_proposal_version):
+            raise ManagedDocumentConflictError("Проверьте суммы в предпросмотре и передайте версию предложения")
         if expected_proposal_version is not None:
             from services.order_proposal_version import proposal_version
             proposal_id = snapshot["meta"].get("proposal_id")
-            if proposal_id is None or await proposal_version(session, selection.order_id, proposal_id) != expected_proposal_version:
+            if selection.document_type == "contract":
+                from .payment_schedule import payment_version
+                current = payment_version(snapshot["meta"].get("contract_proposal_version"),
+                                          selection.business_terms.payment_mode, snapshot["meta"]["payment_lines"])
+            else:
+                current = await proposal_version(session, selection.order_id, proposal_id) if proposal_id else None
+            if current != expected_proposal_version:
                 raise ManagedDocumentConflictError("Предложение изменилось. Откройте текущий состав и цены")
         readiness = await source_customer_readiness(
             snapshot,

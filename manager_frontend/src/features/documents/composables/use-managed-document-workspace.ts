@@ -1,3 +1,4 @@
+import { useContractPayments, needsPaymentPreview } from './use-contract-payments';
 import { newAmendmentTerms, amendmentTermsError } from '../model/contract-amendment';
 import type { AmendmentBasisItem } from '../../../client';
 import { computed, onScopeDispose, ref, watch } from 'vue';
@@ -38,6 +39,7 @@ import {
 } from '../model/installation-two-stages';
 import {
   createDefaultBusinessDocumentTerms,
+  readBusinessTerms,
   businessTermsValidationError,
   isBusinessTermsDocumentType,
   serializeBusinessTerms,
@@ -119,10 +121,15 @@ export const useManagedDocumentWorkspace = (input: ManagedWorkspaceInput) => {
   const consumerTerms = ref<ConsumerDocumentTerms>(createDefaultConsumerDocumentTerms());
   const replacementConsumerBaseline = ref<ConsumerDocumentTerms | null>(null);
   const replacementTotalCents = ref<number | null>(null);
+  const replacementContractRevision = ref<string | null>(null);
   const replacementProposalId = ref<number | null>(null);
   const consumerProposalTotalCents = computed(() => replacesDocumentId.value && replacementTotalCents.value !== null
     ? replacementTotalCents.value : input.proposalTotalCents(documentType.value));
   const businessTerms = ref<BusinessDocumentTerms>(createDefaultBusinessDocumentTerms());
+  const contractProposalId = computed(() => (replacesDocumentId.value && replacementProposalId.value) || input.proposalId());
+  const contractPayments = useContractPayments(() => documentType.value === 'contract' ? {
+    orderId: input.orderId(), proposalId: contractProposalId.value, terms: businessTerms.value,
+  } : null);
   const offerProfile = ref<string | null>('');
   const inheritOfferId = ref<number | null>(null);
   const activeTemplateVersionId = computed(() => templateVersions.value.find(item => item.status === 'active')?.id || null);
@@ -404,8 +411,10 @@ export const useManagedDocumentWorkspace = (input: ManagedWorkspaceInput) => {
       }
     }
   };
+  let contractSchedule: BusinessDocumentTerms | null = null;
   const resetBusinessTerms = (applyDefaults = true) => {
     commercialDefaultsRequestId += 1;
+    contractSchedule = null;
     businessTerms.value = createDefaultBusinessDocumentTerms(input.workflowType());
     if (applyDefaults && documentType.value === 'contract' && businessTerms.value.contract_scenario === 'repair') {
       businessTerms.value = { ...businessTerms.value, ...repairWarrantyFields(businessTerms.value, true) };
@@ -463,6 +472,9 @@ export const useManagedDocumentWorkspace = (input: ManagedWorkspaceInput) => {
       : '';
     if (businessTermsError) {
       return businessTermsError;
+    }
+    if (documentType.value === 'contract' && needsPaymentPreview(businessTerms.value) && contractPayments.value.blocked) {
+      return contractPayments.value.blocked;
     }
     if (documentType.value === 'act') {
       const actTermsError = actTermsValidationError(actTerms.value);
@@ -640,6 +652,15 @@ export const useManagedDocumentWorkspace = (input: ManagedWorkspaceInput) => {
     if (loadedWorkspaceOrderId === input.orderId()) void loadCommercialDefaults();
   }, { flush: 'sync' });
   watch(documentType, (type, previous) => {
+    if (previous === 'contract' && needsPaymentPreview(businessTerms.value)) {
+      contractSchedule = businessTerms.value;
+      businessTerms.value = { ...businessTerms.value, payment_profile: null, payment_mode: 'percent',
+        funding_source: null, funding_text: null, payment_schedule: commercialDefaultsBaseline.payment_schedule };
+    } else if (type === 'contract' && contractSchedule) {
+      const { payment_profile, payment_mode, funding_source, funding_text, payment_schedule } = contractSchedule;
+      businessTerms.value = { ...businessTerms.value, payment_profile, payment_mode, funding_source, funding_text, payment_schedule };
+      contractSchedule = null;
+    }
     if (!replacesDocumentId.value && (type === 'contract' || previous === 'contract') && businessTerms.value.contract_scenario === 'repair') {
       businessTerms.value = { ...businessTerms.value, ...repairWarrantyFields(businessTerms.value, type === 'contract') };
     }
@@ -723,7 +744,8 @@ export const useManagedDocumentWorkspace = (input: ManagedWorkspaceInput) => {
     issue_date: issueDate.value,
     issue_city: issueCity.value.trim() || null,
     template_id: selectedTemplateId.value,
-    proposal_id: replacesDocumentId.value && (isConsumerDocumentType(documentType.value) || usesOfferBlocks.value)
+    proposal_id: documentType.value === 'contract' ? contractProposalId.value
+      : replacesDocumentId.value && (isConsumerDocumentType(documentType.value) || usesOfferBlocks.value)
       ? replacementProposalId.value : input.proposalId() || null,
     business_role: documentType.value === 'invoice' ? businessRole.value : null,
     document_role_type: ['contract', 'invoice', 'act', 'offer'].includes(documentType.value) ? documentRoleType.value : null,
@@ -732,8 +754,10 @@ export const useManagedDocumentWorkspace = (input: ManagedWorkspaceInput) => {
     base_document_id: documentType.value === 'contract_amendment' ? amendmentBasisId.value : baseDocumentId.value,
     base_customer_contract_id: baseCustomerContractId.value,
     replaces_document_id: replacesDocumentId.value,
-    expected_document_revision: usesOfferBlocks.value && replacesDocumentId.value
-      ? documents.value.find((item) => item.id === replacesDocumentId.value)?.revision : undefined,
+    expected_document_revision: documentType.value === 'contract' && replacesDocumentId.value
+      ? replacementContractRevision.value || undefined
+      : usesOfferBlocks.value && replacesDocumentId.value
+        ? documents.value.find((item) => item.id === replacesDocumentId.value)?.revision : undefined,
     consumer_term_overrides: isConsumerDocumentType(documentType.value) && replacesDocumentId.value && replacementConsumerBaseline.value
       ? [...new Set([
         ...(Object.keys(consumerTerms.value) as (keyof ConsumerDocumentTerms)[])
@@ -810,7 +834,8 @@ export const useManagedDocumentWorkspace = (input: ManagedWorkspaceInput) => {
       const siteIds = payload.document_type === 'act' ? [...(input.completionSiteIds?.() || [])] : [];
       const contextKey = JSON.stringify({ payload, customer: customerContextKey.value });
       let allowIncompleteCustomer = false;
-      let proposalVersion: string | undefined;
+      let proposalVersion = payload.document_type === 'contract' && !contractPayments.value.blocked
+        ? contractPayments.value.data?.proposal_version || undefined : undefined;
       if (checksCustomerTemplate(payload.document_type)) {
         const readiness = await ManagerDocumentSystemService.checkManagerManagedDocumentReadiness(orderId, payload);
         if (!isCurrent()) return;
@@ -819,6 +844,7 @@ export const useManagedDocumentWorkspace = (input: ManagedWorkspaceInput) => {
           return;
         }
         customerReadiness.value = readiness;
+        if (payload.document_type === 'contract' && readiness.issue_blocked_reason) throw new Error(readiness.issue_blocked_reason);
         if (payload.document_type !== 'contract_amendment' && !isConsumerDocumentType(payload.document_type) && !customerFieldsAllowIssue(readiness)) throw new Error('Не удалось подтвердить готовность документа');
         allowIncompleteCustomer = !readiness.can_issue;
         if (payload.offer_terms && !payload.replaces_document_id) proposalVersion = readiness.proposal_version || undefined;
@@ -1086,6 +1112,7 @@ export const useManagedDocumentWorkspace = (input: ManagedWorkspaceInput) => {
 
   const cancelReplacement = () => {
     if (!replacesDocumentId.value) return;
+    if (documentType.value === 'contract') resetBusinessTerms();
     replacesDocumentId.value = null;
     replacementTotalCents.value = null;
     replacementProposalId.value = null;
@@ -1121,6 +1148,10 @@ export const useManagedDocumentWorkspace = (input: ManagedWorkspaceInput) => {
       || String(legalEntities.value.find((item) => item.id === selectedLegalEntityId.value)?.requisites.city || '').trim();
     replacesDocumentId.value = document.id;
     resetBusinessTerms(false);
+    if (document.doc_type === 'contract' && document.business_terms) {
+      businessTerms.value = readBusinessTerms(document.business_terms);
+    }
+    replacementContractRevision.value = document.doc_type === 'contract' ? document.revision ?? null : null;
     replacementProposalId.value = document.proposal_id || null;
     replacementTotalCents.value = document.snapshot_total_amount == null ? null : Math.round(Number(document.snapshot_total_amount) * 100);
     if (isConsumerDocumentType(document.doc_type) && document.consumer_terms) {
@@ -1196,6 +1227,7 @@ export const useManagedDocumentWorkspace = (input: ManagedWorkspaceInput) => {
     businessRole,
     documentRoleType,
     businessTerms,
+    contractPayments,
     usesOfferBlocks,
     inheritOfferId,
     inheritableOffers,

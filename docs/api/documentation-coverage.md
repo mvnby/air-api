@@ -33,8 +33,8 @@ tenant/storefront, явный выбор, неизменяемая исходн�
 [подпись/повторы витрины](../storefront-context-contract.md),
 [бот](../bot-service-boundary.md), [OAuth/MCP](../chatgpt-connector.md).
 
-[Точная инвентаризация](operation-inventory.json) содержит **787 операций**.
-Из них 783 используют пути `/api/*` и 3 относятся к well-known OAuth discovery.
+[Точная инвентаризация](operation-inventory.json) содержит **788 операций**.
+Из них 785 используют пути `/api/*` и 3 относятся к well-known OAuth discovery.
 Строка включает метод и
 полный путь, operation ID, наличие description в исходном baseline и номер
 этапа проверки; записи сгруппированы по фактическому исходному файлу endpoint.

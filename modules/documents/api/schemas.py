@@ -568,6 +568,7 @@ class ManagedDocumentReadinessResponse(DocumentCustomerReadiness):
 
 
 class ManagedDocumentItem(BaseModel):
+    business_terms: BusinessDocumentTermsPayload | None = None
     consumer_terms: ConsumerDocumentTermsPayload | None = None
     offer_terms: SavedOfferTerms | None = None
     offer_details: SavedOfferDetails | None = None

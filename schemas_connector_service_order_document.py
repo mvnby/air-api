@@ -45,6 +45,27 @@ class ServiceOrderContractPrepareInput(WriteInput):
         return self
 
 
+class ContractPaymentPreviewInput(ConnectorInput):
+    order_id: int = Field(gt=0)
+    proposal_id: int = Field(gt=0)
+    document_id: int | None = Field(default=None, gt=0)
+    refresh_proposal: bool = False
+    business_terms: BusinessDocumentTermsPayload = Field(default_factory=BusinessDocumentTermsPayload)
+
+
+class ServiceOrderContractUpdateInput(WriteInput):
+    document_id: int = Field(gt=0)
+    expected_document_revision: str = Field(pattern="^[a-f0-9]{64}$")
+    expected_version: str | None = Field(
+        default=None, pattern="^[a-f0-9]{64}$",
+        description="Only to refresh lines and prices, pass the proposal version from a reviewed live preview.",
+    )
+    business_terms: BusinessDocumentTermsPayload = Field(
+        default_factory=BusinessDocumentTermsPayload,
+        description="Only changed fields. A changed schedule replaces all stages. Omit for a reviewed price refresh.",
+    )
+
+
 class ServiceOrderContractReadInput(ConnectorInput):
     document_id: int = Field(gt=0)
 
@@ -90,6 +111,9 @@ class ServiceOrderContractResult(BaseModel):
     vat_label: str
     manager_url: str
     payment_terms: str | None = None
+    business_terms: BusinessDocumentTermsPayload | None = None
+    payer_name: str | None = None
+    funding_label: str | None = None
     consumer_terms: ConsumerDocumentTermsPayload | None = None
     equipment_id: int | None = None
     document_revision: str

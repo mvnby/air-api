@@ -1002,6 +1002,7 @@ defineExpose({
             v-else-if="isBusinessTermsDocument"
             :document-type="workspace.documentType.value"
             :terms="workspace.businessTerms.value"
+            :payments="workspace.contractPayments.value"
             :order-conditions="order.additional_conditions"
             @update-terms="workspace.businessTerms.value = $event"
           />
@@ -1020,6 +1021,8 @@ defineExpose({
             @update-terms="workspace.transportTerms.value = $event"
           />
           </template>
+          <p v-if="workspace.documentType.value === 'contract' && workspace.customerReadiness.value?.issue_blocked_reason"
+            role="alert" class="kitlane-hint mt-3" data-state="error">{{ workspace.customerReadiness.value.issue_blocked_reason }}</p>
           <p v-if="!waybillTemplateState && draftBlockedReason && !workspace.hasInstallationTwoStagesError.value" class="mt-3 text-xs font-semibold text-amber-700 dark:text-amber-300" data-testid="native-draft-blocked-reason">{{ draftBlockedReason }}. <button v-if="canManageDocumentSettings && !selectionError && workspace.documentType.value !== 'contract_amendment'" class="underline" type="button" @click="openSettings">Исправить в настройках</button></p>
           <div class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4 dark:border-slate-700">
             <span v-if="!waybillTemplateState" class="text-xs text-slate-500">{{ workspace.documentType.value === 'ttn1' ? 'В черновике укажите грузовые места и массу по строкам.' : 'Черновик можно проверить до присвоения номера.' }}</span>

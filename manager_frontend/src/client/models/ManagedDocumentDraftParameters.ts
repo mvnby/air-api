@@ -30,6 +30,7 @@ export type ManagedDocumentDraftParameters = {
     revision: string;
     template_version_id: number;
     has_editable_copy: boolean;
+    proposal_version?: (string | null);
     total_amount: string;
     order_conditions?: (string | null);
 };

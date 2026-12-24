@@ -106,8 +106,10 @@ async def update_draft_parameters(
     Pass template_version_id alone with the revision to apply an active DOCX version of
     the same template. This keeps frozen facts, rechecks requirements and uses the same
     explicit working-copy reset. Unavailable template storage returns 503.
-    Consumer terms merge explicitly provided fields with saved facts. Other term groups
-    replace their saved group. Issued/reserved/closed drafts and stale revisions
+    Consumer and contract business terms merge explicit fields into saved facts.
+    Replace a schedule as a whole with its payment_mode. To refresh contract lines,
+    send business_terms with expected_proposal_version from the live payment preview.
+    Other term groups replace their saved group. Issued/reserved/closed drafts and stale revisions
     return 409, missing documents 404, incompatible terms 400. Requires Manager access.
     A quote's offer_terms merge by block. offer_refresh applies the reviewed live facts
     after verifying the proposal, draft and refresh versions.

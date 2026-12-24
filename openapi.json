@@ -18030,7 +18030,7 @@
           "manager-document-system"
         ],
         "summary": "Update Draft Parameters",
-        "description": "Save parameters on the same tenant/storefront-scoped draft without reserving a number.\n\nexpected_revision prevents overwriting a concurrent edit. A date-only update preserves\nmanual DOCX edits; other changes require reset_editable_copy when a working copy exists.\nConfirmed reset detaches old editor sessions; the next editor open creates a new copy.\nPass template_version_id alone with the revision to apply an active DOCX version of\nthe same template. This keeps frozen facts, rechecks requirements and uses the same\nexplicit working-copy reset. Unavailable template storage returns 503.\nConsumer terms merge explicitly provided fields with saved facts. Other term groups\nreplace their saved group. Issued/reserved/closed drafts and stale revisions\nreturn 409, missing documents 404, incompatible terms 400. Requires Manager access.\nA quote's offer_terms merge by block. offer_refresh applies the reviewed live facts\nafter verifying the proposal, draft and refresh versions.",
+        "description": "Save parameters on the same tenant/storefront-scoped draft without reserving a number.\n\nexpected_revision prevents overwriting a concurrent edit. A date-only update preserves\nmanual DOCX edits; other changes require reset_editable_copy when a working copy exists.\nConfirmed reset detaches old editor sessions; the next editor open creates a new copy.\nPass template_version_id alone with the revision to apply an active DOCX version of\nthe same template. This keeps frozen facts, rechecks requirements and uses the same\nexplicit working-copy reset. Unavailable template storage returns 503.\nConsumer and contract business terms merge explicit fields into saved facts.\nReplace a schedule as a whole with its payment_mode. To refresh contract lines,\nsend business_terms with expected_proposal_version from the live payment preview.\nOther term groups replace their saved group. Issued/reserved/closed drafts and stale revisions\nreturn 409, missing documents 404, incompatible terms 400. Requires Manager access.\nA quote's offer_terms merge by block. offer_refresh applies the reviewed live facts\nafter verifying the proposal, draft and refresh versions.",
         "operationId": "update_manager_managed_document_draft_parameters",
         "security": [
           {
@@ -21189,6 +21189,64 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DocumentCustomerReadiness"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/manager/document-system/orders/{order_id}/documents/payment-preview": {
+      "post": {
+        "tags": [
+          "manager-document-system"
+        ],
+        "summary": "Preview Manager Contract Payments",
+        "description": "Preview B2B contract terms without changing the order, draft or editable copy.\n\nA draft uses frozen lines unless refresh_proposal is explicitly selected. Pass\nthe returned proposal version on refresh. Incomplete allocations return an\nerror and the unallocated balance. Manager access and scoped order required.",
+        "operationId": "preview_manager_contract_payments",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Order Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContractPaymentRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractPaymentPreview"
                 }
               }
             }
@@ -57256,6 +57314,62 @@
             ],
             "title": "Contract Scenario"
           },
+          "payment_mode": {
+            "type": "string",
+            "enum": [
+              "percent",
+              "fixed",
+              "category"
+            ],
+            "title": "Payment Mode",
+            "default": "percent"
+          },
+          "payment_profile": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "budget_postpay",
+                  "prepay",
+                  "postpay",
+                  "mixed",
+                  "supply_installation"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Profile"
+          },
+          "funding_source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "own",
+                  "republican_budget",
+                  "manual"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Funding Source"
+          },
+          "funding_text": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Funding Text"
+          },
           "subject": {
             "anyOf": [
               {
@@ -57397,6 +57511,62 @@
               }
             ],
             "title": "Contract Scenario"
+          },
+          "payment_mode": {
+            "type": "string",
+            "enum": [
+              "percent",
+              "fixed",
+              "category"
+            ],
+            "title": "Payment Mode",
+            "default": "percent"
+          },
+          "payment_profile": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "budget_postpay",
+                  "prepay",
+                  "postpay",
+                  "mixed",
+                  "supply_installation"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Profile"
+          },
+          "funding_source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "own",
+                  "republican_budget",
+                  "manual"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Funding Source"
+          },
+          "funding_text": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Funding Text"
           },
           "subject": {
             "anyOf": [
@@ -61438,6 +61608,189 @@
           "works"
         ],
         "title": "ContractAmendmentTerms"
+      },
+      "ContractPaymentLine": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "amount": {
+            "type": "string",
+            "title": "Amount"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "category",
+          "amount"
+        ],
+        "title": "ContractPaymentLine"
+      },
+      "ContractPaymentPreview": {
+        "properties": {
+          "total": {
+            "type": "string",
+            "title": "Total"
+          },
+          "remaining": {
+            "type": "string",
+            "title": "Remaining"
+          },
+          "amounts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Amounts"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/ContractPaymentLine"
+            },
+            "type": "array",
+            "title": "Lines"
+          },
+          "proposal_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposal Version"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "profiles": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/BusinessDocumentTermsPayload-Output"
+            },
+            "type": "object",
+            "title": "Profiles"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "payer_name": {
+            "type": "string",
+            "title": "Payer Name"
+          },
+          "funding_label": {
+            "type": "string",
+            "title": "Funding Label"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total",
+          "remaining",
+          "amounts",
+          "lines",
+          "proposal_version",
+          "error",
+          "profiles",
+          "summary",
+          "payer_name",
+          "funding_label"
+        ],
+        "title": "ContractPaymentPreview"
+      },
+      "ContractPaymentRequest": {
+        "properties": {
+          "proposal_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposal Id"
+          },
+          "document_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Id"
+          },
+          "refresh_proposal": {
+            "type": "boolean",
+            "title": "Refresh Proposal",
+            "default": false
+          },
+          "business_terms": {
+            "$ref": "#/components/schemas/BusinessDocumentTermsPayload-Input"
+          },
+          "scope_service_line_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Scope Service Line Ids"
+          },
+          "scope_service_line_quantities": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Scope Service Line Quantities"
+          },
+          "scope_product_line_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope Product Line Ids"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ContractPaymentRequest"
       },
       "ContractReviewJobResponse": {
         "properties": {
@@ -75080,6 +75433,18 @@
       },
       "ManagedDocumentDraftParameterUpdate": {
         "properties": {
+          "expected_proposal_version": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Proposal Version"
+          },
           "expected_revision": {
             "type": "string",
             "pattern": "^[a-f0-9]{64}$",
@@ -75381,6 +75746,17 @@
           "has_editable_copy": {
             "type": "boolean",
             "title": "Has Editable Copy"
+          },
+          "proposal_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposal Version"
           },
           "total_amount": {
             "type": "string",
@@ -75774,6 +76150,16 @@
       },
       "ManagedDocumentItem": {
         "properties": {
+          "business_terms": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BusinessDocumentTermsPayload-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "consumer_terms": {
             "anyOf": [
               {
@@ -107079,6 +107465,47 @@
       },
       "PaymentScheduleItemPayload-Input": {
         "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,14}|(?=[\\d.]{1,17}0*$)\\d{0,14}\\.\\d{0,2}0*$)"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "equipment",
+                  "materials",
+                  "work"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "line_ids": {
+            "items": {
+              "type": "string",
+              "pattern": "^(product|service):[1-9][0-9]*$"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "title": "Line Ids"
+          },
           "share_percent": {
             "anyOf": [
               {
@@ -107089,13 +107516,16 @@
               {
                 "type": "string",
                 "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,3}|(?=[\\d.]{1,6}0*$)\\d{0,3}\\.\\d{0,2}0*$)"
+              },
+              {
+                "type": "null"
               }
             ],
             "title": "Share Percent"
           },
           "due_event": {
             "type": "string",
-            "pattern": "^(after_acceptance|after_supply|after_work|before_supply|before_work)$",
+            "pattern": "^(after_acceptance|after_act|after_supply|after_work|before_supply|before_work)$",
             "title": "Due Event"
           },
           "due_days": {
@@ -107133,21 +107563,64 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "share_percent",
           "due_event"
         ],
         "title": "PaymentScheduleItemPayload"
       },
       "PaymentScheduleItemPayload-Output": {
         "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,14}|(?=[\\d.]{1,17}0*$)\\d{0,14}\\.\\d{0,2}0*$)"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "equipment",
+                  "materials",
+                  "work"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "line_ids": {
+            "items": {
+              "type": "string",
+              "pattern": "^(product|service):[1-9][0-9]*$"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "title": "Line Ids"
+          },
           "share_percent": {
-            "type": "string",
-            "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,3}|(?=[\\d.]{1,6}0*$)\\d{0,3}\\.\\d{0,2}0*$)",
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,3}|(?=[\\d.]{1,6}0*$)\\d{0,3}\\.\\d{0,2}0*$)"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Share Percent"
           },
           "due_event": {
             "type": "string",
-            "pattern": "^(after_acceptance|after_supply|after_work|before_supply|before_work)$",
+            "pattern": "^(after_acceptance|after_act|after_supply|after_work|before_supply|before_work)$",
             "title": "Due Event"
           },
           "due_days": {
@@ -107185,7 +107658,6 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "share_percent",
           "due_event"
         ],
         "title": "PaymentScheduleItemPayload"

@@ -11,6 +11,7 @@ from services.order_proposal_version import proposal_version
 from services.order_sales_context_version import sales_order_context_version
 
 from .errors import ManagedDocumentConflictError
+from .payment_schedule import has_contract_payment_selection
 from .offer_snapshot import offer_customer_version
 
 
@@ -79,14 +80,19 @@ async def validate_draft_source_context(session, document):
         if source.proposal_version is not None and source.stale:
             raise ManagedDocumentConflictError(source.issue_block)
         return
+    contract_version = meta.get("contract_proposal_version")
+    business = (meta.get("draft_parameters") or {}).get("business_terms") or {}
+    check_contract = document.doc_type == "contract" and contract_version and has_contract_payment_selection(business)
     connector_version = meta.get("connector_proposal_version")
     inherits_consumer_snapshot = (
         document.doc_type in B2C_NATIVE_DOCUMENT_TYPES
         and document.replaces_document_id is not None
     )
-    if connector_version is not None and not inherits_consumer_snapshot:
+    if check_contract or (connector_version is not None and not inherits_consumer_snapshot):
         current_version = await proposal_version(session, document.order_id, document.proposal_id)
-        if connector_version != current_version:
+        if check_contract and contract_version != current_version:
+            raise ManagedDocumentConflictError("Предложение изменилось. Обновите состав и график договора")
+        if connector_version is not None and connector_version != current_version:
             raise ManagedDocumentConflictError(
                 "Предложение изменилось после подготовки документа. Создайте новый черновик по актуальным строкам."
             )

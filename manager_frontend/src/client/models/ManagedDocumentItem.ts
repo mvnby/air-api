@@ -2,6 +2,7 @@
 /* istanbul ignore file */
 /* tslint:disable */
 /* eslint-disable */
+import type { BusinessDocumentTermsPayload_Output } from './BusinessDocumentTermsPayload_Output';
 import type { ConsumerDocumentTermsPayload } from './ConsumerDocumentTermsPayload';
 import type { ContractAmendmentTerms_Output } from './ContractAmendmentTerms_Output';
 import type { DocumentCustomerReadiness } from './DocumentCustomerReadiness';
@@ -13,6 +14,7 @@ import type { SavedOfferDetails } from './SavedOfferDetails';
 import type { SavedOfferTerms } from './SavedOfferTerms';
 import type { WaybillComposition_Output } from './WaybillComposition_Output';
 export type ManagedDocumentItem = {
+    business_terms?: (BusinessDocumentTermsPayload_Output | null);
     consumer_terms?: (ConsumerDocumentTermsPayload | null);
     offer_terms?: (SavedOfferTerms | null);
     offer_details?: (SavedOfferDetails | null);

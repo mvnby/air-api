@@ -183,6 +183,7 @@ SCALAR_PLACEHOLDERS: tuple[PlaceholderDescriptor, ...] = (
     PlaceholderDescriptor("proposal.name", "Название предложения", "Предложение"),
     PlaceholderDescriptor("contract.scenario", "Сценарий договора (код)", "Договор"),
     PlaceholderDescriptor("contract.scenario_label", "Сценарий договора", "Договор"),
+    PlaceholderDescriptor("contract.funding_source", "Источник финансирования", "Договор"),
     PlaceholderDescriptor("contract.subject", "Предмет договора", "Договор"),
     PlaceholderDescriptor("contract.valid_until", "Срок действия договора", "Договор"),
     PlaceholderDescriptor("contract.delivery_deadline", "Срок поставки", "Договор"),
@@ -365,6 +366,7 @@ CONDITIONAL_FLAGS += (
     ConditionDescriptor("contract.framework", "Рамочный договор", "Договор"),
     *(ConditionDescriptor(f"offer.has_{name}", label, "Коммерческое предложение") for name, label in OFFER_BLOCKS.items()),
     ConditionDescriptor("offer.has_equipment", "Указано оборудование заказчика", "Коммерческое предложение"),
+    ConditionDescriptor("contract.has_funding_source", "Указан источник финансирования", "Договор"),
     ConditionDescriptor("contract.has_subject", "Указан предмет договора", "Договор"),
     ConditionDescriptor(
         "contract.has_additional_conditions", "Есть дополнительные условия", "Договор"
@@ -440,6 +442,7 @@ LINE_ROW_PLACEHOLDERS: tuple[PlaceholderDescriptor, ...] = (
 )
 
 PAYMENT_SCHEDULE_ROW_PLACEHOLDERS: tuple[PlaceholderDescriptor, ...] = (
+    PlaceholderDescriptor("payment.category", "Категория платежа", "График оплаты"),
     PlaceholderDescriptor("payment.number", "Номер платежа", "График оплаты"),
     PlaceholderDescriptor("payment.share_percent", "Доля, %", "График оплаты"),
     PlaceholderDescriptor("payment.amount", "Сумма", "График оплаты"),

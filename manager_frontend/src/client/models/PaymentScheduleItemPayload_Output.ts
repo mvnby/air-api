@@ -3,7 +3,10 @@
 /* tslint:disable */
 /* eslint-disable */
 export type PaymentScheduleItemPayload_Output = {
-    share_percent: string;
+    amount?: (string | null);
+    category?: ('equipment' | 'materials' | 'work' | null);
+    line_ids?: Array<string>;
+    share_percent?: (string | null);
     due_event: string;
     due_days?: (number | null);
     due_day_kind?: string;

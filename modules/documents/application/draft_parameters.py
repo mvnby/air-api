@@ -118,6 +118,7 @@ def _schedule(snapshot):
         "до начала работ": "before_work",
         "после поставки": "after_supply",
         "после выполнения работ": "after_work",
+        "после подписания акта": "after_act",
         "после приемки": "after_acceptance",
     }
     days = {"календар": "calendar", "банковск": "banking", "рабоч": "working"}
@@ -165,11 +166,11 @@ def read_draft_parameters(document) -> dict:
         result.update(offer_terms=deepcopy(meta.get("offer_terms")),
                       offer_details=deepcopy(meta.get("offer_details")))
     if document.doc_type in BUSINESS_TERMS_DOCUMENT_TYPES:
-        terms = _fields(values, BUSINESS_FIELDS)
-        terms.update(
-            additional_conditions_overridden=True, payment_schedule=_schedule(snapshot)
-        )
-        result["business_terms"] = saved.get("business_terms") or terms
+        result["business_terms"] = saved.get("business_terms") or {
+            **_fields(values, BUSINESS_FIELDS),
+            "additional_conditions_overridden": True,
+            "payment_schedule": _schedule(snapshot),
+        }
     if document.doc_type in B2C_NATIVE_DOCUMENT_TYPES:
         terms = _fields(values, CONSUMER_FIELDS)
         for name in (

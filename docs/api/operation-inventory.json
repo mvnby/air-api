@@ -259,6 +259,7 @@
     ],
     "modules/documents/api/managed_document_readiness.py": [
       ["GET /api/manager/document-system/documents/{document_id}/readiness", "get_manager_managed_document_readiness", false, 7],
+      ["POST /api/manager/document-system/orders/{order_id}/documents/payment-preview", "preview_manager_contract_payments", false, 7],
       ["POST /api/manager/document-system/orders/{order_id}/documents/readiness", "check_manager_managed_document_readiness", false, 7]
     ],
     "modules/documents/api/managed_document_lifecycle.py": [
