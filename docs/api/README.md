@@ -8,6 +8,7 @@
 | Потребитель | Поверхность | Доступ и основной контракт |
 | --- | --- | --- |
 | Публичная витрина `mvnby/mvn-web` | Прежде всего `/api/v1/*`: каталог, контент, обращения, заказ | Контекст витрины задаёт доверенный серверный запрос; условия подписи и пять исключений описаны в [контракте витрины](../storefront-context-contract.md#protected-public-surfaces). Это не произвольный API для записи от имени tenant. |
+| Google Merchant Center | Публичный GET без подписи и выбора витрины. Только [товары MVN.by](../google-merchant.md). |
 | Manager UI и авторизованный сотрудник | `/api/manager/*`, вход через `/login/*` | JWT/cookie, живое членство в tenant, роль и права конкретной операции; см. [авторизацию](authentication.md#manager). |
 | Кабинет монтажника | `/api/installer/*`, общий вход через `/login/*` | Реальное членство выбранной компании/сайта, явное назначение для карточки работы, личная финансовая история. См. [контракт кабинета](../installer-workspace.md), [деньги клиентов](../worker-money.md) и [вознаграждения](../worker-pay.md). |
 | Сервис штатного Telegram-бота | `/api/internal/bot/v1/*` | Выделенный `BOT_API_TOKEN`, затем проверка сотрудника в бизнес-операциях; см. [границу бота](../bot-service-boundary.md#ownership). Это не пользовательский или партнёрский токен. |
@@ -34,6 +35,7 @@
 | Назначенные монтажнику работы | `/api/installer/*`, `/api/manager/orders/*/installer-workspace` | [installer_workspace.py](../../routers/installer_workspace.py), [manager_installer_workspace.py](../../routers/manager_installer_workspace.py), [границы кабинета](../installer-workspace.md) |
 | Клиентские деньги у монтажников | `/api/installer/money*`, `/api/installer/works/*/collections`, `/api/manager/worker-money*` | [worker_money.py](../../routers/worker_money.py), [получение и передача компании](../worker-money.md) |
 | Оплата труда монтажников | `/api/installer/pay`, `/api/manager/worker-pay*`, `/api/manager/orders/*/worker-pay*` | [worker_pay.py](../../routers/worker_pay.py), [начисления, выплаты и зачёты](../worker-pay.md) |
+| Google Merchant | `GET /api/v1/feeds/google-merchant.xml` | [Маршрут](../../routers/api_google_merchant.py), [правила экспорта](../google-merchant.md) |
 | Публичный каталог и характеристики | `GET /api/v1/products`, `GET /api/v1/catalog/sitemap`, `GET /api/v1/filters/config`, `/api/v1/specs/*` | [api_products.py](../../routers/api_products.py), [схемы товаров](../../schemas.py), [таксономия](../catalog/feature-taxonomy-guide.md), [код модели и номинальный класс](../catalog/public-product-identity.md) |
 | Управление каталогом и характеристиками | `/api/manager/catalog-management/*`, `/api/manager/products/*`, `/api/manager/features/*` | [manager_catalog_management.py](../../routers/manager_catalog_management.py), [manager_features.py](../../routers/manager_features.py), [рабочая область](../catalog-management-workspace.md) |
 | Контент и подборки | `/api/v1/content/*`, `/api/manager/product-collections/*` | [api_content.py](../../routers/api_content.py), [manager_product_collections.py](../../routers/manager_product_collections.py), [контракт подборок](../product-collections.md) |
