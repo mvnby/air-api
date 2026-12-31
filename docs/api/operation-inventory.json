@@ -9,6 +9,7 @@
     "reviewed_stage"
   ],
   "review_stages": {
+    "55": "Canonical MVN installation dates and reviewed examples, Manager preview and versioned publication. Reviewed 2027-01-01 for #1410",
     "54": "Public MVN.by Google Merchant feed. Canonical products, verified photos, no partner selection or diagnostics. Reviewed 2026-12-31 for #1408",
     "53": "Private persistent tender studies, draft revision, owner-only inbox and card summaries, repeat and download guards. Reviewed 2026-12-21 for #1395",
     "52": "System owner Goszakupki mail invitation preview, original download and scoped evidence job start and read. Reviewed 2026-12-21",
@@ -313,6 +314,7 @@
       ["GET /api/v1/catalog/revision", "get_catalog_revision", false, 1]
     ],
     "routers/api_content.py": [
+      ["GET /api/v1/content/installation-showcase", "get_public_installation_showcase_api_v1_content_installation_showcase_get", false, 55],
       ["GET /api/v1/config", "get_config", true, 1],
       ["GET /api/v1/content/articles", "get_articles_api_v1_content_articles_get", true, 1],
       ["GET /api/v1/content/articles/{slug}", "get_article_api_v1_content_articles__slug__get", true, 1],
@@ -1058,6 +1060,9 @@
       ["POST /api/manager/staff", "create_manager_staff", false, 3]
     ],
     "routers/manager_storefront_settings.py": [
+      ["GET /api/manager/storefront-settings/installation-showcase/orders/{order_id}", "preview_manager_installation_act", false, 55],
+      ["PUT /api/manager/storefront-settings/installation-showcase", "update_manager_installation_showcase", false, 55],
+      ["GET /api/manager/storefront-settings/installation-showcase", "get_manager_installation_showcase", false, 55],
       ["GET /api/manager/storefront-settings", "get_manager_storefront_settings", false, 3],
       ["GET /api/manager/storefront-settings/brand", "get_manager_storefront_brand", false, 3],
       ["POST /api/manager/storefront-settings/logo", "upload_manager_storefront_logo", false, 3],
