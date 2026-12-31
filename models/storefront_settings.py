@@ -33,3 +33,19 @@ class StorefrontSettings(SQLModel, table=True):
     services: list[dict[str, Any]] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
     version: int = Field(default=1, sa_column=Column(Integer, nullable=False))
     updated_at: datetime = Field(default_factory=utc_now, sa_column=Column(DateTime(timezone=True), nullable=False))
+
+
+class InstallationShowcase(SQLModel, table=True):
+    """Owner declarations, never returned as the public read model."""
+
+    __tablename__ = "installation_showcase"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["storefront_id", "tenant_id"],
+            ["storefront.id", "storefront.tenant_id"],
+            name="fk_installation_showcase_scope",
+        ),
+    )
+    storefront_id: int = Field(primary_key=True, sa_column_kwargs={"autoincrement": False})
+    tenant_id: int
+    publication: dict[str, Any] = Field(sa_column=Column(JSON, nullable=False))

@@ -4553,6 +4553,29 @@
         }
       }
     },
+    "/api/v1/content/installation-showcase": {
+      "get": {
+        "tags": [
+          "api",
+          "api"
+        ],
+        "summary": "Get Public Installation Showcase",
+        "description": "Read owner-approved installation dates and historical examples for canonical MVN.\nDates exclude calendar conflicts and are not reservations. Prices cover works only in BYN.\nOther storefronts and unpublished configurations return empty lists. Do not cache.\nAccess and scope: [storefront authentication](https://github.com/mvnby/air-api/blob/main/docs/storefront-context-contract.md#resolution-and-compatibility).",
+        "operationId": "get_public_installation_showcase_api_v1_content_installation_showcase_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicInstallationShowcase"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/leads/contact": {
       "post": {
         "tags": [
@@ -36601,6 +36624,128 @@
         ]
       }
     },
+    "/api/manager/storefront-settings/installation-showcase": {
+      "get": {
+        "tags": [
+          "manager-storefront-settings"
+        ],
+        "summary": "Get Installation Showcase",
+        "description": "Read approved work examples and the next 30 Minsk dates including calendar conflicts.\nOnly owners/admins of the canonical MVN storefront can manage this publication.\nThe read does not create appointments or modify orders.",
+        "operationId": "get_manager_installation_showcase",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstallationPublicationState"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "manager-storefront-settings"
+        ],
+        "summary": "Update Installation Showcase",
+        "description": "Replace the canonical MVN publication as owner/admin. Dates must be in the next 30\nMinsk days. Each photo requires confirmation of completion, matching signed act and\npermission to publish its date and service price. Omission withdraws a publication.\nStale version, newly busy dates or changed act return 409. No appointment is created.",
+        "operationId": "update_manager_installation_showcase",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstallationPublication"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstallationPublicationState"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/api/manager/storefront-settings/installation-showcase/orders/{order_id}": {
+      "get": {
+        "tags": [
+          "manager-storefront-settings"
+        ],
+        "summary": "Preview Installation Act",
+        "description": "Preview an eligible closed order's installation act for the canonical MVN owner/admin.\nReturns the act date and service amount in BYN. Missing or ineligible orders return 404.\nThis does not publish the act or change its status.",
+        "operationId": "preview_manager_installation_act",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Order Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActPreview"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/manager/tender-market": {
       "get": {
         "tags": [
@@ -46418,6 +46563,40 @@
         ],
         "title": "AcceptedProductLine"
       },
+      "ActPreview": {
+        "properties": {
+          "order_id": {
+            "type": "integer",
+            "maximum": 2147483647.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Order Id"
+          },
+          "document_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Document Id"
+          },
+          "completed_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Completed On"
+          },
+          "price_byn": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Price Byn"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "order_id",
+          "document_id",
+          "completed_on",
+          "price_byn"
+        ],
+        "title": "ActPreview"
+      },
       "ActTermsPayload": {
         "properties": {
           "result_text": {
@@ -46917,6 +47096,56 @@
           "status"
         ],
         "title": "AnalyzedTenderFile"
+      },
+      "ApprovedInstallation": {
+        "properties": {
+          "order_id": {
+            "type": "integer",
+            "maximum": 2147483647.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Order Id"
+          },
+          "document_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Document Id"
+          },
+          "completed_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Completed On"
+          },
+          "price_byn": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Price Byn"
+          },
+          "example": {
+            "type": "string",
+            "enum": [
+              "haier-indoor",
+              "suspended-ceiling-indoor",
+              "kinghome-outdoor"
+            ],
+            "title": "Example"
+          },
+          "confirmed": {
+            "type": "boolean",
+            "const": true,
+            "title": "Confirmed"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "order_id",
+          "document_id",
+          "completed_on",
+          "price_byn",
+          "example",
+          "confirmed"
+        ],
+        "title": "ApprovedInstallation"
       },
       "ArticleResponse": {
         "properties": {
@@ -70354,6 +70583,107 @@
           "capabilities"
         ],
         "title": "InstallationPricingConfigResponse"
+      },
+      "InstallationPublication": {
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Version"
+          },
+          "dates": {
+            "items": {
+              "type": "string",
+              "format": "date"
+            },
+            "type": "array",
+            "maxItems": 30,
+            "title": "Dates"
+          },
+          "cases": {
+            "items": {
+              "$ref": "#/components/schemas/ApprovedInstallation"
+            },
+            "type": "array",
+            "maxItems": 3,
+            "title": "Cases"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "version",
+          "dates",
+          "cases"
+        ],
+        "title": "InstallationPublication"
+      },
+      "InstallationPublicationState": {
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Version"
+          },
+          "dates": {
+            "items": {
+              "type": "string",
+              "format": "date"
+            },
+            "type": "array",
+            "maxItems": 30,
+            "title": "Dates"
+          },
+          "cases": {
+            "items": {
+              "$ref": "#/components/schemas/ApprovedInstallation"
+            },
+            "type": "array",
+            "maxItems": 3,
+            "title": "Cases"
+          },
+          "today": {
+            "type": "string",
+            "format": "date",
+            "title": "Today"
+          },
+          "busy": {
+            "items": {
+              "type": "string",
+              "format": "date"
+            },
+            "type": "array",
+            "title": "Busy"
+          },
+          "hidden_examples": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "haier-indoor",
+                "suspended-ceiling-indoor",
+                "kinghome-outdoor"
+              ]
+            },
+            "type": "array",
+            "title": "Hidden Examples"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "version",
+          "dates",
+          "cases",
+          "today",
+          "busy",
+          "hidden_examples",
+          "enabled"
+        ],
+        "title": "InstallationPublicationState"
       },
       "InstallationPublishResponse": {
         "properties": {
@@ -113233,6 +113563,60 @@
           "expected_order_total"
         ],
         "title": "PublicInstallationAcceptance"
+      },
+      "PublicInstallationExample": {
+        "properties": {
+          "example": {
+            "type": "string",
+            "enum": [
+              "haier-indoor",
+              "suspended-ceiling-indoor",
+              "kinghome-outdoor"
+            ],
+            "title": "Example"
+          },
+          "completed_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Completed On"
+          },
+          "price_byn": {
+            "type": "number",
+            "title": "Price Byn"
+          }
+        },
+        "type": "object",
+        "required": [
+          "example",
+          "completed_on",
+          "price_byn"
+        ],
+        "title": "PublicInstallationExample"
+      },
+      "PublicInstallationShowcase": {
+        "properties": {
+          "dates": {
+            "items": {
+              "type": "string",
+              "format": "date"
+            },
+            "type": "array",
+            "title": "Dates"
+          },
+          "cases": {
+            "items": {
+              "$ref": "#/components/schemas/PublicInstallationExample"
+            },
+            "type": "array",
+            "title": "Cases"
+          }
+        },
+        "type": "object",
+        "required": [
+          "dates",
+          "cases"
+        ],
+        "title": "PublicInstallationShowcase"
       },
       "PublicOrderPriceChangedDetail": {
         "properties": {
