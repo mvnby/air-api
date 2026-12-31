@@ -6547,6 +6547,29 @@
         }
       }
     },
+    "/api/v1/feeds/google-merchant.xml": {
+      "get": {
+        "tags": [
+          "api",
+          "api"
+        ],
+        "summary": "Get Google Merchant Feed",
+        "description": "Public MVN.by equipment RSS. No tenant selection, credentials or diagnostics.",
+        "operationId": "get_google_merchant_feed",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/xml": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/feeds/yandex-business.yml": {
       "get": {
         "tags": [

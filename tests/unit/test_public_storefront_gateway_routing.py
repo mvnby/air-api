@@ -13,6 +13,7 @@ from routers.api_products import router as products_router
 
 _INTENTIONALLY_OPEN_V1_ROUTES = {
     ("/api/v1/address-suggest", frozenset({"GET"})),
+    ("/api/v1/feeds/google-merchant.xml", frozenset({"GET"})),
     ("/api/v1/feeds/yandex-business.yml", frozenset({"GET"})),
     ("/api/v1/proxy/bank", frozenset({"GET"})),
     ("/api/v1/proxy/egr", frozenset({"GET"})),
