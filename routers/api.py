@@ -15,6 +15,7 @@ from routers.api_proxy import router as proxy_router
 from routers.api_storefront import router as storefront_router
 from routers.api_storefront_settings import router as storefront_settings_router
 from routers.api_service_pricing import router as service_pricing_router
+from routers.api_google_merchant import router as google_merchant_router
 from routers.api_yandex_business import router as yandex_business_router
 from routers.api_multi_split import router as multi_split_router
 
@@ -31,6 +32,7 @@ router.include_router(product_collections_router)
 router.include_router(storefront_router)
 router.include_router(storefront_settings_router)
 router.include_router(service_pricing_router)
+router.include_router(google_merchant_router)
 router.include_router(yandex_business_router)
 router.include_router(multi_split_router)
 

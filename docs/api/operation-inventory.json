@@ -9,6 +9,7 @@
     "reviewed_stage"
   ],
   "review_stages": {
+    "54": "Public MVN.by Google Merchant feed. Canonical products, verified photos, no partner selection or diagnostics. Reviewed 2026-12-31 for #1408",
     "53": "Private persistent tender studies, draft revision, owner-only inbox and card summaries, repeat and download guards. Reviewed 2026-12-21 for #1395",
     "52": "System owner Goszakupki mail invitation preview, original download and scoped evidence job start and read. Reviewed 2026-12-21",
     "51": "Owner-only manual bank expense categories, concurrent changes, category filters, totals and accounting CSV. Reviewed 2026-12-12",
@@ -327,6 +328,9 @@
       ["POST /api/v1/leads/installation-estimate", "create_installation_estimate_lead", false, 1],
       ["POST /api/v1/leads/product-availability", "create_product_availability_lead", false, 1],
       ["POST /api/v1/leads/repair-diagnostic", "create_repair_diagnostic_lead", false, 1]
+    ],
+    "routers/api_google_merchant.py": [
+      ["GET /api/v1/feeds/google-merchant.xml", "get_google_merchant_feed", false, 54]
     ],
     "routers/api_multi_split.py": [
       ["GET /api/v1/multi-split/options", "list_public_multi_split_options", false, 1],

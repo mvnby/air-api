@@ -443,8 +443,9 @@ The gateway is attached to storefront context, catalog/revision/spec/filter,
 content/config/collection reads, public Lead adapters and public Order checkout.
 It is not attached to Manager, internal bot, system or health/readiness
 boundaries. The only intentionally open `/api/v1` routes are the exact `GET`
-endpoints for EGR proxy, bank proxy, address suggestions and Yandex Business
-feed; an app-level route inventory test rejects any new unclassified route.
+endpoints for EGR proxy, bank proxy, address suggestions, the Yandex Business
+feed and [Google Merchant RSS](google-merchant.md). The latter always reads the
+canonical MVN catalog and accepts no partner selector. An app-level route inventory test rejects any new unclassified route.
 
 ## Production canary and rollback
 

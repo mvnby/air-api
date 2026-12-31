@@ -6,6 +6,7 @@ from __future__ import annotations
 INTENTIONALLY_OPEN_PUBLIC_V1_REQUESTS = frozenset(
     {
         ("GET", "/api/v1/address-suggest"),
+        ("GET", "/api/v1/feeds/google-merchant.xml"),
         ("GET", "/api/v1/feeds/yandex-business.yml"),
         ("GET", "/api/v1/proxy/bank"),
         ("GET", "/api/v1/proxy/egr"),
