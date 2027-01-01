@@ -25,6 +25,7 @@ from models import (
 )
 from models.common import CustomerType
 from services.analytics_connection_service import AnalyticsCredentialCipher
+from services.dashboard_overview_service import DASHBOARD_TIMEZONE
 
 
 async def _create_tenant(
@@ -200,7 +201,7 @@ async def test_dashboard_overview_requires_auth_and_isolates_exact_storefront_sc
         tenant_id=int(tenant_b.id),
         username="overview-owner-b",
     )
-    now = datetime.now()
+    now = datetime.now(DASHBOARD_TIMEZONE).replace(tzinfo=None)
     lead_a = Lead(
         tenant_id=1,
         storefront_id=1,
