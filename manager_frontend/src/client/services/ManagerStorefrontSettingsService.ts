@@ -2,7 +2,10 @@
 /* istanbul ignore file */
 /* tslint:disable */
 /* eslint-disable */
+import type { ActPreview } from '../models/ActPreview';
 import type { Body_upload_manager_storefront_logo } from '../models/Body_upload_manager_storefront_logo';
+import type { InstallationPublication } from '../models/InstallationPublication';
+import type { InstallationPublicationState } from '../models/InstallationPublicationState';
 import type { ManagerMediaAssetUploadResponse } from '../models/ManagerMediaAssetUploadResponse';
 import type { StorefrontBrandResponse } from '../models/StorefrontBrandResponse';
 import type { StorefrontSettingsPayload } from '../models/StorefrontSettingsPayload';
@@ -86,6 +89,66 @@ export class ManagerStorefrontSettingsService {
             url: '/api/manager/storefront-settings',
             body: requestBody,
             mediaType: 'application/json',
+            errors: {
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Get Installation Showcase
+     * Read approved work examples and the next 30 Minsk dates including calendar conflicts.
+     * Only owners/admins of the canonical MVN storefront can manage this publication.
+     * The read does not create appointments or modify orders.
+     * @returns InstallationPublicationState Successful Response
+     * @throws ApiError
+     */
+    public static getManagerInstallationShowcase(): CancelablePromise<InstallationPublicationState> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/api/manager/storefront-settings/installation-showcase',
+        });
+    }
+    /**
+     * Update Installation Showcase
+     * Replace the canonical MVN publication as owner/admin. Dates must be in the next 30
+     * Minsk days. Each photo requires confirmation of completion, matching signed act and
+     * permission to publish its date and service price. Omission withdraws a publication.
+     * Stale version, newly busy dates or changed act return 409. No appointment is created.
+     * @param requestBody
+     * @returns InstallationPublicationState Successful Response
+     * @throws ApiError
+     */
+    public static updateManagerInstallationShowcase(
+        requestBody: InstallationPublication,
+    ): CancelablePromise<InstallationPublicationState> {
+        return __request(OpenAPI, {
+            method: 'PUT',
+            url: '/api/manager/storefront-settings/installation-showcase',
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                422: `Validation Error`,
+            },
+        });
+    }
+    /**
+     * Preview Installation Act
+     * Preview an eligible closed order's installation act for the canonical MVN owner/admin.
+     * Returns the act date and service amount in BYN. Missing or ineligible orders return 404.
+     * This does not publish the act or change its status.
+     * @param orderId
+     * @returns ActPreview Successful Response
+     * @throws ApiError
+     */
+    public static previewManagerInstallationAct(
+        orderId: number,
+    ): CancelablePromise<ActPreview> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/api/manager/storefront-settings/installation-showcase/orders/{order_id}',
+            path: {
+                'order_id': orderId,
+            },
             errors: {
                 422: `Validation Error`,
             },

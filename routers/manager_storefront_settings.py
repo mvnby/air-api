@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Path, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_session
@@ -7,6 +7,8 @@ from schemas import ManagerMediaAssetUploadResponse
 from schemas_storefront_settings import StorefrontBrandResponse, StorefrontSettingsPayload, StorefrontSettingsResponse
 from services.storefront_settings_service import StorefrontSettingsService
 from services.media_library_service import MediaLibraryService
+from schemas_installation_showcase import ActPreview, InstallationPublication, InstallationPublicationState
+from services import installation_showcase
 from routers import manager_operation_ids as operation_ids
 
 
@@ -98,4 +100,41 @@ async def update_storefront_settings(
         payload=payload,
         actor_username=auth.username,
         actor_staff_user_id=auth.staff_user_id,
+    )
+
+
+@router.get("/installation-showcase", response_model=InstallationPublicationState,
+            operation_id=operation_ids.GET_MANAGER_INSTALLATION_SHOWCASE)
+async def get_installation_showcase(session: AsyncSession = Depends(get_session),
+                                    auth: AuthenticatedUser = Depends(require_owner_access)):
+    """Read approved work examples and the next 30 Minsk dates including calendar conflicts.
+    Only owners/admins of the canonical MVN storefront can manage this publication.
+    The read does not create appointments or modify orders.
+    """
+    return await installation_showcase.settings(session, auth.tenant_scope())
+
+
+@router.get("/installation-showcase/orders/{order_id}", response_model=ActPreview,
+            operation_id=operation_ids.PREVIEW_MANAGER_INSTALLATION_ACT)
+async def preview_installation_act(order_id: int = Path(ge=1, le=2147483647), session: AsyncSession = Depends(get_session),
+                                   auth: AuthenticatedUser = Depends(require_owner_access)):
+    """Preview an eligible closed order's installation act for the canonical MVN owner/admin.
+    Returns the act date and service amount in BYN. Missing or ineligible orders return 404.
+    This does not publish the act or change its status.
+    """
+    return await installation_showcase.preview(session, auth.tenant_scope(), order_id)
+
+
+@router.put("/installation-showcase", response_model=InstallationPublicationState,
+            operation_id=operation_ids.UPDATE_MANAGER_INSTALLATION_SHOWCASE)
+async def update_installation_showcase(payload: InstallationPublication,
+                                       session: AsyncSession = Depends(get_session),
+                                       auth: AuthenticatedUser = Depends(require_owner_access)):
+    """Replace the canonical MVN publication as owner/admin. Dates must be in the next 30
+    Minsk days. Each photo requires confirmation of completion, matching signed act and
+    permission to publish its date and service price. Omission withdraws a publication.
+    Stale version, newly busy dates or changed act return 409. No appointment is created.
+    """
+    return await installation_showcase.save(
+        session, auth.tenant_scope(), payload, username=auth.username, staff_user_id=auth.staff_user_id,
     )

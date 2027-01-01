@@ -14,6 +14,8 @@ from schemas import (
     PublicSeriesPageResponse,
     ServiceResponse,
 )
+from schemas_installation_showcase import PublicInstallationShowcase
+from services.installation_showcase import public_showcase
 from services.article_service import ArticleService
 from services.content_api_service import ContentApiService
 from services.installation_service import InstallationService
@@ -239,3 +241,18 @@ async def get_global_config(
         session,
         tenant_scope=tenant_scope,
     )
+
+
+@router.get("/v1/content/installation-showcase", response_model=PublicInstallationShowcase)
+async def get_public_installation_showcase(
+    response: Response,
+    session: AsyncSession = Depends(get_session),
+    tenant_scope: TenantScope = Depends(get_public_tenant_scope),
+):
+    """Read owner-approved installation dates and historical examples for canonical MVN.
+    Dates exclude calendar conflicts and are not reservations. Prices cover works only in BYN.
+    Other storefronts and unpublished configurations return empty lists. Do not cache.
+    Access and scope: [storefront authentication](https://github.com/mvnby/air-api/blob/main/docs/storefront-context-contract.md#resolution-and-compatibility).
+    """
+    response.headers.update(private_storefront_response_headers())
+    return await public_showcase(session, tenant_scope)

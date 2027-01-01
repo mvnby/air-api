@@ -2616,6 +2616,7 @@ async def test_manager_customer_reconciliation_excludes_lost_split_allocation(as
             title="Акт 1",
             total_amount=500,
             created_at=datetime(2026, 7, 1),
+            contract_date=datetime(2026, 7, 1),
         ),
         Order(
             tenant_id=1,
@@ -2626,6 +2627,7 @@ async def test_manager_customer_reconciliation_excludes_lost_split_allocation(as
             title="Акт 2",
             total_amount=880,
             created_at=datetime(2026, 7, 2),
+            contract_date=datetime(2026, 7, 2),
         ),
         Order(
             tenant_id=1,
@@ -2636,6 +2638,7 @@ async def test_manager_customer_reconciliation_excludes_lost_split_allocation(as
             title="Отказ",
             total_amount=20,
             created_at=datetime(2026, 7, 3),
+            contract_date=datetime(2026, 7, 3),
         ),
     ]
     db.add_all(orders)

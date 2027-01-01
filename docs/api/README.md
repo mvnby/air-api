@@ -40,6 +40,7 @@
 | Управление каталогом и характеристиками | `/api/manager/catalog-management/*`, `/api/manager/products/*`, `/api/manager/features/*` | [manager_catalog_management.py](../../routers/manager_catalog_management.py), [manager_features.py](../../routers/manager_features.py), [рабочая область](../catalog-management-workspace.md) |
 | Контент и подборки | `/api/v1/content/*`, `/api/manager/product-collections/*` | [api_content.py](../../routers/api_content.py), [manager_product_collections.py](../../routers/manager_product_collections.py), [контракт подборок](../product-collections.md) |
 | Медиа и галерея | `/api/manager/media/assets/*`, `/api/manager/gallery/*` | [manager_media_library.py](../../routers/manager_media_library.py), [manager_media_gallery.py](../../routers/manager_media_gallery.py), [публикация медиа](../catalog-media-publication.md) |
+| Даты и примеры монтажа | [Публикация на mvn.by](#даты-и-примеры-монтажа-на-mvnby), [публичная витрина](../../routers/api_content.py), [управление в Kitlane](../../routers/manager_storefront_settings.py) |
 | Услуги и цены монтажа | `/api/v1/service-pricing/*`, `/api/manager/installation-rates/*`, `/api/manager/service-catalog/*` | [api_service_pricing.py](../../routers/api_service_pricing.py), [manager_installation_rates.py](../../routers/manager_installation_rates.py), [контракт сметы](../installation-estimate-contract.md) |
 | Себестоимость материалов | `/api/manager/installation-materials/*` | [маршруты](../../routers/manager_installation_materials.py), [справочник и расчёт](../installation-grid-manager-guide.md#себестоимость-материалов) |
 | Поставки и данные поставщиков | `/api/manager/suppliers/*`, `/api/manager/supplier-sources/*`, `/api/manager/supplier-offers/*` | [manager_supply.py](../../routers/manager_supply.py), [manager_supplier_mapping.py](../../routers/manager_supplier_mapping.py), [схемы привязок](../../schemas_supplier_mapping.py); это внутренние маршруты, см. [границу ниже](#граница-будущей-интеграции-поставщика) |
@@ -156,3 +157,29 @@ request/response, права и исключения: универсальног
 [границы и решения интеграции](supplier-integration-boundary.md): там перечислены
 существующие возможности, ограничения и вопросы, которые нужно закрыть до
 выдачи доступа. Документ не определяет реализованный партнёрский протокол.
+
+## Даты и примеры монтажа на mvn.by
+
+Владелец или администратор основной витрины открывает «Настройки → Монтаж на mvn.by».
+В календаре можно отметить дни с завтрашнего до тридцатого дня включительно по Минску.
+Сохранение делает выбор доступным сайту. Любой активный замер, монтаж или этап работ
+в этой витрине скрывает весь день. При освобождении выбранный день снова появится.
+Снимите отметку и сохраните, чтобы закрыть его независимо от календаря.
+Пожелание клиента приходит в тексте обращения и не создаёт запись в календаре.
+
+Для уже размещённого фото выберите пример, укажите номер успешно закрытого заказа
+и нажмите «Проверить акт». Подходит один действующий выпущенный одноэтапный акт
+монтажа для физлица без допсоглашений. Стоимость включает строки услуг из снимка
+акта в BYN, без оборудования. Перед сохранением проверьте соответствие фото,
+подписание акта и согласие клиента на публикацию даты, стоимости и фото.
+«Убрать цену» и сохранение снимают публикацию суммы и даты, сама фотография
+управляется отдельно в репозитории витрины.
+
+- GET и PUT `/api/manager/storefront-settings/installation-showcase` читают и заменяют
+  выбор целиком с проверкой версии. После 409 обновите данные и повторите выбор.
+  GET `/api/manager/storefront-settings/installation-showcase/orders/{order_id}`
+  возвращает сведения для предварительной проверки акта.
+- GET `/api/v1/content/installation-showcase` возвращает `dates` и `cases`.
+  В примере только ключ фото, дата акта и стоимость работ. Изменение акта или
+  потеря права на показ скрывает сумму при следующем чтении. Ответ нельзя кэшировать.
+  До первой публикации, при выключенном монтаже и на других витринах списки пусты.

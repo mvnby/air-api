@@ -5,6 +5,9 @@ import {
   type DocumentLegalEntityItem,
   type DocumentLegalEntityUpdatePayload,
 } from '../client';
+import InstallationShowcasePanel from '../features/settings/InstallationShowcasePanel.vue';
+import { managerSession } from '../services/manager-session';
+import { managerStorefrontSelection } from '../services/manager-storefront-selection';
 import DocumentLegalEntitiesPanel from '../features/documents/settings/DocumentLegalEntitiesPanel.vue';
 import TenderModuleSettingsPanel from '../features/tenders/TenderModuleSettingsPanel.vue';
 import KitlanePartnerIdentity from '../components/kitlane/KitlanePartnerIdentity.vue';
@@ -22,7 +25,7 @@ import { ArrowUpRight, PhoneCall } from 'lucide-vue-next';
 
 defineProps<{ canManageCallRecordings?: boolean }>();
 
-type Tab = 'company' | 'site' | 'services' | 'staff' | 'modules';
+type Tab = 'company' | 'site' | 'services' | 'staff' | 'modules' | 'installations';
 const tabs: Array<{ id: Tab; label: string }> = [
   { id: 'company', label: 'Компания' },
   { id: 'site', label: 'Сайт' },
@@ -30,6 +33,10 @@ const tabs: Array<{ id: Tab; label: string }> = [
   { id: 'staff', label: 'Сотрудники' },
   { id: 'modules', label: 'Модули' },
 ];
+if (managerSession.auth.value?.is_system_tenant && !managerSession.auth.value.demo_read_only
+    && managerStorefrontSelection.selectedSlug.value === 'main') {
+  tabs.push({ id: 'installations', label: 'Монтаж на mvn.by' });
+}
 const serviceLabels: Record<StorefrontServiceSettings['key'], string> = {
   installation: 'Монтаж', pre_install: 'Предмонтаж', dismantling: 'Демонтаж', maintenance: 'Обслуживание', repair: 'Ремонт',
 };
@@ -186,6 +193,7 @@ onMounted(() => { void Promise.all([load(), loadEntities()]); });
       <section v-if="loading" class="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900">Загружаем настройки…</section>
       <template v-else>
         <section v-if="activeTab === 'company'" class="space-y-4"><p class="text-sm text-slate-500">Эти реквизиты используются в ваших документах.</p><DocumentLegalEntitiesPanel :items="entities" :selected-id="selectedEntityId" :loading="entitiesLoading" :saving="entitySaving" @select="selectedEntityId = $event" @create="createEntity" @update="updateEntity" /></section>
+        <InstallationShowcasePanel v-else-if="activeTab === 'installations'" />
         <TenderModuleSettingsPanel v-else-if="activeTab === 'modules'" />
         <section v-else-if="activeTab === 'site' && draft" class="grid gap-4 rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900 sm:grid-cols-2">
           <div class="sm:col-span-2 space-y-3"><h2 class="font-semibold text-slate-950 dark:text-white">Бренд сайта и рабочего пространства</h2><KitlanePartnerIdentity :name="draft.site.display_name" :logo-url="draft.site.logo_url" :compact-logo-url="draft.site.compact_logo_url" /><p class="text-xs text-slate-500">Название и логотипы доступны на сайте через настройки витрины. После загрузки нажмите «Сохранить».</p></div>

@@ -34,6 +34,7 @@ import type { PublicBrandResponse } from '../models/PublicBrandResponse';
 import type { PublicCatalogSitemapResponse } from '../models/PublicCatalogSitemapResponse';
 import type { PublicContactLeadPayload } from '../models/PublicContactLeadPayload';
 import type { PublicContactLeadResponse } from '../models/PublicContactLeadResponse';
+import type { PublicInstallationShowcase } from '../models/PublicInstallationShowcase';
 import type { PublicPersonalOfferResponse } from '../models/PublicPersonalOfferResponse';
 import type { PublicProductCollectionPlacementResponse } from '../models/PublicProductCollectionPlacementResponse';
 import type { PublicProductSearchResponse } from '../models/PublicProductSearchResponse';
@@ -388,6 +389,21 @@ export class ApiService {
         return __request(OpenAPI, {
             method: 'GET',
             url: '/api/v1/config',
+        });
+    }
+    /**
+     * Get Public Installation Showcase
+     * Read owner-approved installation dates and historical examples for canonical MVN.
+     * Dates exclude calendar conflicts and are not reservations. Prices cover works only in BYN.
+     * Other storefronts and unpublished configurations return empty lists. Do not cache.
+     * Access and scope: [storefront authentication](https://github.com/mvnby/air-api/blob/main/docs/storefront-context-contract.md#resolution-and-compatibility).
+     * @returns PublicInstallationShowcase Successful Response
+     * @throws ApiError
+     */
+    public static getPublicInstallationShowcaseApiV1ContentInstallationShowcaseGet(): CancelablePromise<PublicInstallationShowcase> {
+        return __request(OpenAPI, {
+            method: 'GET',
+            url: '/api/v1/content/installation-showcase',
         });
     }
     /**
